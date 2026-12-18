@@ -77,6 +77,8 @@
   Key: `-keep class com.k2fsa.sherpa.onnx.**`, `-keep class com.tom_roush.pdfbox.**`, `-keep class androidx.room.**`
 - `metadata.json`: AI Studio platform metadata synchronizing application name and description with Android resources.
   Key: `name` ("Folio Voice"), `majorCapabilities`
+- `README.md`: Comprehensive project overview, feature summary, architecture breakdown, and open-source license disclosures for the public GitHub repository.
+  Key: Features, Architecture, License disclosures
 
 ### Appendix: Test Files
 - `app/src/test/java/com/example/data/ModelDownloadWorkerTest.kt`: Unit tests verifying URL validation, SHA-256 digest verification, and archive extraction safety.
