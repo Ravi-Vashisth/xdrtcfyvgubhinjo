@@ -79,6 +79,8 @@
   Key: `name` ("Folio Voice"), `majorCapabilities`
 - `README.md`: Comprehensive project overview, feature summary, architecture breakdown, and open-source license disclosures for the public GitHub repository.
   Key: Features, Architecture, License disclosures
+- `.github/workflows/android_ci.yml`: GitHub Actions CI workflow automating Android app compilation and unit testing on every push and pull request.
+  Key: `assembleDebug`, `testDebugUnitTest`
 
 ### Appendix: Test Files
 - `app/src/test/java/com/example/data/ModelDownloadWorkerTest.kt`: Unit tests verifying URL validation, SHA-256 digest verification, and archive extraction safety.
