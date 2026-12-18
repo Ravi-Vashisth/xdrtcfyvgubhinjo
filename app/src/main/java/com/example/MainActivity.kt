@@ -1,0 +1,340 @@
+package com.example
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.DocumentEntity
+import com.example.data.DocumentFileType
+import com.example.engine.text.EpubAndWebExtractor
+import com.example.engine.text.LanguageAndProsodyRouter
+import com.example.engine.text.PdfCleanExtractor
+import com.example.engine.text.SpeechChunk
+import com.example.engine.text.SpokenTextNormalizer
+import com.example.engine.text.VoiceRole
+import com.example.ui.library.LibraryScreen
+import com.example.ui.library.LibraryViewModel
+import com.example.ui.library.MiniPlayerState
+import com.example.ui.ocr.CameraScanScreen
+import com.example.ui.reader.ReaderPlayerScreen
+import com.example.ui.reader.ReaderPlayerViewModel
+import com.example.ui.settings.SettingsPaywallScreen
+import com.example.ui.theme.ReaderTheme
+import com.example.ui.voices.VoicePackScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface IncomingSource {
+  data class PdfUri(val uri: Uri) : IncomingSource
+  data class WebLink(val url: String) : IncomingSource
+}
+
+private sealed interface AppScreen {
+  data object Library : AppScreen
+  data class Reader(
+    val documentId: Long?,
+    val title: String,
+    val chunks: List<SpeechChunk>,
+    val initialSentenceIndex: Int = 0,
+  ) : AppScreen
+  data object CameraScan : AppScreen
+  data object VoicePacks : AppScreen
+  data object Settings : AppScreen
+}
+
+class MainActivity : ComponentActivity() {
+
+  private val incomingSource = MutableStateFlow<IncomingSource?>(null)
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    runCatching { enableEdgeToEdge() }
+    extractIncomingSource(intent)?.let { incomingSource.value = it }
+
+    setContent {
+      val source by incomingSource.collectAsStateWithLifecycle()
+      ReaderTheme {
+        Surface(
+          modifier = Modifier.fillMaxSize(),
+          color = MaterialTheme.colorScheme.background,
+        ) {
+          FolioVoiceAppShell(
+            incomingSource = source,
+            onConsumeIncomingSource = { incomingSource.value = null },
+          )
+        }
+      }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    extractIncomingSource(intent)?.let { incomingSource.value = it }
+  }
+
+  private fun extractIncomingSource(intent: Intent?): IncomingSource? {
+    if (intent == null) return null
+    return when (intent.action) {
+      Intent.ACTION_VIEW -> {
+        val data = intent.data ?: return null
+        when {
+          intent.type == "application/pdf" || data.scheme in setOf("content", "file") ->
+            IncomingSource.PdfUri(data)
+          data.scheme in setOf("http", "https") -> IncomingSource.WebLink(data.toString())
+          else -> null
+        }
+      }
+      Intent.ACTION_SEND -> {
+        when (intent.type) {
+          "application/pdf" -> extractStreamUri(intent)?.let { IncomingSource.PdfUri(it) }
+          "text/plain" ->
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+              IncomingSource.WebLink(it)
+            }
+          else -> null
+        }
+      }
+      else -> null
+    }
+  }
+
+  private fun extractStreamUri(intent: Intent): Uri? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+    } else {
+      @Suppress("DEPRECATION")
+      intent.getParcelableExtra(Intent.EXTRA_STREAM)
+    }
+}
+
+@Composable
+private fun FolioVoiceAppShell(
+  incomingSource: IncomingSource?,
+  onConsumeIncomingSource: () -> Unit,
+) {
+  val context = LocalContext.current
+  val app = context.applicationContext as? ReaderApplication
+  val application = context.applicationContext as Application
+  val viewModelFactory =
+    remember(application) { ViewModelProvider.AndroidViewModelFactory.getInstance(application) }
+  val coroutineScope = rememberCoroutineScope()
+  val libraryViewModel: LibraryViewModel = viewModel(factory = viewModelFactory)
+  val readerViewModel: ReaderPlayerViewModel = viewModel(factory = viewModelFactory)
+  val readerUiState by readerViewModel.uiState.collectAsStateWithLifecycle()
+
+  var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
+
+  val miniPlayerState =
+    remember(readerUiState) {
+      if (
+        readerUiState.sentencesList.isNotEmpty() &&
+          (readerUiState.isPlaying ||
+            readerUiState.isBuffering ||
+            readerUiState.currentSentenceIndex > 0)
+      ) {
+        val total = readerUiState.sentencesList.size.toFloat()
+        val fraction =
+          if (total > 0f) {
+            (readerUiState.currentSentenceIndex.toFloat() / total).coerceIn(0f, 1f)
+          } else 0f
+        MiniPlayerState(
+          title = readerUiState.documentTitle.ifBlank { "Folio Voice" },
+          currentSentenceText =
+            readerUiState.sentencesList
+              .getOrNull(readerUiState.currentSentenceIndex)
+              ?.text
+              .orEmpty(),
+          isPlaying = readerUiState.isPlaying,
+          isBuffering = readerUiState.isBuffering,
+          progressFraction = fraction,
+          onPlayPause = { readerViewModel.onPlayPauseClicked() },
+          onOpenReader = {
+            currentScreen =
+              AppScreen.Reader(
+                documentId = readerUiState.documentId,
+                title = readerUiState.documentTitle,
+                chunks = readerUiState.sentencesList,
+                initialSentenceIndex = readerUiState.currentSentenceIndex,
+              )
+          },
+        )
+      } else {
+        null
+      }
+    }
+
+  LaunchedEffect(incomingSource) {
+    when (incomingSource) {
+      is IncomingSource.PdfUri -> {
+        libraryViewModel.onImportDocumentUri(incomingSource.uri, DocumentFileType.PDF)
+        onConsumeIncomingSource()
+      }
+      is IncomingSource.WebLink -> {
+        libraryViewModel.onImportWebArticle(incomingSource.url)
+        onConsumeIncomingSource()
+      }
+      null -> Unit
+    }
+  }
+
+  when (val screen = currentScreen) {
+    AppScreen.Library -> {
+      LibraryScreen(
+        viewModel = libraryViewModel,
+        miniPlayerState = miniPlayerState,
+        onOpenDocument = { doc ->
+          coroutineScope.launch {
+            val chunks = loadDocumentChunks(context, doc)
+            readerViewModel.loadDocument(
+              title = doc.title,
+              sentences = chunks,
+              documentId = doc.id,
+              initialSentenceIndex = doc.lastReadIndex,
+              topCropFraction = doc.topCropFraction,
+              bottomCropFraction = doc.bottomCropFraction,
+            )
+            currentScreen =
+              AppScreen.Reader(
+                documentId = doc.id,
+                title = doc.title,
+                chunks = chunks,
+                initialSentenceIndex = doc.lastReadIndex,
+              )
+          }
+        },
+        onCameraScanRequested = { currentScreen = AppScreen.CameraScan },
+        onOpenVoicePacks = { currentScreen = AppScreen.VoicePacks },
+        onOpenSettings = { currentScreen = AppScreen.Settings },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    is AppScreen.Reader -> {
+      LaunchedEffect(screen.documentId, screen.title, screen.chunks) {
+        readerViewModel.loadDocument(
+          title = screen.title,
+          sentences = screen.chunks,
+          documentId = screen.documentId,
+          initialSentenceIndex = screen.initialSentenceIndex,
+        )
+      }
+      ReaderPlayerScreen(
+        viewModel = readerViewModel,
+        onNavigateBack = { currentScreen = AppScreen.Library },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    AppScreen.CameraScan -> {
+      CameraScanScreen(
+        onTextExtracted = { extracted ->
+          val normalized = SpokenTextNormalizer.normalize(extracted)
+          val chunks = LanguageAndProsodyRouter.route(normalized)
+          readerViewModel.loadDocument(
+            title = "Scanned Page",
+            sentences = chunks,
+          )
+          currentScreen =
+            AppScreen.Reader(
+              documentId = null,
+              title = "Scanned Page",
+              chunks = chunks,
+            )
+        },
+        onNavigateBack = { currentScreen = AppScreen.Library },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    AppScreen.VoicePacks -> {
+      VoicePackScreen(
+        onNavigateBack = { currentScreen = AppScreen.Library },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    AppScreen.Settings -> {
+      SettingsPaywallScreen(
+        billingManager = app?.billingManager,
+        onNavigateBack = { currentScreen = AppScreen.Library },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+  }
+}
+
+private suspend fun loadDocumentChunks(
+  context: android.content.Context,
+  doc: DocumentEntity,
+): List<SpeechChunk> =
+  withContext(Dispatchers.IO) {
+    val rawText =
+      when {
+        !doc.cachedText.isNullOrBlank() -> doc.cachedText
+        doc.sourceUri.startsWith("sample://") -> LibraryViewModel.sampleProseFor(doc.sourceUri)
+        else ->
+          when (doc.fileType) {
+            DocumentFileType.PDF ->
+              runCatching {
+                  PdfCleanExtractor.extractPages(
+                    context = context,
+                    uri = Uri.parse(doc.sourceUri),
+                    topCropFraction = doc.topCropFraction,
+                    bottomCropFraction = doc.bottomCropFraction,
+                  ).joinToString("\n\n") { it.text }
+                }
+                .getOrDefault("")
+
+            DocumentFileType.EPUB ->
+              runCatching {
+                  val uri = Uri.parse(doc.sourceUri)
+                  context.contentResolver.openInputStream(uri)?.use { stream ->
+                    EpubAndWebExtractor.parseEpub(stream).joinToString("\n\n")
+                  }.orEmpty()
+                }
+                .getOrDefault("")
+
+            DocumentFileType.WEB,
+            DocumentFileType.OCR -> doc.title
+          }
+      }
+
+    val safeText =
+      rawText.ifBlank {
+        "Ready to read ${doc.title}. Import a local PDF, EPUB, or scan a page to begin listening."
+      }
+    val normalized = SpokenTextNormalizer.normalize(safeText)
+    LanguageAndProsodyRouter.route(normalized).ifEmpty {
+      listOf(
+        SpeechChunk(
+          text = doc.title,
+          speedFactor = 1.0f,
+          prePauseMs = 0L,
+          postPauseMs = 200L,
+          voiceRole = VoiceRole.NARRATION,
+        ),
+      )
+    }
+  }

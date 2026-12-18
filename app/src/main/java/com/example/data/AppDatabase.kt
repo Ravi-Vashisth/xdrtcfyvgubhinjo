@@ -1,0 +1,177 @@
+package com.example.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import kotlinx.coroutines.flow.Flow
+
+enum class DocumentFileType {
+  PDF,
+  EPUB,
+  WEB,
+  OCR,
+}
+
+@Entity(tableName = "documents")
+data class DocumentEntity(
+  @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val title: String,
+  val sourceUri: String,
+  val fileType: DocumentFileType,
+  val totalSentences: Int = 0,
+  val wordCount: Int = 0,
+  val cachedText: String? = null,
+  val lastReadIndex: Int = 0,
+  val lastReadTimestamp: Long = System.currentTimeMillis(),
+  val topCropFraction: Float = 0.08f,
+  val bottomCropFraction: Float = 0.08f,
+)
+
+@Entity(
+  tableName = "audio_bookmarks",
+  foreignKeys = [
+    ForeignKey(
+      entity = DocumentEntity::class,
+      parentColumns = ["id"],
+      childColumns = ["documentId"],
+      onDelete = ForeignKey.CASCADE,
+    ),
+  ],
+  indices = [Index(value = ["documentId"])],
+)
+data class AudioBookmarkEntity(
+  @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val documentId: Long,
+  val sentenceIndex: Int,
+  val quoteText: String,
+  val timestamp: Long = System.currentTimeMillis(),
+)
+
+@Entity(tableName = "pronunciation_rules")
+data class PronunciationRuleEntity(
+  @androidx.room.PrimaryKey(autoGenerate = true) val id: Long = 0L,
+  val originalWord: String,
+  val replacementWord: String,
+  val isRegex: Boolean = false,
+)
+
+class DocumentTypeConverters {
+  @TypeConverter
+  fun fromFileType(value: DocumentFileType): String = value.name
+
+  @TypeConverter
+  fun toFileType(raw: String): DocumentFileType =
+    runCatching { DocumentFileType.valueOf(raw) }.getOrDefault(DocumentFileType.PDF)
+}
+
+@Dao
+interface DocumentDao {
+  @Query("SELECT * FROM documents ORDER BY lastReadTimestamp DESC")
+  fun observeAllDocuments(): Flow<List<DocumentEntity>>
+
+  @Query("SELECT * FROM documents WHERE id = :documentId LIMIT 1")
+  suspend fun getDocumentById(documentId: Long): DocumentEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertDocument(document: DocumentEntity): Long
+
+  @Query(
+    "UPDATE documents SET lastReadIndex = :sentenceIndex, lastReadTimestamp = :timestamp WHERE id = :documentId",
+  )
+  suspend fun updateProgress(
+    documentId: Long,
+    sentenceIndex: Int,
+    timestamp: Long = System.currentTimeMillis(),
+  )
+
+  @Query("UPDATE documents SET totalSentences = :totalSentences WHERE id = :documentId")
+  suspend fun updateTotalSentences(documentId: Long, totalSentences: Int)
+
+  @Query(
+    "UPDATE documents SET topCropFraction = :topFraction, bottomCropFraction = :bottomFraction WHERE id = :documentId",
+  )
+  suspend fun updateCropFractions(
+    documentId: Long,
+    topFraction: Float,
+    bottomFraction: Float,
+  )
+
+  @Query("DELETE FROM documents WHERE id = :documentId")
+  suspend fun deleteDocumentById(documentId: Long)
+}
+
+@Dao
+interface AudioBookmarkDao {
+  @Query("SELECT * FROM audio_bookmarks WHERE documentId = :documentId ORDER BY timestamp DESC")
+  fun observeBookmarksForDocument(documentId: Long): Flow<List<AudioBookmarkEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun insertBookmark(bookmark: AudioBookmarkEntity): Long
+
+  @Query("DELETE FROM audio_bookmarks WHERE id = :bookmarkId")
+  suspend fun deleteBookmarkById(bookmarkId: Long)
+}
+
+@Dao
+interface PronunciationRuleDao {
+  @Query("SELECT * FROM pronunciation_rules ORDER BY id DESC")
+  fun observeAllRules(): Flow<List<PronunciationRuleEntity>>
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertRule(rule: PronunciationRuleEntity): Long
+
+  @Query("DELETE FROM pronunciation_rules WHERE id = :ruleId")
+  suspend fun deleteRuleById(ruleId: Long)
+}
+
+@Database(
+  entities = [DocumentEntity::class, AudioBookmarkEntity::class, PronunciationRuleEntity::class],
+  version = 2,
+  exportSchema = false,
+)
+@TypeConverters(DocumentTypeConverters::class)
+abstract class AppDatabase : RoomDatabase() {
+  abstract fun documentDao(): DocumentDao
+  abstract fun audioBookmarkDao(): AudioBookmarkDao
+  abstract fun pronunciationRuleDao(): PronunciationRuleDao
+
+  companion object {
+    private const val DATABASE_NAME = "folio_voice.db"
+
+    private val MIGRATION_1_2 =
+      object : androidx.room.migration.Migration(1, 2) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE documents ADD COLUMN wordCount INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE documents ADD COLUMN cachedText TEXT")
+        }
+      }
+
+    @Volatile
+    private var instance: AppDatabase? = null
+
+    fun getInstance(context: Context): AppDatabase {
+      return instance
+        ?: synchronized(this) {
+          instance
+            ?: Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                DATABASE_NAME,
+              )
+              .addMigrations(MIGRATION_1_2)
+              .build()
+              .also { instance = it }
+        }
+    }
+  }
+}

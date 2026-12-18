@@ -1,0 +1,381 @@
+package com.example.engine.audio
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.ServiceCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import androidx.media3.ui.PlayerNotificationManager
+import com.example.MainActivity
+import com.example.R
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class SleepCompletionEvent(
+  val eventId: Long,
+  val preFadeSentenceIndex: Int,
+  val rewindSeconds: Int = 60,
+  val rewindSentences: Int = 3,
+)
+
+@UnstableApi
+class PlaybackForegroundService : MediaSessionService() {
+
+  inner class LocalBinder : Binder() {
+    val service: PlaybackForegroundService
+      get() = this@PlaybackForegroundService
+  }
+
+  private val localBinder = LocalBinder()
+  private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+  private var exoPlayer: ExoPlayer? = null
+  private var mediaSession: MediaSession? = null
+  private var notificationManager: PlayerNotificationManager? = null
+  private var sleepTimerJob: Job? = null
+  private var isForegroundActive = false
+  private var activeSentenceIndex: Int = 0
+  private var nextSleepEventId: Long = 1L
+
+  private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
+  val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
+
+  private val _sleepTimerEndOfChapter = MutableStateFlow(false)
+  val sleepTimerEndOfChapter: StateFlow<Boolean> = _sleepTimerEndOfChapter.asStateFlow()
+
+  private val _sleepCompletionEvent = MutableStateFlow<SleepCompletionEvent?>(null)
+  val sleepCompletionEvent: StateFlow<SleepCompletionEvent?> = _sleepCompletionEvent.asStateFlow()
+
+  private val _playbackSpeed = MutableStateFlow(1.0f)
+  val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+  override fun onCreate() {
+    super.onCreate()
+
+    val speechAttributes =
+      AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+        .build()
+
+    val player =
+      ExoPlayer.Builder(this)
+        .setAudioAttributes(speechAttributes, /* handleAudioFocus= */ true)
+        .setHandleAudioBecomingNoisy(true)
+        .setWakeMode(C.WAKE_MODE_LOCAL)
+        .build()
+
+    player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+    exoPlayer = player
+
+    val sessionIntent =
+      PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).apply {
+          flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val session =
+      MediaSession.Builder(this, player)
+        .setSessionActivity(sessionIntent)
+        .build()
+    mediaSession = session
+
+    val manager =
+      PlayerNotificationManager.Builder(this, NOTIFICATION_ID, NOTIFICATION_CHANNEL_ID)
+        .setChannelNameResourceId(R.string.playback_notification_channel_name)
+        .setChannelDescriptionResourceId(R.string.playback_notification_channel_description)
+        .setChannelImportance(NotificationManager.IMPORTANCE_LOW)
+        .setSmallIconResourceId(R.drawable.ic_notification_audio)
+        .setMediaDescriptionAdapter(
+          object : PlayerNotificationManager.MediaDescriptionAdapter {
+            override fun getCurrentContentTitle(player: Player): CharSequence =
+              player.mediaMetadata.title ?: getString(R.string.app_name)
+
+            override fun createCurrentContentIntent(player: Player): PendingIntent = sessionIntent
+
+            override fun getCurrentContentText(player: Player): CharSequence =
+              player.mediaMetadata.artist ?: getString(R.string.reader_ready_title)
+
+            override fun getCurrentLargeIcon(
+              player: Player,
+              callback: PlayerNotificationManager.BitmapCallback,
+            ): Bitmap? = null
+          },
+        )
+        .setNotificationListener(
+          object : PlayerNotificationManager.NotificationListener {
+            override fun onNotificationPosted(
+              notificationId: Int,
+              notification: Notification,
+              ongoing: Boolean,
+            ) {
+              if (ongoing || !isForegroundActive) {
+                promoteToForeground(notificationId, notification)
+              } else {
+                ServiceCompat.stopForeground(
+                  this@PlaybackForegroundService,
+                  ServiceCompat.STOP_FOREGROUND_DETACH,
+                )
+                isForegroundActive = false
+              }
+            }
+
+            override fun onNotificationCancelled(notificationId: Int, dismissedByUser: Boolean) {
+              stopForegroundAndSelf()
+            }
+          },
+        )
+        .build()
+
+    manager.setMediaSessionToken(session.platformToken)
+    manager.setUsePlayPauseActions(true)
+    manager.setUseNextAction(true)
+    manager.setUsePreviousAction(true)
+    manager.setUseNextActionInCompactView(true)
+    manager.setUsePreviousActionInCompactView(true)
+    manager.setUseFastForwardAction(false)
+    manager.setUseRewindAction(false)
+    manager.setPlayer(player)
+    notificationManager = manager
+  }
+
+  override fun onBind(intent: Intent?): IBinder? {
+    return if (intent?.action == ACTION_LOCAL_BIND) {
+      localBinder
+    } else {
+      super.onBind(intent)
+    }
+  }
+
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    mediaSession
+
+  /**
+   * Suppressed so [PlayerNotificationManager] remains the single notification authority
+   * without duplicating Media3's default session notification.
+   */
+  override fun onUpdateNotification(
+    session: MediaSession,
+    startInForegroundRequired: Boolean,
+  ) = Unit
+
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    val player = exoPlayer
+    if (player == null || !player.playWhenReady || player.playbackState == Player.STATE_ENDED) {
+      stopForegroundAndSelf()
+    }
+  }
+
+  fun getPlayer(): ExoPlayer? = exoPlayer
+
+  fun setPlaybackSpeed(speed: Float) {
+    val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+    _playbackSpeed.value = clamped
+    exoPlayer?.playbackParameters = PlaybackParameters(clamped, /* pitch= */ 1.0f)
+  }
+
+  fun updateActiveSentenceIndex(index: Int) {
+    activeSentenceIndex = index.coerceAtLeast(0)
+  }
+
+  fun clearSleepCompletionEvent() {
+    _sleepCompletionEvent.value = null
+  }
+
+  fun startSleepTimer(durationMinutes: Int) {
+    val durationMs = durationMinutes.coerceAtLeast(1) * 60_000L
+    startSleepTimerMs(durationMs)
+  }
+
+  fun startEndOfChapterTimer() {
+    sleepTimerJob?.cancel()
+    sleepTimerJob = null
+    _sleepTimerRemainingMs.value = null
+    _sleepTimerEndOfChapter.value = true
+    exoPlayer?.volume = 1.0f
+  }
+
+  fun triggerEndOfChapterFade() {
+    if (!_sleepTimerEndOfChapter.value) return
+    if (sleepTimerJob?.isActive == true) return
+    sleepTimerJob =
+      serviceScope.launch {
+        executeSleepFadeAndStop()
+      }
+  }
+
+  fun startSleepTimerMs(durationMs: Long) {
+    sleepTimerJob?.cancel()
+    _sleepTimerEndOfChapter.value = false
+    exoPlayer?.volume = 1.0f
+
+    if (durationMs <= 0L) {
+      _sleepTimerRemainingMs.value = null
+      return
+    }
+
+    sleepTimerJob =
+      serviceScope.launch {
+        val endTimeMs = System.currentTimeMillis() + durationMs
+        while (isActive) {
+          val remaining = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+          _sleepTimerRemainingMs.value = remaining
+          if (remaining == 0L) break
+          delay(minOf(TIMER_TICK_MS, remaining))
+        }
+
+        if (isActive) {
+          executeSleepFadeAndStop()
+        }
+      }
+  }
+
+  fun cancelSleepTimer() {
+    sleepTimerJob?.cancel()
+    sleepTimerJob = null
+    _sleepTimerRemainingMs.value = null
+    _sleepTimerEndOfChapter.value = false
+    exoPlayer?.volume = 1.0f
+  }
+
+  fun getSavedWakePosition(): Pair<Int, Long>? {
+    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    if (!prefs.contains(KEY_WAKE_MEDIA_INDEX)) return null
+    val index = prefs.getInt(KEY_WAKE_MEDIA_INDEX, 0)
+    val posMs = prefs.getLong(KEY_WAKE_POSITION_MS, 0L)
+    return index to posMs
+  }
+
+  private suspend fun executeSleepFadeAndStop() {
+    val preFadeSentenceIndex = activeSentenceIndex
+    val player = exoPlayer
+    if (player != null) {
+      val startVolume = player.volume.coerceIn(0f, 1f).let { if (it <= 0.05f) 1.0f else it }
+      val stepDelayMs = SLEEP_FADE_DURATION_MS / SLEEP_FADE_STEPS
+
+      for (step in 1..SLEEP_FADE_STEPS) {
+        val fraction = 1f - (step.toFloat() / SLEEP_FADE_STEPS)
+        player.volume = startVolume * fraction
+        delay(stepDelayMs)
+      }
+
+      player.volume = 0f
+      player.pause()
+
+      val rewindTargetMs = (player.currentPosition - SLEEP_REWIND_MS).coerceAtLeast(0L)
+      if (player.currentPosition >= SLEEP_REWIND_MS) {
+        player.seekTo(rewindTargetMs)
+      }
+      val wakeSentenceIndex = (preFadeSentenceIndex - SLEEP_REWIND_SENTENCES).coerceAtLeast(0)
+      saveWakePosition(wakeSentenceIndex, rewindTargetMs)
+
+      // Restore volume after pausing so the next listening session starts cleanly
+      player.volume = 1.0f
+    }
+
+    _sleepTimerRemainingMs.value = null
+    _sleepTimerEndOfChapter.value = false
+    _sleepCompletionEvent.value =
+      SleepCompletionEvent(
+        eventId = nextSleepEventId++,
+        preFadeSentenceIndex = preFadeSentenceIndex,
+        rewindSeconds = (SLEEP_REWIND_MS / 1000L).toInt(),
+        rewindSentences = SLEEP_REWIND_SENTENCES,
+      )
+    stopForegroundAndSelf()
+  }
+
+  private fun saveWakePosition(mediaIndex: Int, positionMs: Long) {
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .putInt(KEY_WAKE_MEDIA_INDEX, mediaIndex)
+      .putLong(KEY_WAKE_POSITION_MS, positionMs)
+      .apply()
+  }
+
+  private fun promoteToForeground(notificationId: Int, notification: Notification) {
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceCompat.startForeground(
+          this,
+          notificationId,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+        )
+      } else {
+        @Suppress("DEPRECATION")
+        startForeground(notificationId, notification)
+      }
+      isForegroundActive = true
+    } catch (_: IllegalStateException) {
+      // Covers ForegroundServiceStartNotAllowedException on Android 12+ (API 31+)
+      isForegroundActive = false
+    }
+  }
+
+  private fun stopForegroundAndSelf() {
+    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    isForegroundActive = false
+    stopSelf()
+  }
+
+  override fun onDestroy() {
+    sleepTimerJob?.cancel()
+    serviceScope.cancel()
+    notificationManager?.setPlayer(null)
+    notificationManager = null
+    mediaSession?.run {
+      player.release()
+      release()
+      mediaSession = null
+    }
+    exoPlayer = null
+    isForegroundActive = false
+    super.onDestroy()
+  }
+
+  companion object {
+    const val ACTION_LOCAL_BIND = "com.example.engine.audio.PlaybackForegroundService.LOCAL_BIND"
+    const val NOTIFICATION_ID = 1001
+    const val NOTIFICATION_CHANNEL_ID = "folio_voice_playback"
+
+    private const val MIN_SPEED = 0.8f
+    private const val MAX_SPEED = 2.2f
+    private const val TIMER_TICK_MS = 1000L
+    private const val SLEEP_FADE_DURATION_MS = 12_000L
+    private const val SLEEP_FADE_STEPS = 24
+    private const val SLEEP_REWIND_MS = 60_000L
+    private const val SLEEP_REWIND_SENTENCES = 3
+
+    private const val PREFS_NAME = "folio_playback_prefs"
+    private const val KEY_WAKE_MEDIA_INDEX = "wake_media_index"
+    private const val KEY_WAKE_POSITION_MS = "wake_position_ms"
+  }
+}

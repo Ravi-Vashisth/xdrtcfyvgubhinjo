@@ -1,0 +1,1448 @@
+package com.example.ui.library
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoStories
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Contrast
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.data.DocumentEntity
+import com.example.data.DocumentFileType
+import com.example.ui.common.bouncyClickable
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.FolioVoiceTheme
+import com.example.ui.theme.LocalAppTheme
+import java.net.URI
+import java.text.DateFormat
+import java.util.Date
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@Immutable
+data class MiniPlayerState(
+  val title: String,
+  val currentSentenceText: String,
+  val isPlaying: Boolean,
+  val isBuffering: Boolean,
+  val progressFraction: Float,
+  val onPlayPause: () -> Unit,
+  val onOpenReader: () -> Unit,
+)
+
+private enum class LibraryFilter(val labelRes: Int) {
+  ALL(R.string.filter_all),
+  PDFS(R.string.filter_pdfs),
+  EPUBS(R.string.filter_epubs),
+  WEB(R.string.filter_web),
+}
+
+@Composable
+fun LibraryScreen(
+  viewModel: LibraryViewModel,
+  onOpenDocument: (DocumentEntity) -> Unit,
+  onCameraScanRequested: () -> Unit,
+  modifier: Modifier = Modifier,
+  miniPlayerState: MiniPlayerState? = null,
+  onOpenVoicePacks: () -> Unit = {},
+  onOpenSettings: () -> Unit = {},
+) {
+  val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val currentThemeState = LocalAppTheme.current
+
+  FolioVoiceTheme(
+    dynamicColor = false,
+    highContrast = uiState.isSimpleMode,
+    themeState = currentThemeState,
+  ) {
+    LibraryContent(
+      uiState = uiState,
+      miniPlayerState = miniPlayerState,
+      onToggleSimpleMode = viewModel::onToggleSimpleMode,
+      onOpenDocument = { doc ->
+        viewModel.onOpenDocument(doc.id)
+        onOpenDocument(doc)
+      },
+      onDeleteDocument = viewModel::onDeleteDocument,
+      onImportPdfUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.PDF) },
+      onImportEpubUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.EPUB) },
+      onImportWebUrl = viewModel::onImportWebArticle,
+      onCameraScanRequested = onCameraScanRequested,
+      onOpenVoicePacks = onOpenVoicePacks,
+      onOpenSettings = onOpenSettings,
+      onClearStatusMessage = viewModel::clearStatusMessage,
+      modifier = modifier,
+    )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryContent(
+  uiState: LibraryUiState,
+  miniPlayerState: MiniPlayerState?,
+  onToggleSimpleMode: () -> Unit,
+  onOpenDocument: (DocumentEntity) -> Unit,
+  onDeleteDocument: (Long) -> Unit,
+  onImportPdfUri: (Uri) -> Unit,
+  onImportEpubUri: (Uri) -> Unit,
+  onImportWebUrl: (String) -> Unit,
+  onCameraScanRequested: () -> Unit,
+  onOpenVoicePacks: () -> Unit,
+  onOpenSettings: () -> Unit,
+  onClearStatusMessage: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val snackbarHostState = remember { SnackbarHostState() }
+  val haptic = LocalHapticFeedback.current
+  val themeMode = LocalAppTheme.current.mode
+
+  var isFabExpanded by remember { mutableStateOf(false) }
+  var showWebUrlDialog by remember { mutableStateOf(false) }
+  var webUrlInput by remember { mutableStateOf("") }
+  var searchQuery by remember { mutableStateOf("") }
+  var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+  var isShelfView by remember { mutableStateOf(false) }
+
+  val pdfPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) onImportPdfUri(uri)
+    }
+
+  val epubPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+      if (uri != null) onImportEpubUri(uri)
+    }
+
+  LaunchedEffect(uiState.statusMessage) {
+    val msg = uiState.statusMessage ?: return@LaunchedEffect
+    snackbarHostState.showSnackbar(msg)
+    onClearStatusMessage()
+  }
+
+  val filteredDocuments =
+    remember(uiState.documents, searchQuery, selectedFilter) {
+      uiState.documents.filter { doc ->
+        val matchesFilter =
+          when (selectedFilter) {
+            LibraryFilter.ALL -> true
+            LibraryFilter.PDFS -> doc.fileType == DocumentFileType.PDF
+            LibraryFilter.EPUBS -> doc.fileType == DocumentFileType.EPUB
+            LibraryFilter.WEB -> doc.fileType == DocumentFileType.WEB
+          }
+        val matchesQuery =
+          searchQuery.isBlank() || doc.title.contains(searchQuery.trim(), ignoreCase = true)
+        matchesFilter && matchesQuery
+      }
+    }
+
+  val heroDocument =
+    remember(uiState.documents, searchQuery, selectedFilter) {
+      if (searchQuery.isBlank() && selectedFilter == LibraryFilter.ALL) {
+        uiState.documents.firstOrNull { it.lastReadIndex > 0 } ?: uiState.documents.firstOrNull()
+      } else {
+        null
+      }
+    }
+
+  val listItems =
+    remember(filteredDocuments, heroDocument) {
+      if (heroDocument != null) {
+        filteredDocuments.filterNot { it.id == heroDocument.id }
+      } else {
+        filteredDocuments
+      }
+    }
+
+  val bottomContentPadding = if (miniPlayerState != null) 180.dp else 104.dp
+
+  Scaffold(
+    modifier = modifier.fillMaxSize(),
+    containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = WindowInsets.safeDrawing,
+    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+    topBar = {
+      TopAppBar(
+        title = {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.library_title),
+              style =
+                if (uiState.isSimpleMode) MaterialTheme.typography.headlineSmall
+                else MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+            )
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+              modifier = Modifier.testTag("listening_streak_pill"),
+            ) {
+              Text(
+                text = stringResource(R.string.listening_streak_badge),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+        },
+        colors =
+          TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background,
+          ),
+        actions = {
+          IconButton(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              isShelfView = !isShelfView
+            },
+            modifier = Modifier.testTag("library_view_toggle_button"),
+          ) {
+            Icon(
+              imageVector =
+                if (isShelfView) Icons.AutoMirrored.Rounded.ViewList
+                else Icons.Outlined.GridView,
+              contentDescription =
+                stringResource(
+                  if (isShelfView) R.string.cd_switch_to_list_view
+                  else R.string.cd_switch_to_shelf_view,
+                ),
+            )
+          }
+          IconButton(
+            onClick = onOpenVoicePacks,
+            modifier = Modifier.testTag("open_voice_packs_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.GraphicEq,
+              contentDescription = stringResource(R.string.cd_voice_packs),
+            )
+          }
+          IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier.testTag("open_settings_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Settings,
+              contentDescription = stringResource(R.string.cd_settings),
+            )
+          }
+          IconButton(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onToggleSimpleMode()
+            },
+            modifier = Modifier.testTag("simple_mode_toggle"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Contrast,
+              contentDescription = stringResource(R.string.cd_simple_mode_toggle),
+              tint =
+                if (uiState.isSimpleMode) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        },
+      )
+    },
+  ) { innerPadding ->
+    Box(
+      modifier = Modifier.fillMaxSize().padding(innerPadding),
+      contentAlignment = Alignment.TopCenter,
+    ) {
+      Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
+        SearchAndFilterSection(
+          searchQuery = searchQuery,
+          onSearchQueryChange = { searchQuery = it },
+          selectedFilter = selectedFilter,
+          onSelectFilter = { selectedFilter = it },
+        )
+
+        if (uiState.documents.isEmpty() && !uiState.isLoading) {
+          EmptyLibraryState(
+            modifier = Modifier.fillMaxSize().padding(bottom = 80.dp),
+          )
+        } else {
+          AnimatedContent(
+            targetState = isShelfView,
+            transitionSpec = {
+              fadeIn(animationSpec = tween(220)) togetherWith fadeOut(animationSpec = tween(180))
+            },
+            label = "library_view_mode",
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+          ) { shelfMode ->
+            if (shelfMode) {
+              BookshelfGridView(
+                heroDocument = heroDocument,
+                documents = filteredDocuments,
+                themeMode = themeMode,
+                bottomPadding = bottomContentPadding,
+                onOpenDocument = onOpenDocument,
+              )
+            } else {
+              LibraryListView(
+                heroDocument = heroDocument,
+                documents = listItems,
+                isSimpleMode = uiState.isSimpleMode,
+                bottomPadding = bottomContentPadding,
+                onOpenDocument = onOpenDocument,
+                onDeleteDocument = onDeleteDocument,
+              )
+            }
+          }
+        }
+      }
+
+      Column(
+        modifier =
+          Modifier.align(Alignment.BottomCenter)
+            .widthIn(max = 640.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        if (miniPlayerState != null) {
+          FloatingMiniPlayer(state = miniPlayerState)
+        }
+
+        ImportExpandableFab(
+          expanded = isFabExpanded,
+          onToggle = { isFabExpanded = !isFabExpanded },
+          onImportPdf = {
+            isFabExpanded = false
+            pdfPickerLauncher.launch(arrayOf("application/pdf"))
+          },
+          onImportEpub = {
+            isFabExpanded = false
+            epubPickerLauncher.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+          },
+          onCameraScan = {
+            isFabExpanded = false
+            onCameraScanRequested()
+          },
+          onPasteWeb = {
+            isFabExpanded = false
+            showWebUrlDialog = true
+          },
+        )
+      }
+    }
+  }
+
+  if (showWebUrlDialog) {
+    AlertDialog(
+      onDismissRequest = { showWebUrlDialog = false },
+      title = { Text(stringResource(R.string.paste_web_title)) },
+      text = {
+        OutlinedTextField(
+          value = webUrlInput,
+          onValueChange = { webUrlInput = it },
+          singleLine = true,
+          placeholder = { Text(stringResource(R.string.paste_web_hint)) },
+          modifier = Modifier.fillMaxWidth().testTag("web_url_input"),
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onImportWebUrl(webUrlInput)
+            webUrlInput = ""
+            showWebUrlDialog = false
+          },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_web_import_button"),
+        ) {
+          Text(stringResource(R.string.import_action_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showWebUrlDialog = false },
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+          Text(stringResource(android.R.string.cancel))
+        }
+      },
+    )
+  }
+}
+
+@Composable
+private fun SearchAndFilterSection(
+  searchQuery: String,
+  onSearchQueryChange: (String) -> Unit,
+  selectedFilter: LibraryFilter,
+  onSelectFilter: (LibraryFilter) -> Unit,
+) {
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    OutlinedTextField(
+      value = searchQuery,
+      onValueChange = onSearchQueryChange,
+      singleLine = true,
+      placeholder = {
+        Text(
+          text = stringResource(R.string.search_library_placeholder),
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      },
+      leadingIcon = {
+        Icon(
+          imageVector = Icons.Rounded.Search,
+          contentDescription = null,
+        )
+      },
+      trailingIcon = {
+        if (searchQuery.isNotEmpty()) {
+          IconButton(onClick = { onSearchQueryChange("") }) {
+            Icon(
+              imageVector = Icons.Rounded.Clear,
+              contentDescription = null,
+            )
+          }
+        }
+      },
+      shape = RoundedCornerShape(16.dp),
+      modifier = Modifier.fillMaxWidth().testTag("library_search_input"),
+    )
+
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      modifier = Modifier.fillMaxWidth(),
+    ) {
+      items(LibraryFilter.entries, key = { it.name }) { filter ->
+        FilterChip(
+          selected = selectedFilter == filter,
+          onClick = { onSelectFilter(filter) },
+          label = { Text(text = stringResource(filter.labelRes)) },
+          modifier = Modifier.testTag("filter_chip_${filter.name.lowercase()}"),
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun LibraryListView(
+  heroDocument: DocumentEntity?,
+  documents: List<DocumentEntity>,
+  isSimpleMode: Boolean,
+  bottomPadding: androidx.compose.ui.unit.Dp,
+  onOpenDocument: (DocumentEntity) -> Unit,
+  onDeleteDocument: (Long) -> Unit,
+) {
+  LazyColumn(
+    modifier = Modifier.fillMaxSize().testTag("library_list"),
+    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = bottomPadding),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+  ) {
+    if (heroDocument != null) {
+      item(key = "hero_${heroDocument.id}") {
+        HeroContinueCard(
+          document = heroDocument,
+          onResume = { onOpenDocument(heroDocument) },
+        )
+      }
+    }
+
+    items(
+      items = documents,
+      key = { it.id },
+      contentType = { it.fileType },
+    ) { doc ->
+      if (isSimpleMode) {
+        SimpleDocumentCard(
+          document = doc,
+          onOpen = { onOpenDocument(doc) },
+        )
+      } else {
+        LibraryDocumentCard(
+          document = doc,
+          onOpen = { onOpenDocument(doc) },
+          onDelete = { onDeleteDocument(doc.id) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun BookshelfGridView(
+  heroDocument: DocumentEntity?,
+  documents: List<DocumentEntity>,
+  themeMode: AppThemeMode,
+  bottomPadding: androidx.compose.ui.unit.Dp,
+  onOpenDocument: (DocumentEntity) -> Unit,
+) {
+  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    val columns = if (maxWidth >= 600.dp) 3 else 2
+
+    LazyVerticalGrid(
+      columns = GridCells.Fixed(columns),
+      modifier = Modifier.fillMaxSize().testTag("library_bookshelf_grid"),
+      contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding),
+      horizontalArrangement = Arrangement.spacedBy(0.dp),
+      verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+      if (heroDocument != null) {
+        item(
+          key = "shelf_hero_${heroDocument.id}",
+          span = { GridItemSpan(maxLineSpan) },
+        ) {
+          Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+            HeroContinueCard(
+              document = heroDocument,
+              onResume = { onOpenDocument(heroDocument) },
+            )
+          }
+        }
+      }
+
+      items(
+        items = documents,
+        key = { "shelf_${it.id}" },
+      ) { doc ->
+        BookshelfBookCell(
+          document = doc,
+          themeMode = themeMode,
+          onOpen = { onOpenDocument(doc) },
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun BookshelfBookCell(
+  document: DocumentEntity,
+  themeMode: AppThemeMode,
+  onOpen: () -> Unit,
+) {
+  val haptic = LocalHapticFeedback.current
+  val interactionSource = remember { MutableInteractionSource() }
+  val isPressed by interactionSource.collectIsPressedAsState()
+  val scale by
+    animateFloatAsState(
+      targetValue = if (isPressed) 0.95f else 1f,
+      animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f),
+      label = "shelf_book_tap_scale",
+    )
+
+  val progressFraction = computeProgressFraction(document)
+  val progressPercent = (progressFraction * 100).roundToInt().coerceIn(0, 100)
+  val estMinutes = estimateTotalMinutes(document)
+  val coverColor = remember(document.id, document.fileType) { bookCoverColor(document) }
+  val sourceSubtitle = remember(document) { formatShelfAuthorOrSource(document) }
+
+  Column(
+    modifier = Modifier.fillMaxWidth().testTag("shelf_book_card_${document.id}"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Box(
+      modifier =
+        Modifier.fillMaxWidth()
+          .padding(horizontal = 14.dp)
+          .bouncyClickable(
+            pressedScale = 0.94f,
+            role = Role.Button,
+            onClick = onOpen,
+          ),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 10.dp, bottomEnd = 10.dp),
+        color = coverColor,
+        shadowElevation = 8.dp,
+        modifier =
+          Modifier.fillMaxWidth()
+            .aspectRatio(1f / 1.4f)
+            .clip(
+              RoundedCornerShape(
+                topStart = 4.dp,
+                bottomStart = 4.dp,
+                topEnd = 10.dp,
+                bottomEnd = 10.dp,
+              ),
+            ),
+      ) {
+        Box(
+          modifier =
+            Modifier.fillMaxSize().drawBehind {
+              // Subtle cover sheen
+              drawRect(
+                brush =
+                  Brush.verticalGradient(
+                    colors =
+                      listOf(
+                        Color.White.copy(alpha = 0.10f),
+                        Color.Transparent,
+                        Color.Black.copy(alpha = 0.24f),
+                      ),
+                  ),
+              )
+
+              // Realistic spine crease effect across the left ~11% of the book
+              val spineWidthPx = size.width * 0.11f
+              drawRect(
+                brush =
+                  Brush.horizontalGradient(
+                    colorStops =
+                      arrayOf(
+                        0.00f to Color.Black.copy(alpha = 0.44f),
+                        0.45f to Color.Black.copy(alpha = 0.20f),
+                        0.78f to Color.White.copy(alpha = 0.16f),
+                        1.00f to Color.Transparent,
+                      ),
+                    startX = 0f,
+                    endX = spineWidthPx,
+                  ),
+                topLeft = Offset.Zero,
+                size = Size(spineWidthPx, size.height),
+              )
+
+              // Crisp stitched spine crease line
+              val creaseX = size.width * 0.095f
+              drawLine(
+                color = Color.Black.copy(alpha = 0.35f),
+                start = Offset(creaseX, 0f),
+                end = Offset(creaseX, size.height),
+                strokeWidth = 1.2.dp.toPx(),
+              )
+
+              // Subtle embossed inner frame border
+              val marginPx = 10.dp.toPx()
+              val leftFramePx = spineWidthPx + 4.dp.toPx()
+              drawRect(
+                color = Color(0xFFFFE6B8).copy(alpha = 0.22f),
+                topLeft = Offset(leftFramePx, marginPx),
+                size =
+                  Size(
+                    (size.width - leftFramePx - marginPx).coerceAtLeast(1f),
+                    (size.height - marginPx * 2f).coerceAtLeast(1f),
+                  ),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 0.8.dp.toPx()),
+              )
+            },
+        ) {
+          Column(
+            modifier =
+              Modifier.fillMaxSize()
+                .padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.End,
+            ) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.Black.copy(alpha = 0.28f),
+                border = BorderStroke(0.5.dp, Color(0xFFFFE6B8).copy(alpha = 0.32f)),
+              ) {
+                Text(
+                  text = document.fileType.name,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = Color(0xFFFAF3E6),
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+            }
+
+            Text(
+              text = document.title,
+              fontFamily = FontFamily.Serif,
+              fontWeight = FontWeight.Bold,
+              fontSize = 15.sp,
+              lineHeight = 20.sp,
+              color = Color(0xFFFDF8EE),
+              textAlign = TextAlign.Start,
+              maxLines = 4,
+              overflow = TextOverflow.Ellipsis,
+              style =
+                MaterialTheme.typography.titleMedium.copy(
+                  shadow =
+                    Shadow(
+                      color = Color.Black.copy(alpha = 0.55f),
+                      offset = Offset(0f, 2f),
+                      blurRadius = 3f,
+                    ),
+                ),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = sourceSubtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFE7DEC9).copy(alpha = 0.84f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = stringResource(R.string.est_duration, estMinutes),
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum",
+                  ),
+                color = Color(0xFFFFD89B),
+                maxLines = 1,
+              )
+            }
+          }
+        }
+      }
+
+      // Fabric-style ribbon bookmark hanging from the bottom edge showing % read
+      ProgressBookmarkRibbon(
+        percent = progressPercent,
+        ribbonColor =
+          if (progressPercent > 0) Color(0xFFA93226)
+          else Color(0xFF5D6D7E),
+        modifier =
+          Modifier.align(Alignment.BottomEnd)
+            .padding(end = 14.dp)
+            .offset(y = 11.dp)
+            .zIndex(2f),
+      )
+    }
+
+    // Horizontal Shelf Ledge underneath each book cell so rows look like continuous shelves
+    ShelfLedgeBar(
+      themeMode = themeMode,
+      modifier = Modifier.fillMaxWidth().zIndex(1f),
+    )
+  }
+}
+
+@Composable
+private fun ProgressBookmarkRibbon(
+  percent: Int,
+  ribbonColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier = modifier.width(34.dp).height(30.dp),
+    contentAlignment = Alignment.TopCenter,
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val notchDepth = 7.dp.toPx()
+      val path =
+        Path().apply {
+          moveTo(0f, 0f)
+          lineTo(size.width, 0f)
+          lineTo(size.width, size.height)
+          lineTo(size.width / 2f, size.height - notchDepth)
+          lineTo(0f, size.height)
+          close()
+        }
+      drawPath(path = path, color = ribbonColor)
+
+      // Subtle fabric fold / gold trim along top seam
+      drawLine(
+        color = Color.Black.copy(alpha = 0.25f),
+        start = Offset(0f, 1.dp.toPx()),
+        end = Offset(size.width, 1.dp.toPx()),
+        strokeWidth = 1.5.dp.toPx(),
+      )
+    }
+    Text(
+      text = "$percent%",
+      style =
+        MaterialTheme.typography.labelSmall.copy(
+          fontFeatureSettings = "tnum",
+          fontWeight = FontWeight.Bold,
+        ),
+      fontSize = 10.sp,
+      color = Color(0xFFFFF8EE),
+      modifier = Modifier.padding(top = 4.dp),
+    )
+  }
+}
+
+@Composable
+private fun ShelfLedgeBar(
+  themeMode: AppThemeMode,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier =
+      modifier.height(20.dp).drawBehind {
+        val plankHeightPx = 12.dp.toPx()
+        val bevelHeightPx = 3.dp.toPx()
+        val shadowHeightPx = size.height - plankHeightPx
+
+        // Top shelf lip / bevel where books rest
+        drawRect(
+          brush =
+            Brush.verticalGradient(
+              colors =
+                listOf(
+                  themeMode.shelfHighlightColor,
+                  themeMode.shelfWoodColor,
+                ),
+              startY = 0f,
+              endY = bevelHeightPx,
+            ),
+          topLeft = Offset.Zero,
+          size = Size(size.width, bevelHeightPx),
+        )
+
+        // Front edge of shelf plank (walnut wood / brushed matte slate)
+        drawRect(
+          color = themeMode.shelfWoodColor,
+          topLeft = Offset(0f, bevelHeightPx),
+          size = Size(size.width, (plankHeightPx - bevelHeightPx).coerceAtLeast(1f)),
+        )
+
+        // Subtle grain / brushed metal texture lines
+        drawLine(
+          color = themeMode.shelfHighlightColor.copy(alpha = 0.45f),
+          start = Offset(0f, bevelHeightPx + 3.dp.toPx()),
+          end = Offset(size.width, bevelHeightPx + 3.dp.toPx()),
+          strokeWidth = 0.8.dp.toPx(),
+        )
+        drawLine(
+          color = Color.Black.copy(alpha = 0.25f),
+          start = Offset(0f, plankHeightPx - 1.dp.toPx()),
+          end = Offset(size.width, plankHeightPx - 1.dp.toPx()),
+          strokeWidth = 1.dp.toPx(),
+        )
+
+        // Soft cast shadow underneath shelf plank
+        drawRect(
+          brush =
+            Brush.verticalGradient(
+              colors =
+                listOf(
+                  Color.Black.copy(alpha = if (themeMode.isDark) 0.45f else 0.22f),
+                  Color.Transparent,
+                ),
+              startY = plankHeightPx,
+              endY = plankHeightPx + shadowHeightPx,
+            ),
+          topLeft = Offset(0f, plankHeightPx),
+          size = Size(size.width, shadowHeightPx.coerceAtLeast(1f)),
+        )
+      },
+  )
+}
+
+@Composable
+private fun HeroContinueCard(
+  document: DocumentEntity,
+  onResume: () -> Unit,
+) {
+  val progressFraction = computeProgressFraction(document)
+  val remainingMin = estimateRemainingMinutes(document)
+  val totalMin = estimateTotalMinutes(document)
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    shape = RoundedCornerShape(22.dp),
+    modifier = Modifier.fillMaxWidth().testTag("hero_continue_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+        ) {
+          Text(
+            text = stringResource(R.string.continue_listening_badge),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+        }
+        Text(
+          text = stringResource(R.string.min_left, remainingMin),
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
+
+      Text(
+        text = document.title,
+        style = MaterialTheme.typography.titleLarge,
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.Bold,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+
+      LinearProgressIndicator(
+        progress = { progressFraction },
+        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(999.dp)),
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text =
+            "${document.fileType.name} • ${stringResource(R.string.est_duration, totalMin)}",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Button(
+          onClick = onResume,
+          shape = RoundedCornerShape(14.dp),
+          modifier =
+            Modifier.heightIn(min = 48.dp)
+              .bouncyClickable(
+                pressedScale = 0.94f,
+                role = Role.Button,
+                onClick = onResume,
+              )
+              .testTag("hero_resume_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.PlayArrow,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(text = stringResource(R.string.resume_listening_button))
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun LibraryDocumentCard(
+  document: DocumentEntity,
+  onOpen: () -> Unit,
+  onDelete: () -> Unit,
+) {
+  val progressFraction = computeProgressFraction(document)
+  val progressPercent = (progressFraction * 100).roundToInt()
+  val estMinutes = estimateTotalMinutes(document)
+
+  Card(
+    onClick = onOpen,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("document_card_${document.id}"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          modifier = Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            modifier = Modifier.size(40.dp),
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = fileTypeIcon(document.fileType),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+          }
+
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = document.title,
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text =
+                "${document.fileType.name} • ${stringResource(R.string.est_duration, estMinutes)} • ${stringResource(R.string.last_opened_label, formatDate(document.lastReadTimestamp))}",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        IconButton(
+          onClick = onDelete,
+          modifier = Modifier.testTag("delete_document_${document.id}"),
+        ) {
+          Icon(
+            imageVector = Icons.Outlined.Delete,
+            contentDescription = stringResource(R.string.cd_delete_document, document.title),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      LinearProgressIndicator(
+        progress = { progressFraction },
+        modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(999.dp)),
+      )
+
+      Text(
+        text = stringResource(R.string.progress_percent_label, progressPercent),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.primary,
+      )
+    }
+  }
+}
+
+@Composable
+private fun SimpleDocumentCard(
+  document: DocumentEntity,
+  onOpen: () -> Unit,
+) {
+  val estMinutes = estimateTotalMinutes(document)
+  Card(
+    onClick = onOpen,
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(2.dp, MaterialTheme.colorScheme.outline),
+    shape = RoundedCornerShape(18.dp),
+    modifier =
+      Modifier.fillMaxWidth()
+        .defaultMinSize(minHeight = 92.dp)
+        .testTag("simple_document_card_${document.id}"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Icon(
+        imageVector = Icons.Rounded.PlayArrow,
+        contentDescription = stringResource(R.string.cd_play_document, document.title),
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(38.dp),
+      )
+
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+          text = document.title,
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = "${document.fileType.name} • ${stringResource(R.string.est_duration, estMinutes)}",
+          style = MaterialTheme.typography.bodyMedium,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FloatingMiniPlayer(state: MiniPlayerState) {
+  Surface(
+    onClick = state.onOpenReader,
+    shape = RoundedCornerShape(18.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    tonalElevation = 6.dp,
+    shadowElevation = 6.dp,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+    modifier = Modifier.fillMaxWidth().testTag("mini_player_surface"),
+  ) {
+    Column {
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.now_playing_badge),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+          )
+          Text(
+            text = state.title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (state.currentSentenceText.isNotBlank()) {
+            Text(
+              text = state.currentSentenceText,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+
+        IconButton(
+          onClick = state.onPlayPause,
+          modifier = Modifier.testTag("mini_play_pause_button"),
+        ) {
+          if (state.isBuffering) {
+            CircularProgressIndicator(
+              strokeWidth = 2.dp,
+              modifier = Modifier.size(22.dp),
+            )
+          } else {
+            Icon(
+              imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              contentDescription =
+                stringResource(if (state.isPlaying) R.string.cd_pause else R.string.cd_play),
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(28.dp),
+            )
+          }
+        }
+      }
+
+      LinearProgressIndicator(
+        progress = { state.progressFraction.coerceIn(0f, 1f) },
+        modifier = Modifier.fillMaxWidth().height(3.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun ImportExpandableFab(
+  expanded: Boolean,
+  onToggle: () -> Unit,
+  onImportPdf: () -> Unit,
+  onImportEpub: () -> Unit,
+  onCameraScan: () -> Unit,
+  onPasteWeb: () -> Unit,
+) {
+  Column(
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    AnimatedVisibility(
+      visible = expanded,
+      enter = fadeIn() + expandVertically(expandFrom = Alignment.Bottom),
+      exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Bottom),
+    ) {
+      Column(
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        FabMenuItem(
+          label = stringResource(R.string.import_pdf),
+          icon = Icons.Rounded.PictureAsPdf,
+          tag = "import_pdf_action",
+          onClick = onImportPdf,
+        )
+        FabMenuItem(
+          label = stringResource(R.string.import_epub),
+          icon = Icons.AutoMirrored.Rounded.MenuBook,
+          tag = "import_epub_action",
+          onClick = onImportEpub,
+        )
+        FabMenuItem(
+          label = stringResource(R.string.camera_scan),
+          icon = Icons.Rounded.CameraAlt,
+          tag = "camera_scan_action",
+          onClick = onCameraScan,
+        )
+        FabMenuItem(
+          label = stringResource(R.string.paste_web_article),
+          icon = Icons.Rounded.Language,
+          tag = "paste_web_action",
+          onClick = onPasteWeb,
+        )
+      }
+    }
+
+    FloatingActionButton(
+      onClick = onToggle,
+      modifier =
+        Modifier.bouncyClickable(
+          pressedScale = 0.90f,
+          role = Role.Button,
+          onClick = onToggle,
+        )
+        .testTag("library_import_fab"),
+    ) {
+      Icon(
+        imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Add,
+        contentDescription =
+          stringResource(
+            if (expanded) R.string.cd_close_import_menu else R.string.cd_import_menu,
+          ),
+      )
+    }
+  }
+}
+
+@Composable
+private fun FabMenuItem(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  tag: String,
+  onClick: () -> Unit,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
+  ) {
+    Surface(
+      shape = RoundedCornerShape(10.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      tonalElevation = 2.dp,
+      modifier = Modifier.shadow(2.dp, RoundedCornerShape(10.dp)),
+    ) {
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+      )
+    }
+
+    SmallFloatingActionButton(
+      onClick = onClick,
+      modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).testTag(tag),
+    ) {
+      Icon(imageVector = icon, contentDescription = label)
+    }
+  }
+}
+
+@Composable
+private fun EmptyLibraryState(modifier: Modifier = Modifier) {
+  Column(
+    modifier = modifier.padding(horizontal = 32.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.AutoStories,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.primary,
+      modifier = Modifier.size(56.dp),
+    )
+    Spacer(modifier = Modifier.height(14.dp))
+    Text(
+      text = stringResource(R.string.library_empty_title),
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = stringResource(R.string.library_empty_subtitle),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
+  }
+}
+
+private fun fileTypeIcon(type: DocumentFileType) =
+  when (type) {
+    DocumentFileType.PDF -> Icons.Rounded.PictureAsPdf
+    DocumentFileType.EPUB -> Icons.AutoMirrored.Rounded.MenuBook
+    DocumentFileType.WEB -> Icons.Rounded.Language
+    DocumentFileType.OCR -> Icons.Rounded.CameraAlt
+  }
+
+private fun computeProgressFraction(doc: DocumentEntity): Float =
+  if (doc.totalSentences > 0) {
+    (doc.lastReadIndex.toFloat() / doc.totalSentences.toFloat()).coerceIn(0f, 1f)
+  } else {
+    0f
+  }
+
+private fun estimateTotalMinutes(doc: DocumentEntity): Int {
+  val wordCount =
+    if (doc.sourceUri.startsWith("sample://")) {
+      LibraryViewModel.sampleProseFor(doc.sourceUri)
+        .trim()
+        .split(Regex("\\s+"))
+        .count { it.isNotBlank() }
+    } else {
+      doc.totalSentences.coerceAtLeast(1) * 18
+    }
+  return (wordCount / 150f).roundToInt().coerceAtLeast(1)
+}
+
+private fun estimateRemainingMinutes(doc: DocumentEntity): Int {
+  val total = estimateTotalMinutes(doc)
+  val remainingFraction = (1f - computeProgressFraction(doc)).coerceIn(0.05f, 1f)
+  return (total * remainingFraction).roundToInt().coerceAtLeast(1)
+}
+
+private fun formatShelfAuthorOrSource(doc: DocumentEntity): String {
+  if (doc.sourceUri.startsWith("sample://")) return "Folio Classic"
+  if (doc.fileType == DocumentFileType.WEB) {
+    return runCatching {
+      URI(doc.sourceUri).host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+    }.getOrNull() ?: "Web Article"
+  }
+  return formatDate(doc.lastReadTimestamp)
+}
+
+private fun bookCoverColor(doc: DocumentEntity): Color {
+  val clothPalette =
+    listOf(
+      Color(0xFF4B2828), // Burgundy cloth
+      Color(0xFF213C38), // Forest bottle green
+      Color(0xFF24344D), // Midnight navy linen
+      Color(0xFF5A3D28), // Saddle leather
+      Color(0xFF3E2D47), // Deep plum cloth
+      Color(0xFF2B434B), // Petrol slate
+    )
+  val seed = ((doc.id.toInt() * 31) + doc.fileType.ordinal).let { if (it < 0) -it else it }
+  return clothPalette[seed % clothPalette.size]
+}
+
+private fun formatDate(timestamp: Long): String =
+  DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(timestamp))

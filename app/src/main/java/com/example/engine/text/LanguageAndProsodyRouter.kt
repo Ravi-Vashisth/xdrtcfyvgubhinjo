@@ -1,0 +1,361 @@
+package com.example.engine.text
+
+enum class VoiceRole {
+  NARRATION,
+  DIALOGUE,
+  HEADING,
+}
+
+enum class ScriptType {
+  LATIN,
+  DEVANAGARI,
+  OTHER,
+}
+
+data class SpeechChunk(
+  val text: String,
+  val speedFactor: Float,
+  val prePauseMs: Long,
+  val postPauseMs: Long,
+  val voiceRole: VoiceRole,
+  val script: ScriptType = ScriptType.LATIN,
+)
+
+/**
+ * Splits normalized document prose into low-latency (<160 char) TTS chunks with
+ * prosody timings, dialogue/heading/parenthetical tagging, and Unicode script routing.
+ */
+object LanguageAndProsodyRouter {
+
+  const val MAX_CHUNK_CHARS = 160
+  private const val HEADING_PRE_PAUSE_MS = 700L
+  private const val HEADING_POST_PAUSE_MS = 450L
+  private const val HEADING_SPEED = 0.93f
+  private const val PARENTHETICAL_SPEED = 1.05f
+  private const val MAX_ALL_CAPS_HEADING_CHARS = 80
+
+  private val paragraphSplitRegex = Regex("""\n\s*\n+""")
+  private val markdownHeadingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
+
+  // Splits on sentence-ending [.!?।॥] followed by whitespace/closing quote or end, or newline.
+  private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)|\n+""")
+
+  // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...)
+  private val inlineSpanRegex =
+    Regex("""("[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]{3,}\))""")
+
+  private val clauseSplitDelimiters = charArrayOf(',', ';', ':', '—', '–')
+
+  fun route(normalizedText: String): List<SpeechChunk> {
+    if (normalizedText.isBlank()) return emptyList()
+
+    val chunks = mutableListOf<SpeechChunk>()
+    val paragraphs = paragraphSplitRegex.split(normalizedText.trim())
+
+    for ((pIndex, rawParagraph) in paragraphs.withIndex()) {
+      val paragraph = rawParagraph.trim()
+      if (paragraph.isEmpty()) continue
+
+      val paragraphScript = detectScript(paragraph)
+      val lines = paragraph.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
+      for ((lIndex, line) in lines.withIndex()) {
+        val isParagraphStart = pIndex > 0 && lIndex == 0
+        val headingText = extractHeadingText(line)
+        if (headingText != null) {
+          val headingScript = resolveChunkScript(headingText, paragraphScript)
+          emitBoundedChunks(
+            text = headingText,
+            speedFactor = HEADING_SPEED,
+            prePauseMs = HEADING_PRE_PAUSE_MS,
+            postPauseMs = HEADING_POST_PAUSE_MS,
+            voiceRole = VoiceRole.HEADING,
+            script = headingScript,
+            out = chunks,
+          )
+          continue
+        }
+
+        val spans = splitInlineProsodySpans(line)
+        for ((spIndex, span) in spans.withIndex()) {
+          val sentences = splitIntoSentences(span.text)
+          for ((sIndex, sentence) in sentences.withIndex()) {
+            val isFirstInPara = isParagraphStart && spIndex == 0 && sIndex == 0
+            val spanPrePause =
+              when {
+                span.prePauseMs > 0L && sIndex == 0 -> span.prePauseMs
+                isFirstInPara -> 220L
+                else -> 0L
+              }
+            val spanPostPause =
+              if (sIndex == sentences.lastIndex) span.postPauseMs else sentenceEndPause(sentence)
+            val spanScript = resolveChunkScript(sentence, paragraphScript)
+            emitBoundedChunks(
+              text = sentence,
+              speedFactor = span.speedFactor,
+              prePauseMs = spanPrePause,
+              postPauseMs = spanPostPause,
+              voiceRole = span.voiceRole,
+              script = spanScript,
+              out = chunks,
+            )
+          }
+        }
+      }
+    }
+
+    return chunks
+  }
+
+  fun detectScript(text: String): ScriptType {
+    var latinCount = 0
+    var devanagariCount = 0
+    var otherCount = 0
+
+    var i = 0
+    while (i < text.length) {
+      val cp = text.codePointAt(i)
+      i += Character.charCount(cp)
+      if (!Character.isLetter(cp)) continue
+
+      when (Character.UnicodeBlock.of(cp)) {
+        Character.UnicodeBlock.BASIC_LATIN,
+        Character.UnicodeBlock.LATIN_1_SUPPLEMENT,
+        Character.UnicodeBlock.LATIN_EXTENDED_A,
+        Character.UnicodeBlock.LATIN_EXTENDED_B,
+        Character.UnicodeBlock.LATIN_EXTENDED_ADDITIONAL -> latinCount++
+        Character.UnicodeBlock.DEVANAGARI,
+        Character.UnicodeBlock.DEVANAGARI_EXTENDED -> devanagariCount++
+        null -> otherCount++
+        else -> otherCount++
+      }
+    }
+
+    return when {
+      latinCount == 0 && devanagariCount == 0 && otherCount == 0 -> ScriptType.LATIN
+      devanagariCount >= latinCount && devanagariCount >= otherCount && devanagariCount > 0 ->
+        ScriptType.DEVANAGARI
+      latinCount >= devanagariCount && latinCount >= otherCount && latinCount > 0 ->
+        ScriptType.LATIN
+      else -> ScriptType.OTHER
+    }
+  }
+
+  private fun resolveChunkScript(chunkText: String, paragraphFallback: ScriptType): ScriptType {
+    val hasLetters = chunkText.any { Character.isLetter(it.code) }
+    return if (hasLetters) detectScript(chunkText) else paragraphFallback
+  }
+
+  private fun extractHeadingText(line: String): String? {
+    val mdMatch = markdownHeadingRegex.matchEntire(line)
+    if (mdMatch != null) {
+      return mdMatch.groupValues[1].trim().takeIf { it.isNotEmpty() }
+    }
+
+    if (line.length <= MAX_ALL_CAPS_HEADING_CHARS) {
+      var letterCount = 0
+      var allUpper = true
+      var i = 0
+      while (i < line.length) {
+        val cp = line.codePointAt(i)
+        i += Character.charCount(cp)
+        if (Character.isLetter(cp)) {
+          letterCount++
+          if (!Character.isUpperCase(cp)) {
+            allUpper = false
+            break
+          }
+        }
+      }
+      if (allUpper && letterCount >= 2 && !line.endsWith(",")) {
+        return line
+      }
+    }
+
+    return null
+  }
+
+  private fun splitIntoSentences(text: String): List<String> {
+    val result = mutableListOf<String>()
+    var start = 0
+    for (match in sentenceBoundaryRegex.findAll(text)) {
+      val end = match.range.first
+      val piece = text.substring(start, end).trim()
+      if (piece.isNotEmpty()) {
+        result.add(piece)
+      }
+      start = match.range.last + 1
+    }
+    if (start < text.length) {
+      val tail = text.substring(start).trim()
+      if (tail.isNotEmpty()) {
+        result.add(tail)
+      }
+    }
+    return result
+  }
+
+  private fun splitInlineProsodySpans(sentence: String): List<ProsodySpan> {
+    val spans = mutableListOf<ProsodySpan>()
+    var cursor = 0
+
+    for (match in inlineSpanRegex.findAll(sentence)) {
+      if (match.range.first > cursor) {
+        val before = sentence.substring(cursor, match.range.first).trim()
+        if (before.isNotEmpty()) {
+          spans.add(
+            ProsodySpan(
+              text = before,
+              speedFactor = 1.0f,
+              prePauseMs = 0L,
+              postPauseMs = sentenceEndPause(before),
+              voiceRole = VoiceRole.NARRATION,
+            ),
+          )
+        }
+      }
+
+      val token = match.value.trim()
+      val isQuote =
+        (token.startsWith('"') && token.endsWith('"')) ||
+          (token.startsWith('\u201C') && token.endsWith('\u201D'))
+      val inner = token.substring(1, token.length - 1).trim()
+
+      if (inner.isNotEmpty()) {
+        if (isQuote) {
+          spans.add(
+            ProsodySpan(
+              text = inner,
+              speedFactor = 1.0f,
+              prePauseMs = 150L,
+              postPauseMs = 280L,
+              voiceRole = VoiceRole.DIALOGUE,
+            ),
+          )
+        } else {
+          spans.add(
+            ProsodySpan(
+              text = inner,
+              speedFactor = PARENTHETICAL_SPEED,
+              prePauseMs = 120L,
+              postPauseMs = 150L,
+              voiceRole = VoiceRole.NARRATION,
+            ),
+          )
+        }
+      }
+
+      cursor = match.range.last + 1
+    }
+
+    if (cursor < sentence.length) {
+      val tail = sentence.substring(cursor).trim()
+      if (tail.isNotEmpty()) {
+        spans.add(
+          ProsodySpan(
+            text = tail,
+            speedFactor = 1.0f,
+            prePauseMs = 0L,
+            postPauseMs = sentenceEndPause(tail),
+            voiceRole = VoiceRole.NARRATION,
+          ),
+        )
+      }
+    }
+
+    return spans
+  }
+
+  private fun sentenceEndPause(text: String): Long {
+    val last = text.lastOrNull() ?: return 220L
+    return when (last) {
+      '.', '!', '?', '।', '॥' -> 320L
+      ',', ';', ':' -> 120L
+      else -> 220L
+    }
+  }
+
+  private fun emitBoundedChunks(
+    text: String,
+    speedFactor: Float,
+    prePauseMs: Long,
+    postPauseMs: Long,
+    voiceRole: VoiceRole,
+    script: ScriptType,
+    out: MutableList<SpeechChunk>,
+  ) {
+    val segments = splitToMaxChars(text, MAX_CHUNK_CHARS)
+    for ((idx, segment) in segments.withIndex()) {
+      val isFirst = idx == 0
+      val isLast = idx == segments.lastIndex
+      out.add(
+        SpeechChunk(
+          text = segment,
+          speedFactor = speedFactor,
+          prePauseMs = if (isFirst) prePauseMs else 0L,
+          postPauseMs = if (isLast) postPauseMs else 90L,
+          voiceRole = voiceRole,
+          script = script,
+        ),
+      )
+    }
+  }
+
+  private fun splitToMaxChars(text: String, maxChars: Int): List<String> {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return emptyList()
+    if (trimmed.length <= maxChars) return listOf(trimmed)
+
+    val chunks = mutableListOf<String>()
+    var remaining = trimmed
+
+    while (remaining.length > maxChars) {
+      val windowEnd = maxChars
+      val minPreferredSplit = (maxChars * 0.35).toInt()
+
+      // 1. Prefer splitting at a natural clause delimiter (, ; : — –) within bounds
+      var splitIndex = -1
+      for (i in windowEnd - 1 downTo minPreferredSplit) {
+        if (remaining[i] in clauseSplitDelimiters) {
+          splitIndex = i + 1 // keep delimiter on the left chunk
+          break
+        }
+      }
+
+      // 2. Otherwise split at the nearest whitespace <= maxChars
+      if (splitIndex <= 0) {
+        for (i in windowEnd downTo 1) {
+          if (remaining[i].isWhitespace()) {
+            splitIndex = i
+            break
+          }
+        }
+      }
+
+      // 3. Hard boundary if a single unbroken token exceeds maxChars
+      if (splitIndex <= 0) {
+        splitIndex = maxChars
+      }
+
+      val part = remaining.substring(0, splitIndex).trim()
+      if (part.isNotEmpty()) {
+        chunks.add(part)
+      }
+      remaining = remaining.substring(splitIndex).trimStart()
+    }
+
+    if (remaining.isNotEmpty()) {
+      chunks.add(remaining)
+    }
+
+    return chunks
+  }
+
+  private data class ProsodySpan(
+    val text: String,
+    val speedFactor: Float,
+    val prePauseMs: Long,
+    val postPauseMs: Long,
+    val voiceRole: VoiceRole,
+  )
+}

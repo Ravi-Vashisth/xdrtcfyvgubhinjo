@@ -1,0 +1,112 @@
+package com.example.engine.audio
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudioDspProcessorTest {
+
+  @Test
+  fun `applyBoundaryFade ramps edges from and to zero`() {
+    val pcm = ShortArray(1000) { 10000 }
+    AudioDspProcessor.applyBoundaryFade(pcm, sampleRate = 24000, fadeDurationMs = 5)
+
+    assertEquals(0.toShort(), pcm.first())
+    assertEquals(0.toShort(), pcm.last())
+    assertTrue("Midpoint should stay unattenuated", pcm[500] == 10000.toShort())
+    assertTrue("Fade-in should rise monotonically", pcm[60] > pcm[10])
+    assertTrue("Fade-out should fall monotonically", pcm[pcm.size - 61] > pcm[pcm.size - 11])
+  }
+
+  @Test
+  fun `normalizeLoudness boosts quiet audio without clipping`() {
+    val pcm = ShortArray(500) { idx -> if (idx % 2 == 0) 1500 else -1500 }
+    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = 0.2f)
+
+    val maxPeak = pcm.maxOf { abs(it.toInt()) }
+    assertTrue("Expected louder peak, got $maxPeak", maxPeak in 6000..32767)
+
+    // Verify bright peaks don't clip above Short.MAX_VALUE
+    val hot = ShortArray(200) { idx -> if (idx == 0) 32000 else 1000 }
+    AudioDspProcessor.normalizeLoudness(hot, targetRmsRatio = 0.5f)
+    assertTrue(hot[0] <= Short.MAX_VALUE)
+  }
+
+  @Test
+  fun `generateSilenceWav builds valid RIFF header and expected byte length`() {
+    val wav = AudioDspProcessor.generateSilenceWav(durationMs = 500, sampleRate = 24000)
+    // 24000 Hz * 0.5s * 2 bytes = 24000 data bytes + 44 header bytes
+    assertEquals(24044, wav.size)
+    assertEquals("RIFF", String(wav, 0, 4))
+    assertEquals("WAVE", String(wav, 8, 4))
+    assertEquals("fmt ", String(wav, 12, 4))
+    assertEquals("data", String(wav, 36, 4))
+
+    val buf = ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN)
+    assertEquals(24036, buf.getInt(4))
+    assertEquals(16, buf.getInt(16))
+    assertEquals(1.toShort(), buf.getShort(20))
+    assertEquals(1.toShort(), buf.getShort(22))
+    assertEquals(24000, buf.getInt(24))
+    assertEquals(24000, buf.getInt(40))
+    assertTrue("Payload bytes should all be zero", wav.drop(44).all { it == 0.toByte() })
+  }
+
+  @Test
+  fun `writeWavWithPauses and readPcmFromWav round-trip correctly`() {
+    val tempFile = java.io.File.createTempFile("test_roundtrip", ".wav")
+    try {
+      val originalPcm = ShortArray(240) { (it * 50).toShort() }
+      AudioDspProcessor.writeWavWithPauses(
+        target = tempFile,
+        pcm = originalPcm,
+        sampleRate = 24000,
+        prePauseMs = 10L, // 240 samples silence
+        postPauseMs = 10L, // 240 samples silence
+      )
+
+      val parsed = AudioDspProcessor.readPcmFromWav(tempFile)
+      org.junit.Assert.assertNotNull(parsed)
+      assertEquals(24000, parsed!!.sampleRate)
+      assertEquals(1, parsed.numChannels)
+      // 240 pre + 240 audio + 240 post = 720 samples total
+      assertEquals(720, parsed.pcm.size)
+
+      // Verify pre-pause silence
+      assertEquals(0.toShort(), parsed.pcm[0])
+      assertEquals(0.toShort(), parsed.pcm[239])
+
+      // Verify audio content in the middle
+      assertEquals(originalPcm[100], parsed.pcm[240 + 100])
+    } finally {
+      tempFile.delete()
+    }
+  }
+
+  @Test
+  fun `applyBoundaryFadeToWavFile modifies file in place with faded endpoints`() {
+    val tempFile = java.io.File.createTempFile("test_fade", ".wav")
+    try {
+      val originalPcm = ShortArray(1000) { 15000 }
+      AudioDspProcessor.writeWavWithPauses(
+        target = tempFile,
+        pcm = originalPcm,
+        sampleRate = 24000,
+      )
+
+      val success = AudioDspProcessor.applyBoundaryFadeToWavFile(tempFile, fadeDurationMs = 5)
+      assertTrue("Expected boundary fade to succeed", success)
+
+      val parsed = AudioDspProcessor.readPcmFromWav(tempFile)
+      org.junit.Assert.assertNotNull(parsed)
+      assertEquals(0.toShort(), parsed!!.pcm.first())
+      assertEquals(0.toShort(), parsed.pcm.last())
+      assertTrue(parsed.pcm[500] == 15000.toShort())
+    } finally {
+      tempFile.delete()
+    }
+  }
+}

@@ -1,0 +1,533 @@
+package com.example.ui.reader
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.Uri
+import android.os.IBinder
+import androidx.annotation.OptIn
+import androidx.compose.runtime.Immutable
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.R
+import com.example.data.AppDatabase
+import com.example.data.LibraryRepository
+import com.example.engine.audio.AudioSynthesisQueue
+import com.example.engine.audio.PlaybackForegroundService
+import com.example.engine.audio.QueueState
+import com.example.engine.audio.VoiceEngineRouter
+import com.example.engine.text.PdfCleanExtractor
+import com.example.engine.text.SpeechChunk
+import com.example.engine.text.VoiceRole
+import com.google.common.util.concurrent.ListenableFuture
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+@Immutable
+data class ReaderUiState(
+  val documentId: Long? = null,
+  val documentTitle: String = "",
+  val currentSentenceIndex: Int = 0,
+  val isPlaying: Boolean = false,
+  val isBuffering: Boolean = false,
+  val playbackSpeed: Float = 1.0f,
+  val sleepTimerRemainingSec: Long? = null,
+  val isSleepAtEndOfChapter: Boolean = false,
+  val sentencesList: List<SpeechChunk> = emptyList(),
+  val bookmarkedIndices: Set<Int> = emptySet(),
+  val topCropFraction: Float = PdfCleanExtractor.DEFAULT_TOP_CROP_FRACTION,
+  val bottomCropFraction: Float = PdfCleanExtractor.DEFAULT_BOTTOM_CROP_FRACTION,
+  val statusMessage: String? = null,
+)
+
+@OptIn(UnstableApi::class)
+class ReaderPlayerViewModel(application: Application) : AndroidViewModel(application) {
+
+  private val appContext = application.applicationContext
+  private val repository: LibraryRepository by lazy {
+    val db = AppDatabase.getInstance(appContext)
+    LibraryRepository(
+      documentDao = db.documentDao(),
+      bookmarkDao = db.audioBookmarkDao(),
+      pronunciationRuleDao = db.pronunciationRuleDao(),
+    )
+  }
+  private val voiceRouter = VoiceEngineRouter(appContext)
+  private val synthesisQueue = AudioSynthesisQueue(appContext, voiceRouter, viewModelScope)
+
+  private val _uiState = MutableStateFlow(ReaderUiState())
+  val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
+
+  private var controllerFuture: ListenableFuture<MediaController>? = null
+  private var mediaController: MediaController? = null
+  private var boundService: PlaybackForegroundService? = null
+  private var isServiceBound = false
+  private var serviceCollectorsJob: Job? = null
+
+  private var playWhenSynthesized = false
+  private var loadedSentenceIndex = -1
+
+  private val playerListener =
+    object : Player.Listener {
+      override fun onIsPlayingChanged(isPlaying: Boolean) {
+        if (isPlaying) {
+          _uiState.update { it.copy(isPlaying = true, isBuffering = false) }
+        } else if (!playWhenSynthesized) {
+          _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+        }
+      }
+
+      override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+        _uiState.update { it.copy(playbackSpeed = playbackParameters.speed) }
+      }
+
+      override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED && playWhenSynthesized) {
+          val state = _uiState.value
+          val finishedIndex = state.currentSentenceIndex
+          val nextIndex = finishedIndex + 1
+
+          if (nextIndex in state.sentencesList.indices) {
+            val nextChunk = state.sentencesList[nextIndex]
+            val reachedChapterEnd =
+              state.isSleepAtEndOfChapter &&
+                (nextChunk.voiceRole == VoiceRole.HEADING || nextIndex == state.sentencesList.lastIndex)
+
+            if (reachedChapterEnd && nextChunk.voiceRole == VoiceRole.HEADING) {
+              // Chapter finished right before next heading: fade out & pause with recall rewind
+              boundService?.triggerEndOfChapterFade()
+            } else if (reachedChapterEnd) {
+              // Final sentence of document/chapter: start 12s fade while playing it
+              boundService?.triggerEndOfChapterFade()
+            }
+
+            updateCurrentSentenceIndex(nextIndex)
+            synthesisQueue.onSentenceCompleted(finishedIndex)
+          } else {
+            playWhenSynthesized = false
+            _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+          }
+        }
+      }
+    }
+
+  private val serviceConnection =
+    object : ServiceConnection {
+      override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+        val local = binder as? PlaybackForegroundService.LocalBinder ?: return
+        val service = local.service
+        boundService = service
+        isServiceBound = true
+        service.setPlaybackSpeed(_uiState.value.playbackSpeed)
+        service.updateActiveSentenceIndex(_uiState.value.currentSentenceIndex)
+
+        serviceCollectorsJob?.cancel()
+        serviceCollectorsJob =
+          viewModelScope.launch {
+            launch {
+              service.sleepTimerRemainingMs.collect { remainingMs ->
+                _uiState.update {
+                  it.copy(sleepTimerRemainingSec = remainingMs?.let { ms -> (ms + 999L) / 1000L })
+                }
+              }
+            }
+            launch {
+              service.sleepTimerEndOfChapter.collect { endOfChapter ->
+                _uiState.update { it.copy(isSleepAtEndOfChapter = endOfChapter) }
+              }
+            }
+            launch {
+              service.sleepCompletionEvent.collect { event ->
+                if (event != null) {
+                  handleSleepFadeCompleted(event.preFadeSentenceIndex, event.rewindSentences)
+                  service.clearSleepCompletionEvent()
+                }
+              }
+            }
+          }
+      }
+
+      override fun onServiceDisconnected(name: ComponentName?) {
+        serviceCollectorsJob?.cancel()
+        boundService = null
+        isServiceBound = false
+      }
+    }
+
+  init {
+    connectMediaController()
+    bindPlaybackService()
+    observeSynthesisQueue()
+  }
+
+  fun loadDocument(
+    title: String,
+    sentences: List<SpeechChunk>,
+    documentId: Long? = null,
+    initialSentenceIndex: Int = 0,
+    topCropFraction: Float = PdfCleanExtractor.DEFAULT_TOP_CROP_FRACTION,
+    bottomCropFraction: Float = PdfCleanExtractor.DEFAULT_BOTTOM_CROP_FRACTION,
+  ) {
+    val current = _uiState.value
+    val isSameDoc =
+      if (documentId != null) {
+        current.documentId == documentId && current.sentencesList == sentences
+      } else {
+        current.documentId == null && current.documentTitle == title && current.sentencesList == sentences
+      }
+    if (isSameDoc && current.sentencesList.isNotEmpty()) {
+      return
+    }
+
+    val safeStartIndex =
+      if (sentences.isEmpty()) 0 else initialSentenceIndex.coerceIn(0, sentences.lastIndex)
+
+    playWhenSynthesized = false
+    loadedSentenceIndex = -1
+    mediaController?.stop()
+    mediaController?.clearMediaItems()
+    synthesisQueue.setChunks(sentences)
+    boundService?.updateActiveSentenceIndex(safeStartIndex)
+
+    _uiState.update {
+      it.copy(
+        documentId = documentId,
+        documentTitle = title,
+        currentSentenceIndex = safeStartIndex,
+        isPlaying = false,
+        isBuffering = false,
+        sentencesList = sentences,
+        bookmarkedIndices = emptySet(),
+        topCropFraction = topCropFraction,
+        bottomCropFraction = bottomCropFraction,
+        statusMessage = null,
+      )
+    }
+
+    if (documentId != null && sentences.isNotEmpty()) {
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching { repository.updateTotalSentences(documentId, sentences.size) }
+      }
+    }
+  }
+
+  fun onPlayPauseClicked() {
+    val state = _uiState.value
+    if (state.sentencesList.isEmpty()) return
+
+    val controller = mediaController
+    val isCurrentlyActive = state.isPlaying || playWhenSynthesized || (controller?.isPlaying == true)
+
+    if (isCurrentlyActive) {
+      playWhenSynthesized = false
+      controller?.pause()
+      synthesisQueue.pause()
+      _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+    } else {
+      playWhenSynthesized = true
+      _uiState.update { it.copy(isPlaying = true, isBuffering = true, statusMessage = null) }
+      if (
+        controller != null &&
+          loadedSentenceIndex == state.currentSentenceIndex &&
+          controller.currentMediaItem != null &&
+          controller.playbackState != Player.STATE_ENDED
+      ) {
+        controller.play()
+        synthesisQueue.playSentence(state.currentSentenceIndex)
+      } else {
+        synthesisQueue.playSentence(state.currentSentenceIndex)
+      }
+    }
+  }
+
+  fun onSentenceClicked(index: Int) {
+    val sentences = _uiState.value.sentencesList
+    if (index !in sentences.indices) return
+
+    loadedSentenceIndex = -1
+    playWhenSynthesized = true
+    updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true)
+    mediaController?.pause()
+    synthesisQueue.playSentence(index)
+  }
+
+  fun onSeekToSentence(index: Int) {
+    val state = _uiState.value
+    val sentences = state.sentencesList
+    if (index !in sentences.indices) return
+    if (index == state.currentSentenceIndex) return
+
+    val wasPlaying = state.isPlaying || playWhenSynthesized
+    loadedSentenceIndex = -1
+    if (wasPlaying) {
+      playWhenSynthesized = true
+      updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true)
+      mediaController?.pause()
+      synthesisQueue.playSentence(index)
+    } else {
+      playWhenSynthesized = false
+      updateCurrentSentenceIndex(index, isPlaying = false, isBuffering = false)
+    }
+  }
+
+  fun onSeekRelativeSeconds(deltaSeconds: Int) {
+    val state = _uiState.value
+    val sentences = state.sentencesList
+    if (sentences.isEmpty() || deltaSeconds == 0) return
+
+    val controller = mediaController
+    val currentIdx = state.currentSentenceIndex
+    val deltaMs = deltaSeconds * 1000L
+
+    if (controller != null && controller.currentMediaItem != null) {
+      val duration = controller.duration
+      val pos = controller.currentPosition
+      if (deltaMs < 0 && pos >= -deltaMs) {
+        controller.seekTo(pos + deltaMs)
+        return
+      }
+      if (deltaMs > 0 && duration > 0 && pos + deltaMs < duration) {
+        controller.seekTo(pos + deltaMs)
+        return
+      }
+    }
+
+    val sentenceSteps =
+      if (kotlin.math.abs(deltaSeconds) >= 25) {
+        if (deltaSeconds > 0) 3 else -3
+      } else {
+        if (deltaSeconds > 0) 1 else -1
+      }
+    val targetIdx = (currentIdx + sentenceSteps).coerceIn(0, sentences.lastIndex)
+    if (targetIdx != currentIdx) {
+      val wasPlaying = state.isPlaying || playWhenSynthesized
+      if (wasPlaying) {
+        onSentenceClicked(targetIdx)
+      } else {
+        updateCurrentSentenceIndex(targetIdx, isPlaying = false, isBuffering = false)
+      }
+    } else if (deltaMs < 0) {
+      controller?.seekTo(0L)
+    }
+  }
+
+  fun onRewind10SecondsClicked() {
+    onSeekRelativeSeconds(-10)
+  }
+
+  fun onSpeedChange(speed: Float) {
+    val clamped = speed.coerceIn(0.8f, 2.2f)
+    _uiState.update { it.copy(playbackSpeed = clamped) }
+    mediaController?.playbackParameters = PlaybackParameters(clamped, 1.0f)
+    boundService?.setPlaybackSpeed(clamped)
+  }
+
+  fun onSetSleepTimer(minutes: Int) {
+    if (!isServiceBound) {
+      bindPlaybackService()
+    }
+    if (minutes <= 0) {
+      boundService?.cancelSleepTimer()
+      _uiState.update {
+        it.copy(sleepTimerRemainingSec = null, isSleepAtEndOfChapter = false)
+      }
+    } else {
+      boundService?.startSleepTimer(minutes)
+      _uiState.update { it.copy(isSleepAtEndOfChapter = false) }
+    }
+  }
+
+  fun onSetSleepEndOfChapter() {
+    if (!isServiceBound) {
+      bindPlaybackService()
+    }
+    boundService?.startEndOfChapterTimer()
+    _uiState.update {
+      it.copy(sleepTimerRemainingSec = null, isSleepAtEndOfChapter = true)
+    }
+  }
+
+  fun onBookmarkQuote() {
+    val state = _uiState.value
+    if (state.sentencesList.isEmpty()) return
+    val idx = state.currentSentenceIndex
+    val updated = state.bookmarkedIndices.toMutableSet()
+    val added = updated.add(idx)
+    if (!added) {
+      updated.remove(idx)
+    }
+    val message =
+      appContext.getString(if (added) R.string.quote_bookmarked else R.string.quote_unbookmarked)
+    _uiState.update { it.copy(bookmarkedIndices = updated, statusMessage = message) }
+  }
+
+  fun onCropFractionsChanged(topFraction: Float, bottomFraction: Float) {
+    val safeTop = topFraction.coerceIn(0f, 0.25f)
+    val safeBottom = bottomFraction.coerceIn(0f, 0.25f)
+    _uiState.update {
+      it.copy(topCropFraction = safeTop, bottomCropFraction = safeBottom)
+    }
+    val docId = _uiState.value.documentId ?: return
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { repository.updateCropFractions(docId, safeTop, safeBottom) }
+    }
+  }
+
+  fun clearStatusMessage() {
+    _uiState.update { it.copy(statusMessage = null) }
+  }
+
+  private fun updateCurrentSentenceIndex(
+    index: Int,
+    isPlaying: Boolean? = null,
+    isBuffering: Boolean = false,
+  ) {
+    boundService?.updateActiveSentenceIndex(index)
+    _uiState.update { current ->
+      current.copy(
+        currentSentenceIndex = index,
+        isPlaying = isPlaying ?: current.isPlaying,
+        isBuffering = isBuffering,
+        statusMessage = if (isPlaying == true) null else current.statusMessage,
+      )
+    }
+    persistProgressToRoom(index)
+  }
+
+  private fun persistProgressToRoom(index: Int) {
+    val docId = _uiState.value.documentId ?: return
+    val timestamp = System.currentTimeMillis()
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { repository.updateProgress(docId, index, timestamp) }
+    }
+  }
+
+  private fun handleSleepFadeCompleted(preFadeSentenceIndex: Int, rewindSentences: Int) {
+    playWhenSynthesized = false
+    loadedSentenceIndex = -1
+    synthesisQueue.pause()
+
+    val maxIndex = (_uiState.value.sentencesList.size - 1).coerceAtLeast(0)
+    val targetIndex = (preFadeSentenceIndex - rewindSentences).coerceIn(0, maxIndex)
+
+    boundService?.updateActiveSentenceIndex(targetIndex)
+    _uiState.update {
+      it.copy(
+        currentSentenceIndex = targetIndex,
+        isPlaying = false,
+        isBuffering = false,
+        sleepTimerRemainingSec = null,
+        isSleepAtEndOfChapter = false,
+        statusMessage = appContext.getString(R.string.sleep_timer_paused_recap),
+      )
+    }
+    persistProgressToRoom(targetIndex)
+  }
+
+  private fun connectMediaController() {
+    val token = SessionToken(appContext, ComponentName(appContext, PlaybackForegroundService::class.java))
+    val future = MediaController.Builder(appContext, token).buildAsync()
+    controllerFuture = future
+    future.addListener(
+      {
+        runCatching { future.get() }.onSuccess { controller ->
+          mediaController = controller
+          controller.addListener(playerListener)
+          controller.playbackParameters = PlaybackParameters(_uiState.value.playbackSpeed, 1.0f)
+        }
+      },
+      ContextCompat.getMainExecutor(appContext),
+    )
+  }
+
+  private fun bindPlaybackService() {
+    val intent =
+      Intent(appContext, PlaybackForegroundService::class.java).apply {
+        action = PlaybackForegroundService.ACTION_LOCAL_BIND
+      }
+    appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+  }
+
+  private fun observeSynthesisQueue() {
+    viewModelScope.launch {
+      synthesisQueue.state.collect { queueState ->
+        when (queueState) {
+          is QueueState.Buffering -> {
+            _uiState.update { it.copy(isBuffering = true) }
+          }
+          is QueueState.Ready -> {
+            updateCurrentSentenceIndex(queueState.currentIndex, isBuffering = false)
+            if (playWhenSynthesized && loadedSentenceIndex != queueState.currentIndex) {
+              playWavFile(queueState.currentIndex, queueState.wavFile)
+            }
+          }
+          is QueueState.Error -> {
+            playWhenSynthesized = false
+            _uiState.update {
+              it.copy(
+                isBuffering = false,
+                isPlaying = false,
+                statusMessage = queueState.message,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  private fun playWavFile(index: Int, wavFile: File) {
+    val controller = mediaController ?: return
+    val state = _uiState.value
+    val sentenceText = state.sentencesList.getOrNull(index)?.text.orEmpty()
+    val metadata =
+      MediaMetadata.Builder()
+        .setTitle(state.documentTitle.ifBlank { appContext.getString(R.string.app_name) })
+        .setArtist(sentenceText)
+        .build()
+    val mediaItem =
+      MediaItem.Builder()
+        .setUri(Uri.fromFile(wavFile))
+        .setMediaId(index.toString())
+        .setMediaMetadata(metadata)
+        .build()
+
+    loadedSentenceIndex = index
+    controller.playbackParameters = PlaybackParameters(state.playbackSpeed, 1.0f)
+    controller.setMediaItem(mediaItem)
+    controller.prepare()
+    controller.play()
+  }
+
+  override fun onCleared() {
+    serviceCollectorsJob?.cancel()
+    mediaController?.removeListener(playerListener)
+    controllerFuture?.let { MediaController.releaseFuture(it) }
+    controllerFuture = null
+    mediaController = null
+    if (isServiceBound) {
+      runCatching { appContext.unbindService(serviceConnection) }
+      isServiceBound = false
+    }
+    boundService = null
+    synthesisQueue.clear()
+    voiceRouter.close()
+    super.onCleared()
+  }
+}
