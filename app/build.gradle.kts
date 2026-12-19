@@ -1,4 +1,11 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import org.gradle.api.file.Directory
+import org.gradle.api.provider.Provider
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.Sync
+import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
   alias(libs.plugins.android.application)
@@ -6,6 +13,31 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+}
+
+// Resolve Robolectric's SDK 34 JAR via Gradle's cached mavenCentral() resolver instead of
+// Robolectric's runtime HttpURLConnection fetcher (which fails on 404/redirect issues in CI).
+val robolectricSdk by configurations.creating {
+  isCanBeConsumed = false
+  isCanBeResolved = true
+  isTransitive = false
+}
+
+val robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+val prepareRobolectricSdk = tasks.register<Sync>("prepareRobolectricSdk") {
+  from(robolectricSdk)
+  into(robolectricSdkDir)
+}
+
+class RobolectricSdkArgsProvider(
+  @get:InputDirectory
+  @get:PathSensitive(PathSensitivity.NONE)
+  val sdkDir: Provider<Directory>,
+) : CommandLineArgumentProvider {
+  override fun asArguments(): Iterable<String> = listOf(
+    "-Drobolectric.offline=true",
+    "-Drobolectric.dependency.dir=${sdkDir.get().asFile.absolutePath}",
+  )
 }
 
 android {
@@ -76,7 +108,15 @@ android {
       excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
     }
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      all { test ->
+        test.dependsOn(prepareRobolectricSdk)
+        test.jvmArgumentProviders.add(RobolectricSdkArgsProvider(robolectricSdkDir))
+      }
+    }
+  }
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
@@ -154,6 +194,7 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  robolectricSdk("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

@@ -89,8 +89,8 @@
   Key: Permissions (`INTERNET`, `CAMERA`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`), Services (`PlaybackForegroundService`, `SystemForegroundService`)
 - `app/src/main/res/values/strings.xml`: Centralized user-facing strings, accessibility content descriptions, and open-source license notices.
   Key: `app_name` ("Folio Voice"), UI labels, dialog strings, license disclosures
-- `app/build.gradle.kts`: Module build configuration specifying dependencies (Media3, Room, PdfBox-Android, ML Kit, sherpa-onnx, Compose), dual ARM ABIs (`arm64-v8a`, `armeabi-v7a`), and 16 KB page-size JNI packaging (`useLegacyPackaging = false`).
-  Key: `applicationId` ("com.aistudio.audioreader.kxzmpq"), `minSdk 28`, `compileSdk 36.1`, `targetSdk 36`
+- `app/build.gradle.kts`: Module build configuration specifying dependencies (Media3, Room, PdfBox-Android, ML Kit, sherpa-onnx, Compose), Gradle-resolved offline Robolectric SDK 34 (`prepareRobolectricSdk`, `RobolectricSdkArgsProvider`), dual ARM ABIs (`arm64-v8a`, `armeabi-v7a`), and 16 KB page-size JNI packaging (`useLegacyPackaging = false`).
+  Key: `applicationId` ("com.aistudio.audioreader.kxzmpq"), `minSdk 28`, `compileSdk 36.1`, `targetSdk 36`, `prepareRobolectricSdk`
 - `app/proguard-rules.pro`: R8 keep rules preserving JNI bindings for sherpa-onnx native code, PdfBox-Android/FontBox, and Room runtime/entities/enums/database implementation.
   Key: `-keep class com.k2fsa.sherpa.onnx.**`, `-keep class com.tom_roush.pdfbox.**`, `-keep class com.tom_roush.fontbox.**`, `-keep class androidx.room.**`, `-keep @androidx.room.Entity class com.example.data.**`
 - `metadata.json`: AI Studio platform metadata synchronizing application name and description with Android resources.
