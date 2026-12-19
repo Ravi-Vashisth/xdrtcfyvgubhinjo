@@ -255,7 +255,7 @@ private fun HindiEngineOptionRow(
     ) {
       RadioButton(
         selected = selected,
-        onClick = onClick,
+        onClick = null,
         colors =
           RadioButtonDefaults.colors(
             selectedColor = accentColor,

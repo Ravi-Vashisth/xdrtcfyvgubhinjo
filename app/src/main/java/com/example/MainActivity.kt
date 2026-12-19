@@ -230,79 +230,55 @@ private fun FolioVoiceAppShell(
     remember(application) { ViewModelProvider.AndroidViewModelFactory.getInstance(application) }
   val coroutineScope = rememberCoroutineScope()
   val libraryViewModel: LibraryViewModel = viewModel(factory = viewModelFactory)
+  val libraryUiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
   val readerViewModel: ReaderPlayerViewModel = viewModel(factory = viewModelFactory)
   val readerUiState by readerViewModel.uiState.collectAsStateWithLifecycle()
 
   var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
 
+  val coldRestoreDoc =
+    remember(
+      readerUiState.sentencesList,
+      persistedPrefs.lastActiveDocumentId,
+      libraryUiState.documents,
+    ) {
+      if (readerUiState.sentencesList.isNotEmpty()) {
+        null
+      } else {
+        persistedPrefs.lastActiveDocumentId?.let { lastId ->
+          libraryUiState.documents.firstOrNull { it.id == lastId }
+        }
+      }
+    }
+
   val miniPlayerState =
-    remember(readerUiState) {
-      if (
+    remember(readerUiState, coldRestoreDoc, persistedPrefs.lastActiveDocumentId) {
+      when {
         readerUiState.sentencesList.isNotEmpty() &&
           (readerUiState.isPlaying ||
             readerUiState.isBuffering ||
-            readerUiState.currentSentenceIndex > 0)
-      ) {
-        val total = readerUiState.sentencesList.size.toFloat()
-        val fraction =
-          if (total > 0f) {
-            (readerUiState.currentSentenceIndex.toFloat() / total).coerceIn(0f, 1f)
-          } else 0f
-        MiniPlayerState(
-          title = readerUiState.documentTitle.ifBlank { "Folio Voice" },
-          currentSentenceText =
-            readerUiState.sentencesList
-              .getOrNull(readerUiState.currentSentenceIndex)
-              ?.text
-              .orEmpty(),
-          isPlaying = readerUiState.isPlaying,
-          isBuffering = readerUiState.isBuffering,
-          progressFraction = fraction,
-          onPlayPause = { readerViewModel.onPlayPauseClicked() },
-          onOpenReader = {
-            val activeDocId = readerUiState.documentId
-            if (activeDocId != null && readerUiState.sentencesList.isEmpty()) {
-              coroutineScope.launch {
-                val db = com.example.data.AppDatabase.getInstance(context.applicationContext)
-                val doc =
-                  withContext(Dispatchers.IO) { db.documentDao().getDocumentById(activeDocId) }
-                if (doc != null) {
-                  val loaded = loadDocumentChunks(context, doc)
-                  val savedStyle = ReadingStyle.fromNameOrAuto(doc.readingStyle)
-                  val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
-                  readerViewModel.openBook(
-                    title = doc.title,
-                    sentences = loaded.chunks,
-                    documentId = doc.id,
-                    initialSentenceIndex = doc.lastReadIndex,
-                    topCropFraction = doc.topCropFraction,
-                    bottomCropFraction = doc.bottomCropFraction,
-                    readingStyle = savedStyle,
-                    speakerId = doc.speakerId,
-                    playbackSpeed = doc.playbackSpeed,
-                    isFullCastEnabled = doc.isFullCastEnabled,
-                    castConfig = castCfg,
-                    openingText = loaded.openingText,
-                  )
-                  currentScreen =
-                    AppScreen.Reader(
-                      documentId = doc.id,
-                      title = doc.title,
-                      chunks = loaded.chunks,
-                      initialSentenceIndex = doc.lastReadIndex,
-                      readingStyle = savedStyle,
-                      speakerId = doc.speakerId,
-                      playbackSpeed = doc.playbackSpeed,
-                      isFullCastEnabled = doc.isFullCastEnabled,
-                      castConfig = castCfg,
-                      openingText = loaded.openingText,
-                    )
-                }
-              }
-            } else {
+            readerUiState.currentSentenceIndex > 0 ||
+            persistedPrefs.lastActiveDocumentId == readerUiState.documentId) -> {
+          val total = readerUiState.sentencesList.size.toFloat()
+          val fraction =
+            if (total > 0f) {
+              (readerUiState.currentSentenceIndex.toFloat() / total).coerceIn(0f, 1f)
+            } else 0f
+          MiniPlayerState(
+            title = readerUiState.documentTitle.ifBlank { "Folio Voice" },
+            currentSentenceText =
+              readerUiState.sentencesList
+                .getOrNull(readerUiState.currentSentenceIndex)
+                ?.text
+                .orEmpty(),
+            isPlaying = readerUiState.isPlaying,
+            isBuffering = readerUiState.isBuffering,
+            progressFraction = fraction,
+            onPlayPause = { readerViewModel.onPlayPauseClicked() },
+            onOpenReader = {
               currentScreen =
                 AppScreen.Reader(
-                  documentId = activeDocId,
+                  documentId = readerUiState.documentId,
                   title = readerUiState.documentTitle,
                   chunks = readerUiState.sentencesList,
                   initialSentenceIndex = readerUiState.currentSentenceIndex,
@@ -312,11 +288,49 @@ private fun FolioVoiceAppShell(
                   isFullCastEnabled = readerUiState.isFullCastEnabled,
                   castConfig = readerUiState.castConfig,
                 )
-            }
-          },
-        )
-      } else {
-        null
+            },
+          )
+        }
+
+        coldRestoreDoc != null -> {
+          val total = coldRestoreDoc.totalSentences.coerceAtLeast(1).toFloat()
+          val fraction = (coldRestoreDoc.lastReadIndex.toFloat() / total).coerceIn(0f, 1f)
+          val previewLine =
+            coldRestoreDoc.cleanedSentences
+              ?.lineSequence()
+              ?.filter { it.isNotEmpty() }
+              ?.drop(coldRestoreDoc.lastReadIndex.coerceAtLeast(0))
+              ?.firstOrNull()
+              ?.let { SpeechChunkCodec.decode(it).firstOrNull()?.text }
+              .orEmpty()
+          val savedStyle = ReadingStyle.fromNameOrAuto(coldRestoreDoc.readingStyle)
+          val savedCast = CastVoiceConfig.fromStorageString(coldRestoreDoc.castVoiceConfig)
+          MiniPlayerState(
+            title = coldRestoreDoc.title.ifBlank { "Folio Voice" },
+            currentSentenceText = previewLine,
+            isPlaying = false,
+            isBuffering = false,
+            progressFraction = fraction,
+            onPlayPause = { readerViewModel.openDocumentById(coldRestoreDoc.id, autoPlay = true) },
+            onOpenReader = {
+              readerViewModel.openDocumentById(coldRestoreDoc.id)
+              currentScreen =
+                AppScreen.Reader(
+                  documentId = coldRestoreDoc.id,
+                  title = coldRestoreDoc.title,
+                  chunks = emptyList(),
+                  initialSentenceIndex = coldRestoreDoc.lastReadIndex,
+                  readingStyle = savedStyle,
+                  speakerId = coldRestoreDoc.speakerId,
+                  playbackSpeed = coldRestoreDoc.playbackSpeed,
+                  isFullCastEnabled = coldRestoreDoc.isFullCastEnabled,
+                  castConfig = savedCast,
+                )
+            },
+          )
+        }
+
+        else -> null
       }
     }
 

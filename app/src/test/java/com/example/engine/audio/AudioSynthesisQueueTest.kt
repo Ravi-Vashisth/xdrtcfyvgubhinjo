@@ -2,8 +2,12 @@ package com.example.engine.audio
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import com.example.data.VoicePackManager
 import com.example.engine.text.ScriptType
 import com.example.engine.text.SpeechChunk
+import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -223,4 +227,83 @@ class AudioSynthesisQueueTest {
       AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(withEnglishConj, fastStartFirstChunk = false),
     )
   }
+
+  @Test
+  fun `right-to-left parsing and stale cleanup handle bookIds containing underscores safely`() =
+    runBlocking {
+      val context: Context = ApplicationProvider.getApplicationContext()
+      val cacheFolder = File(context.cacheDir, AudioSynthesisQueue.CACHE_FOLDER_NAME)
+      cacheFolder.mkdirs()
+      cacheFolder.listFiles()?.forEach { it.delete() }
+
+      assertEquals(
+        42L,
+        AudioSynthesisQueue.parseCacheFileSessionId("tts_my_book_with_underscores_42_18_2.wav"),
+      )
+      assertEquals(
+        42L,
+        AudioSynthesisQueue.parseCacheFileSessionId("tts_my_book_with_underscores_42_18_2.tmp"),
+      )
+      assertEquals(null, AudioSynthesisQueue.parseCacheFileSessionId("tts_42_notint_18_2.wav"))
+      assertEquals(null, AudioSynthesisQueue.parseCacheFileSessionId("tts_only_three_42.wav"))
+      assertEquals(7L, AudioSynthesisQueue.parseSessionId("my_underscore_book_7_12_3"))
+      assertEquals(12, AudioSynthesisQueue.parseParentSentenceIndex("my_underscore_book_7_12_3"))
+
+      val staleUnderscoreFile = File(cacheFolder, "tts_book_with_underscores_5_4_0.wav")
+      val keepUnderscoreFile = File(cacheFolder, "tts_book_with_underscores_9_4_0.wav")
+      writeDummyWav(staleUnderscoreFile)
+      writeDummyWav(keepUnderscoreFile)
+
+      val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      val queue = AudioSynthesisQueue(context, VoiceEngineRouter(context, SherpaTtsWrapper()), scope)
+      try {
+        queue.startNewSession(bookId = "book_with_underscores", requestedSessionId = 9L)
+        assertFalse("Stale underscore file must be removed", staleUnderscoreFile.exists())
+        assertTrue("Current session underscore file must be kept", keepUnderscoreFile.exists())
+      } finally {
+        queue.clear()
+        scope.cancel()
+      }
+    }
+
+  @Test
+  fun `pronunciation rule updates sync sessionId via ViewModel callback without desync`() =
+    runBlocking {
+      val context: Context = ApplicationProvider.getApplicationContext()
+      if (!WorkManager.isInitialized()) {
+        WorkManager.initialize(context, Configuration.Builder().build())
+      }
+      val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+      var vmSessionId = 10L
+      val callbackCalls = AtomicInteger(0)
+      lateinit var manager: TtsEngineManager
+      manager =
+        TtsEngineManager(
+          context = context,
+          voicePackManager = VoicePackManager(context),
+          scope = scope,
+          onInvalidateQueuedSession = {
+            callbackCalls.incrementAndGet()
+            vmSessionId += 1L
+            manager.synthesisQueue.invalidateAheadFromNext(requestedSessionId = vmSessionId)
+          },
+        )
+      try {
+        manager.startNewSession(bookId = "doc1", requestedSessionId = vmSessionId)
+        assertEquals(10L, manager.synthesisQueue.sessionId)
+
+        val changed =
+          manager.setPronunciationRules(
+            rules = listOf(SpokenTextNormalizer.PronunciationRule("Folio", "foh-lee-oh", false)),
+            invalidateQueued = true,
+          )
+        assertTrue(changed)
+        assertEquals(1, callbackCalls.get())
+        assertEquals(11L, vmSessionId)
+        assertEquals(vmSessionId, manager.synthesisQueue.sessionId)
+      } finally {
+        manager.close()
+        scope.cancel()
+      }
+    }
 }

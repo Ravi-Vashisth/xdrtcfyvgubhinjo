@@ -42,6 +42,7 @@ data class ReaderPrefs(
   val dailyListeningSeconds: Int = 0,
   val streakDays: Int = 0,
   val lastActiveEpochDay: Long = 0L,
+  val lastActiveDocumentId: Long? = null,
 ) {
   companion object {
     const val DEFAULT_LINE_SPACING = "NORMAL"
@@ -80,6 +81,7 @@ class ReaderPreferences(context: Context) {
           dailyListeningSeconds = (prefs[KEY_DAILY_LISTENING_SECONDS] ?: 0).coerceAtLeast(0),
           streakDays = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0),
           lastActiveEpochDay = (prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
+          lastActiveDocumentId = prefs[KEY_LAST_ACTIVE_DOCUMENT_ID]?.takeIf { it > 0L },
         )
       }
 
@@ -105,6 +107,16 @@ class ReaderPreferences(context: Context) {
 
   suspend fun setHindiVoiceEngine(engine: HindiVoiceEngine) {
     dataStore.edit { prefs -> prefs[KEY_HINDI_VOICE_ENGINE] = engine.storageKey }
+  }
+
+  suspend fun setLastActiveDocumentId(documentId: Long?) {
+    dataStore.edit { prefs ->
+      if (documentId != null && documentId > 0L) {
+        prefs[KEY_LAST_ACTIVE_DOCUMENT_ID] = documentId
+      } else {
+        prefs.remove(KEY_LAST_ACTIVE_DOCUMENT_ID)
+      }
+    }
   }
 
   suspend fun recordListeningSeconds(
@@ -140,6 +152,7 @@ class ReaderPreferences(context: Context) {
     val KEY_DAILY_LISTENING_SECONDS = intPreferencesKey("daily_listening_seconds")
     val KEY_STREAK_DAYS = intPreferencesKey("streak_days")
     val KEY_LAST_ACTIVE_EPOCH_DAY = longPreferencesKey("last_active_epoch_day")
+    val KEY_LAST_ACTIVE_DOCUMENT_ID = longPreferencesKey("last_active_document_id")
 
     /** Returns `(todayListeningSeconds, activeStreakDays)` adjusted for calendar day rollovers. */
     fun resolveTodayStreak(

@@ -3,7 +3,6 @@ package com.example.ui.voices
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,11 +18,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -207,6 +206,7 @@ fun AllStudioVoicesSheet(
               accentColor = accentColor,
               onSelect = { onSelectVoice(voice.speakerId) },
               onPreview = { onPreviewVoice(voice.speakerId) },
+              onStopPreview = onStopPreview,
             )
           }
         }
@@ -224,6 +224,7 @@ private fun VoiceCatalogRow(
   accentColor: Color,
   onSelect: () -> Unit,
   onPreview: () -> Unit,
+  onStopPreview: () -> Unit,
 ) {
   Surface(
     shape = RoundedCornerShape(14.dp),
@@ -290,26 +291,17 @@ private fun VoiceCatalogRow(
       }
 
       IconButton(
-        onClick = onPreview,
-        enabled = !isPreviewing,
+        onClick = if (isPreviewing) onStopPreview else onPreview,
         modifier = Modifier.testTag("voice_catalog_preview_${voice.speakerId}"),
       ) {
-        if (isPreviewing) {
-          Box(contentAlignment = Alignment.Center) {
-            CircularProgressIndicator(
-              strokeWidth = 2.dp,
-              color = accentColor,
-              modifier = Modifier.size(18.dp),
-            )
-          }
-        } else {
-          Icon(
-            imageVector = Icons.Rounded.VolumeUp,
-            contentDescription = stringResource(R.string.cd_preview_cast_voice, voice.name),
-            tint = accentColor,
-            modifier = Modifier.size(20.dp),
-          )
-        }
+        Icon(
+          imageVector = if (isPreviewing) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.VolumeUp,
+          contentDescription =
+            if (isPreviewing) stringResource(R.string.cd_stop_voice_preview)
+            else stringResource(R.string.cd_preview_cast_voice, voice.name),
+          tint = accentColor,
+          modifier = Modifier.size(20.dp),
+        )
       }
       Spacer(modifier = Modifier.width(2.dp))
     }

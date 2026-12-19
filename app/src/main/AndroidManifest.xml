@@ -15,6 +15,10 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <queries>
+        <package android:name="com.android.vending" />
+    </queries>
+
     <application
         android:name=".ReaderApplication"
         android:allowBackup="true"

@@ -5,7 +5,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.IncomingSource
 import com.example.classifySharedText
+import com.example.engine.audio.PlaybackForegroundService
+import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpokenTextNormalizer
+import com.example.engine.text.VoiceRole
+import com.example.ui.reader.ReaderPlayerViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -170,5 +174,64 @@ class Pass1WiringTest {
     assertEquals("Notes", (classifiedLong as IncomingSource.PlainText).subject)
 
     assertNull(classifySharedText("   "))
+  }
+
+  @Test
+  fun `drift and recall wake prefs are readable via Context without bound service`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    PlaybackForegroundService.clearSavedWakePosition(context)
+    assertNull(PlaybackForegroundService.getSavedWakePosition(context, 42L))
+
+    context
+      .getSharedPreferences("folio_playback_prefs", Context.MODE_PRIVATE)
+      .edit()
+      .putLong("wake_document_id", 42L)
+      .putInt("wake_media_index", 14)
+      .putLong("wake_position_ms", 3_250L)
+      .commit()
+
+    assertEquals(14 to 3_250L, PlaybackForegroundService.getSavedWakePosition(context, 42L))
+    assertNull(PlaybackForegroundService.getSavedWakePosition(context, 99L))
+
+    PlaybackForegroundService.clearSavedWakePosition(context)
+    assertNull(PlaybackForegroundService.getSavedWakePosition(context, 42L))
+  }
+
+  @Test
+  fun `computeSleepWakeTarget walks back ~60s across sentence durations and intra-sentence offsets`() {
+    // 10 words per sentence * 400ms/word = 4000ms + 500ms pause = 4500ms per sentence
+    val tenWordChunk =
+      SpeechChunk(
+        text = "One two three four five six seven eight nine ten.",
+        speedFactor = 1.0f,
+        prePauseMs = 0L,
+        postPauseMs = 500L,
+        voiceRole = VoiceRole.NARRATION,
+      )
+    val book = List(30) { tenWordChunk }
+
+    val (wakeIdx, wakeOffsetMs) =
+      ReaderPlayerViewModel.computeSleepWakeTarget(
+        sentences = book,
+        playbackSpeed = 1.0f,
+        preFadeSentenceIndex = 20,
+        currentPositionMs = 2_000L,
+        targetRewindMs = 60_000L,
+      )
+    // Remaining rewind = 58_000ms; 12 * 4500ms = 54_000ms; sentence 7 absorbs last 4000ms -> ~500ms (snapped to 0ms)
+    assertEquals(7, wakeIdx)
+    assertEquals(0L, wakeOffsetMs)
+
+    // Intra-sentence rewind when inside a single long clip (> 60s position)
+    val (sameIdx, offsetMs) =
+      ReaderPlayerViewModel.computeSleepWakeTarget(
+        sentences = book,
+        playbackSpeed = 1.0f,
+        preFadeSentenceIndex = 10,
+        currentPositionMs = 75_000L,
+        targetRewindMs = 60_000L,
+      )
+    assertEquals(10, sameIdx)
+    assertEquals(15_000L, offsetMs)
   }
 }

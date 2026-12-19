@@ -721,10 +721,7 @@ class AudioSynthesisQueue(
       val name = file.name
       val belongsToCurrent =
         when {
-          name.startsWith("tts_") -> {
-            val parts = name.removePrefix("tts_").substringBeforeLast('.').split('_')
-            parts.size >= 4 && parts[parts.size - 3] == keepSessionToken
-          }
+          name.startsWith("tts_") -> parseCacheFileSessionId(name) == keepSessionId
           name.startsWith("raw_") -> name.startsWith("raw_${keepSessionToken}_")
           else -> false
         }
@@ -780,10 +777,35 @@ class AudioSynthesisQueue(
       chunkIndex: Int,
     ): String = "${sanitizeBookId(bookId)}_${sessionId}_${sentenceIndex}_$chunkIndex"
 
+    /**
+     * Parses `sessionId` strictly from the right of `tts_<bookId>_<sessionId>_<sentenceIdx>_<chunkIdx>.wav`
+     * (or `.tmp`), validating numeric trailing segments so underscores in [bookId] never shift indices.
+     */
+    fun parseCacheFileSessionId(fileName: String): Long? {
+      if (!fileName.startsWith("tts_")) return null
+      val extDot = fileName.lastIndexOf('.')
+      if (extDot <= 4) return null
+      val ext = fileName.substring(extDot + 1)
+      if (ext != "wav" && ext != "tmp") return null
+      val body = fileName.substring(4, extDot)
+      val parts = body.split('_')
+      if (parts.size < 4) return null
+      val chunkIdx = parts[parts.size - 1].toIntOrNull() ?: return null
+      val sentenceIdx = parts[parts.size - 2].toIntOrNull() ?: return null
+      val sessionId = parts[parts.size - 3].toLongOrNull() ?: return null
+      if (chunkIdx < 0 || sentenceIdx < 0 || sessionId < 0L) return null
+      return sessionId
+    }
+
     fun parseParentSentenceIndex(itemId: String): Int? {
       val parts = itemId.split('_')
       return when {
-        parts.size >= 4 -> parts[parts.size - 2].toIntOrNull()
+        parts.size >= 4 -> {
+          val chunkIdx = parts[parts.size - 1].toIntOrNull() ?: return null
+          val sentenceIdx = parts[parts.size - 2].toIntOrNull() ?: return null
+          val sessionId = parts[parts.size - 3].toLongOrNull() ?: return null
+          if (chunkIdx >= 0 && sentenceIdx >= 0 && sessionId >= 0L) sentenceIdx else null
+        }
         parts.size >= 2 -> parts[0].toIntOrNull()
         else -> itemId.toIntOrNull()
       }
@@ -791,7 +813,11 @@ class AudioSynthesisQueue(
 
     fun parseSessionId(itemId: String): Long? {
       val parts = itemId.split('_')
-      return if (parts.size >= 4) parts[parts.size - 3].toLongOrNull() else null
+      if (parts.size < 4) return null
+      val chunkIdx = parts[parts.size - 1].toIntOrNull() ?: return null
+      val sentenceIdx = parts[parts.size - 2].toIntOrNull() ?: return null
+      val sessionId = parts[parts.size - 3].toLongOrNull() ?: return null
+      return if (chunkIdx >= 0 && sentenceIdx >= 0 && sessionId >= 0L) sessionId else null
     }
 
     private fun hasMixedQuotedDialogue(text: String): Boolean =

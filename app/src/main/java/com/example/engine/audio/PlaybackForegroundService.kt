@@ -39,6 +39,8 @@ import kotlinx.coroutines.launch
 data class SleepCompletionEvent(
   val eventId: Long,
   val preFadeSentenceIndex: Int,
+  val wakeSentenceIndex: Int = (preFadeSentenceIndex - 3).coerceAtLeast(0),
+  val wakePositionMs: Long = 0L,
   val rewindSeconds: Int = 60,
   val rewindSentences: Int = 3,
 )
@@ -65,6 +67,7 @@ class PlaybackForegroundService : MediaSessionService() {
   private var nextSleepEventId: Long = 1L
   private var onSkipNextSentence: (() -> Unit)? = null
   private var onSkipPreviousSentence: (() -> Unit)? = null
+  private var wakeTargetResolver: ((preFadeSentenceIndex: Int, currentPositionMs: Long) -> Pair<Int, Long>)? = null
 
   private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
   val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
@@ -282,6 +285,12 @@ class PlaybackForegroundService : MediaSessionService() {
     onSkipPreviousSentence = onPrevious
   }
 
+  fun setWakeTargetResolver(
+    resolver: ((preFadeSentenceIndex: Int, currentPositionMs: Long) -> Pair<Int, Long>)?,
+  ) {
+    wakeTargetResolver = resolver
+  }
+
   fun clearSleepCompletionEvent() {
     _sleepCompletionEvent.value = null
   }
@@ -343,29 +352,17 @@ class PlaybackForegroundService : MediaSessionService() {
     exoPlayer?.volume = 1.0f
   }
 
-  fun getSavedWakePosition(documentId: Long? = null): Pair<Int, Long>? {
-    val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    if (!prefs.contains(KEY_WAKE_MEDIA_INDEX)) return null
-    val savedDocId = prefs.getLong(KEY_WAKE_DOCUMENT_ID, NO_DOCUMENT_ID)
-    if (documentId != null && savedDocId != NO_DOCUMENT_ID && savedDocId != documentId) {
-      return null
-    }
-    val index = prefs.getInt(KEY_WAKE_MEDIA_INDEX, 0)
-    val posMs = prefs.getLong(KEY_WAKE_POSITION_MS, 0L)
-    return index to posMs
-  }
+  fun getSavedWakePosition(documentId: Long? = null): Pair<Int, Long>? =
+    getSavedWakePosition(this, documentId)
 
   fun clearSavedWakePosition() {
-    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-      .edit()
-      .remove(KEY_WAKE_DOCUMENT_ID)
-      .remove(KEY_WAKE_MEDIA_INDEX)
-      .remove(KEY_WAKE_POSITION_MS)
-      .apply()
+    clearSavedWakePosition(this)
   }
 
   private suspend fun executeSleepFadeAndStop() {
     val preFadeSentenceIndex = activeSentenceIndex
+    var wakeSentenceIndex = (preFadeSentenceIndex - SLEEP_REWIND_SENTENCES).coerceAtLeast(0)
+    var wakeOffsetMs = 0L
     val player = exoPlayer
     if (player != null) {
       val startVolume = player.volume.coerceIn(0f, 1f).let { if (it <= 0.05f) 1.0f else it }
@@ -380,12 +377,17 @@ class PlaybackForegroundService : MediaSessionService() {
       player.volume = 0f
       player.pause()
 
-      val rewindTargetMs = (player.currentPosition - SLEEP_REWIND_MS).coerceAtLeast(0L)
-      if (player.currentPosition >= SLEEP_REWIND_MS) {
-        player.seekTo(rewindTargetMs)
+      val rawPositionMs = player.currentPosition.coerceAtLeast(0L)
+      val resolved =
+        wakeTargetResolver?.invoke(preFadeSentenceIndex, rawPositionMs)
+          ?: estimateFallbackWakeTarget(player, preFadeSentenceIndex, rawPositionMs)
+      wakeSentenceIndex = resolved.first.coerceAtLeast(0)
+      wakeOffsetMs = resolved.second.coerceAtLeast(0L)
+
+      if (wakeSentenceIndex == preFadeSentenceIndex && player.currentPosition >= SLEEP_REWIND_MS) {
+        player.seekTo(wakeOffsetMs)
       }
-      val wakeSentenceIndex = (preFadeSentenceIndex - SLEEP_REWIND_SENTENCES).coerceAtLeast(0)
-      saveWakePosition(wakeSentenceIndex, rewindTargetMs)
+      saveWakePosition(wakeSentenceIndex, wakeOffsetMs)
 
       // Restore volume after pausing so the next listening session starts cleanly
       player.volume = 1.0f
@@ -397,10 +399,48 @@ class PlaybackForegroundService : MediaSessionService() {
       SleepCompletionEvent(
         eventId = nextSleepEventId++,
         preFadeSentenceIndex = preFadeSentenceIndex,
+        wakeSentenceIndex = wakeSentenceIndex,
+        wakePositionMs = wakeOffsetMs,
         rewindSeconds = (SLEEP_REWIND_MS / 1000L).toInt(),
         rewindSentences = SLEEP_REWIND_SENTENCES,
       )
     stopForegroundAndSelf()
+  }
+
+  private fun estimateFallbackWakeTarget(
+    player: ExoPlayer,
+    preFadeSentenceIndex: Int,
+    rawPositionMs: Long,
+  ): Pair<Int, Long> {
+    if (rawPositionMs >= SLEEP_REWIND_MS) {
+      return preFadeSentenceIndex to (rawPositionMs - SLEEP_REWIND_MS).coerceAtLeast(0L)
+    }
+    var remainingMs = SLEEP_REWIND_MS - rawPositionMs
+    var candidateSentence = preFadeSentenceIndex
+    val currentMediaIdx = player.currentMediaItemIndex
+    for (itemIdx in (currentMediaIdx - 1) downTo 0) {
+      val item = player.getMediaItemAt(itemIdx)
+      val parentSentence = AudioSynthesisQueue.parseParentSentenceIndex(item.mediaId) ?: continue
+      val duration =
+        player.currentTimeline
+          .let { timeline ->
+            if (itemIdx < timeline.windowCount) {
+              timeline.getWindow(itemIdx, androidx.media3.common.Timeline.Window()).durationMs
+            } else {
+              C.TIME_UNSET
+            }
+          }
+          .takeIf { it != C.TIME_UNSET && it > 0L }
+          ?: DEFAULT_ESTIMATED_SENTENCE_MS
+      if (remainingMs <= duration) {
+        val offsetMs = (duration - remainingMs).coerceAtLeast(0L)
+        return parentSentence to if (offsetMs < 2_000L) 0L else offsetMs
+      }
+      remainingMs -= duration
+      candidateSentence = parentSentence
+    }
+    val remainingSentences = (remainingMs / DEFAULT_ESTIMATED_SENTENCE_MS).toInt().coerceAtLeast(1)
+    return (candidateSentence - remainingSentences).coerceAtLeast(0) to 0L
   }
 
   private fun saveWakePosition(mediaIndex: Int, positionMs: Long) {
@@ -466,13 +506,36 @@ class PlaybackForegroundService : MediaSessionService() {
     private const val TIMER_TICK_MS = 1000L
     private const val SLEEP_FADE_DURATION_MS = 12_000L
     private const val SLEEP_FADE_STEPS = 24
-    private const val SLEEP_REWIND_MS = 60_000L
+    const val SLEEP_REWIND_MS = 60_000L
     private const val SLEEP_REWIND_SENTENCES = 3
+    private const val DEFAULT_ESTIMATED_SENTENCE_MS = 4_500L
 
     private const val PREFS_NAME = "folio_playback_prefs"
     private const val KEY_WAKE_DOCUMENT_ID = "wake_document_id"
     private const val KEY_WAKE_MEDIA_INDEX = "wake_media_index"
     private const val KEY_WAKE_POSITION_MS = "wake_position_ms"
     private const val NO_DOCUMENT_ID = -1L
+
+    fun getSavedWakePosition(context: Context, documentId: Long? = null): Pair<Int, Long>? {
+      val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      if (!prefs.contains(KEY_WAKE_MEDIA_INDEX)) return null
+      val savedDocId = prefs.getLong(KEY_WAKE_DOCUMENT_ID, NO_DOCUMENT_ID)
+      if (documentId != null && savedDocId != NO_DOCUMENT_ID && savedDocId != documentId) {
+        return null
+      }
+      val index = prefs.getInt(KEY_WAKE_MEDIA_INDEX, 0).coerceAtLeast(0)
+      val posMs = prefs.getLong(KEY_WAKE_POSITION_MS, 0L).coerceAtLeast(0L)
+      return index to posMs
+    }
+
+    fun clearSavedWakePosition(context: Context) {
+      context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_WAKE_DOCUMENT_ID)
+        .remove(KEY_WAKE_MEDIA_INDEX)
+        .remove(KEY_WAKE_POSITION_MS)
+        .apply()
+    }
   }
 }

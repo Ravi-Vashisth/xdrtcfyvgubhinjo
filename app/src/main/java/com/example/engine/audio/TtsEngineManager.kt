@@ -37,6 +37,7 @@ class TtsEngineManager(
   context: Context,
   val voicePackManager: VoicePackManager,
   private val scope: CoroutineScope,
+  private val onInvalidateQueuedSession: (() -> Unit)? = null,
 ) : Closeable {
 
   private val appContext = context.applicationContext
@@ -163,7 +164,7 @@ class TtsEngineManager(
       castEngine.reset()
     }
     if (changed && invalidateQueued) {
-      synthesisQueue.invalidateAheadFromNext(requestedSessionId = sessionId)
+      notifySessionInvalidation(sessionId)
     }
   }
 
@@ -176,18 +177,31 @@ class TtsEngineManager(
     _hindiVoiceEngine.value = engine
     voiceRouter.hindiVoiceEngine = engine
     if (changed && invalidateQueued) {
-      synthesisQueue.invalidateAheadFromNext(requestedSessionId = sessionId)
+      notifySessionInvalidation(sessionId)
     }
   }
 
   fun setPronunciationRules(
     rules: List<SpokenTextNormalizer.PronunciationRule>,
     invalidateQueued: Boolean = true,
-  ) {
+    sessionId: Long? = null,
+  ): Boolean {
     val changed = voiceRouter.customPronunciationRules != rules
     voiceRouter.customPronunciationRules = rules
     if (changed && invalidateQueued) {
-      synthesisQueue.invalidateAheadFromNext()
+      notifySessionInvalidation(sessionId)
+    }
+    return changed
+  }
+
+  private fun notifySessionInvalidation(sessionId: Long? = null) {
+    val callback = onInvalidateQueuedSession
+    if (sessionId == null && callback != null) {
+      scope.launch(Dispatchers.Main.immediate) {
+        callback()
+      }
+    } else {
+      synthesisQueue.invalidateAheadFromNext(requestedSessionId = sessionId)
     }
   }
 
@@ -251,8 +265,8 @@ class TtsEngineManager(
           "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
         )
         _activeEngine.value = ActiveTtsEngine.KOKORO_AI
-        // Hot-swap next queued sentence to Studio AI Voice without cutting off active playback
-        synthesisQueue.invalidateAheadFromNext()
+        // Hot-swap next queued sentence to Studio AI Voice without desyncing ViewModel sessionId
+        notifySessionInvalidation()
       } else {
         Log.w(TAG, "Kokoro-82M initialization failed; staying on system TTS fallback")
         _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
@@ -266,7 +280,7 @@ class TtsEngineManager(
       _numSpeakers.value = 0
       voicePackManager.updateDetectedSpeakerCount(0)
       _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
-      synthesisQueue.invalidateAheadFromNext()
+      notifySessionInvalidation()
     }
   }
 

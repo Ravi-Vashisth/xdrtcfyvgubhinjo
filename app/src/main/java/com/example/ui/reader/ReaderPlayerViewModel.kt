@@ -40,6 +40,7 @@ import com.example.engine.audio.TtsEngineManager
 import com.example.engine.text.CastRole
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
+import com.example.engine.text.EpubAndWebExtractor
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
@@ -109,7 +110,13 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     (application as? ReaderApplication)?.voicePackManager ?: VoicePackManager(appContext)
   private val readerPreferences: ReaderPreferences =
     (application as? ReaderApplication)?.readerPreferences ?: ReaderPreferences(appContext)
-  private val ttsEngineManager = TtsEngineManager(appContext, voicePackManager, viewModelScope)
+  private val ttsEngineManager =
+    TtsEngineManager(
+      context = appContext,
+      voicePackManager = voicePackManager,
+      scope = viewModelScope,
+      onInvalidateQueuedSession = ::resyncActiveSessionFromEngineChange,
+    )
   private val synthesisQueue get() = ttsEngineManager.synthesisQueue
 
   private val _uiState = MutableStateFlow(ReaderUiState())
@@ -133,6 +140,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var hasLoadedPronunciationRules = false
   private var listeningTrackerJob: Job? = null
   private var activePlaySegmentStartMs: Long = 0L
+  private var loadingDocumentId: Long? = null
+  private var pendingWakeSeekSentenceIndex: Int? = null
+  private var pendingWakeSeekPositionMs: Long = 0L
 
   private val playerListener =
     object : Player.Listener {
@@ -242,6 +252,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           onNext = { onStepSentence(+1) },
           onPrevious = { onStepSentence(-1) },
         )
+        service.setWakeTargetResolver { preFadeIdx, currentPosMs ->
+          val snapshot = _uiState.value
+          computeSleepWakeTarget(
+            sentences = snapshot.sentencesList,
+            playbackSpeed = snapshot.playbackSpeed,
+            preFadeSentenceIndex = preFadeIdx,
+            currentPositionMs = currentPosMs,
+          )
+        }
 
         serviceCollectorsJob?.cancel()
         serviceCollectorsJob =
@@ -261,7 +280,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             launch {
               service.sleepCompletionEvent.collect { event ->
                 if (event != null) {
-                  handleSleepFadeCompleted(event.preFadeSentenceIndex, event.rewindSentences)
+                  handleSleepFadeCompleted(event.wakeSentenceIndex)
                   service.clearSleepCompletionEvent()
                 }
               }
@@ -272,6 +291,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       override fun onServiceDisconnected(name: ComponentName?) {
         serviceCollectorsJob?.cancel()
         boundService?.setSentenceNavigationCallbacks(onNext = null, onPrevious = null)
+        boundService?.setWakeTargetResolver(null)
         boundService = null
         isServiceBound = false
       }
@@ -320,63 +340,105 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
    * Restores a document and all of its saved voice/cast/speed settings plus cached sentences
    * directly from Room when reopening from the mini-player or after process recreation.
    */
-  fun openDocumentById(documentId: Long) {
+  fun openDocumentById(documentId: Long, autoPlay: Boolean = false) {
     val current = _uiState.value
     if (current.documentId == documentId && current.sentencesList.isNotEmpty()) {
+      if (autoPlay && !current.isPlaying && !current.isBuffering) {
+        onPlayPauseClicked()
+      }
       return
     }
+    if (loadingDocumentId == documentId && !autoPlay) return
+    loadingDocumentId = documentId
+
     viewModelScope.launch {
-      val doc = withContext(Dispatchers.IO) { repository.getDocumentById(documentId) } ?: return@launch
-      val decoded =
-        withContext(Dispatchers.IO) {
-          val fromCache =
-            doc.cleanedSentences
-              ?.takeIf { it.isNotBlank() }
-              ?.let { SpeechChunkCodec.decode(it) }
-              .orEmpty()
-          if (fromCache.isNotEmpty()) {
-            val opening =
-              doc.cachedText?.take(1500)
-                ?: fromCache.take(15).joinToString(" ") { it.text }.take(1500)
-            fromCache to opening
-          } else {
-            val rawText =
-              when {
-                !doc.cachedText.isNullOrBlank() -> doc.cachedText
-                doc.sourceUri.startsWith("sample://") -> LibraryViewModel.sampleProseFor(doc.sourceUri)
-                else -> ""
-              }
-            if (rawText.isBlank()) {
-              emptyList<SpeechChunk>() to ""
+      try {
+        val doc = withContext(Dispatchers.IO) { repository.getDocumentById(documentId) } ?: return@launch
+        val (chunks, opening) =
+          withContext(Dispatchers.IO) {
+            val fromCache =
+              doc.cleanedSentences
+                ?.takeIf { it.isNotBlank() }
+                ?.let { SpeechChunkCodec.decode(it) }
+                .orEmpty()
+            if (fromCache.isNotEmpty()) {
+              val open =
+                doc.cachedText?.take(1500)
+                  ?: fromCache.take(15).joinToString(" ") { it.text }.take(1500)
+              fromCache to open
             } else {
-              val prepared =
-                if (HindiDevanagariG2p.containsDevanagari(rawText)) {
-                  SpokenTextNormalizer.cleanForSystemTts(rawText)
-                } else {
-                  SpokenTextNormalizer.normalize(rawText)
+              val rawText =
+                when {
+                  !doc.cachedText.isNullOrBlank() -> doc.cachedText
+                  doc.sourceUri.startsWith("sample://") -> LibraryViewModel.sampleProseFor(doc.sourceUri)
+                  doc.fileType == com.example.data.DocumentFileType.PDF ->
+                    runCatching {
+                        PdfCleanExtractor.extractPagesWithOcrFallback(
+                          context = appContext,
+                          uri = Uri.parse(doc.sourceUri),
+                          topCropFraction = doc.topCropFraction,
+                          bottomCropFraction = doc.bottomCropFraction,
+                        ).joinToString("\n\n") { it.text }
+                      }
+                      .getOrDefault("")
+                  doc.fileType == com.example.data.DocumentFileType.EPUB ->
+                    runCatching {
+                        appContext.contentResolver.openInputStream(Uri.parse(doc.sourceUri))?.use { stream ->
+                          EpubAndWebExtractor.parseEpub(stream).joinToString("\n\n")
+                        }.orEmpty()
+                      }
+                      .getOrDefault("")
+                  else -> ""
                 }
-              LanguageAndProsodyRouter.route(prepared) to rawText.take(1500)
+              if (rawText.isBlank()) {
+                emptyList<SpeechChunk>() to ""
+              } else {
+                val prepared =
+                  if (HindiDevanagariG2p.containsDevanagari(rawText)) {
+                    SpokenTextNormalizer.cleanForSystemTts(rawText)
+                  } else {
+                    SpokenTextNormalizer.normalize(rawText)
+                  }
+                val routed = LanguageAndProsodyRouter.route(prepared)
+                if (doc.id > 0L && !doc.sourceUri.startsWith("sample://") && routed.isNotEmpty()) {
+                  runCatching {
+                    repository.updateCleanedContent(
+                      documentId = doc.id,
+                      cachedText = rawText,
+                      cleanedSentences = SpeechChunkCodec.encode(routed),
+                      totalSentences = routed.size,
+                    )
+                  }
+                }
+                routed to rawText.take(1500)
+              }
             }
           }
+        if (chunks.isEmpty()) return@launch
+        val savedStyle = ReadingStyle.fromNameOrAuto(doc.readingStyle)
+        val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
+        loadDocument(
+          title = doc.title,
+          sentences = chunks,
+          documentId = doc.id,
+          initialSentenceIndex = doc.lastReadIndex,
+          topCropFraction = doc.topCropFraction,
+          bottomCropFraction = doc.bottomCropFraction,
+          readingStyle = savedStyle,
+          speakerId = doc.speakerId,
+          playbackSpeed = doc.playbackSpeed,
+          isFullCastEnabled = doc.isFullCastEnabled,
+          castConfig = castCfg,
+          openingText = opening,
+        )
+        if (autoPlay) {
+          onPlayPauseClicked()
         }
-      val (chunks, opening) = decoded
-      if (chunks.isEmpty()) return@launch
-      val savedStyle = ReadingStyle.fromNameOrAuto(doc.readingStyle)
-      val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
-      loadDocument(
-        title = doc.title,
-        sentences = chunks,
-        documentId = doc.id,
-        initialSentenceIndex = doc.lastReadIndex,
-        topCropFraction = doc.topCropFraction,
-        bottomCropFraction = doc.bottomCropFraction,
-        readingStyle = savedStyle,
-        speakerId = doc.speakerId,
-        playbackSpeed = doc.playbackSpeed,
-        isFullCastEnabled = doc.isFullCastEnabled,
-        castConfig = castCfg,
-        openingText = opening,
-      )
+      } finally {
+        if (loadingDocumentId == documentId) {
+          loadingDocumentId = null
+        }
+      }
     }
   }
 
@@ -468,8 +530,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     if (documentId != null) {
       observeBookmarksForDocument(documentId)
-      if (sentences.isNotEmpty()) {
-        viewModelScope.launch(Dispatchers.IO) {
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching { readerPreferences.setLastActiveDocumentId(documentId) }
+        if (sentences.isNotEmpty()) {
           runCatching { repository.updateTotalSentences(documentId, sentences.size) }
         }
       }
@@ -500,13 +563,16 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
     } else {
       stopVoicePreview()
-      val savedWake = boundService?.getSavedWakePosition(state.documentId)
+      val savedWake = PlaybackForegroundService.getSavedWakePosition(appContext, state.documentId)
       if (savedWake != null) {
         val wakeSentenceIdx = savedWake.first.coerceIn(0, state.sentencesList.lastIndex)
-        boundService?.clearSavedWakePosition()
+        val wakeOffsetMs = savedWake.second.coerceAtLeast(0L)
+        PlaybackForegroundService.clearSavedWakePosition(appContext)
         val recallNotice = appContext.getString(R.string.recalled_60s_back)
         playWhenSynthesized = true
         val newSessionId = advanceAndHardStopSession()
+        pendingWakeSeekSentenceIndex = wakeSentenceIdx
+        pendingWakeSeekPositionMs = wakeOffsetMs
         updateCurrentSentenceIndex(
           index = wakeSentenceIdx,
           isPlaying = true,
@@ -514,7 +580,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           sessionId = newSessionId,
         )
         _uiState.update { it.copy(statusMessage = recallNotice) }
-        synthesisQueue.playSentence(wakeSentenceIdx, sessionId = newSessionId, fastStart = true)
+        synthesisQueue.playSentence(
+          index = wakeSentenceIdx,
+          sessionId = newSessionId,
+          fastStart = (wakeOffsetMs <= 0L),
+        )
         return
       }
 
@@ -603,7 +673,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       if (wasPlaying) {
         onSentenceClicked(targetIdx)
       } else {
-        updateCurrentSentenceIndex(targetIdx, isPlaying = false, isBuffering = false)
+        playWhenSynthesized = false
+        val newSessionId = advanceAndHardStopSession()
+        synthesisQueue.startNewSession(requestedSessionId = newSessionId)
+        updateCurrentSentenceIndex(
+          index = targetIdx,
+          isPlaying = false,
+          isBuffering = false,
+          sessionId = newSessionId,
+        )
       }
     } else if (deltaMs < 0) {
       controller?.seekTo(0L)
@@ -624,7 +702,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     if (wasPlaying) {
       onSentenceClicked(targetIdx)
     } else {
-      updateCurrentSentenceIndex(targetIdx, isPlaying = false, isBuffering = false)
+      playWhenSynthesized = false
+      val newSessionId = advanceAndHardStopSession()
+      synthesisQueue.startNewSession(requestedSessionId = newSessionId)
+      updateCurrentSentenceIndex(
+        index = targetIdx,
+        isPlaying = false,
+        isBuffering = false,
+        sessionId = newSessionId,
+      )
     }
   }
 
@@ -1060,15 +1146,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
   }
 
-  private fun handleSleepFadeCompleted(preFadeSentenceIndex: Int, rewindSentences: Int) {
+  private fun handleSleepFadeCompleted(wakeSentenceIndex: Int) {
     playWhenSynthesized = false
     val newSessionId = advanceAndHardStopSession()
     synthesisQueue.startNewSession(requestedSessionId = newSessionId)
 
     val maxIndex = (_uiState.value.sentencesList.size - 1).coerceAtLeast(0)
-    val targetIndex = (preFadeSentenceIndex - rewindSentences).coerceIn(0, maxIndex)
+    val targetIndex = wakeSentenceIndex.coerceIn(0, maxIndex)
 
-    boundService?.updateActiveSentenceIndex(targetIndex, newSessionId)
+    boundService?.updateActiveSentenceIndex(targetIndex, newSessionId, _uiState.value.documentId)
     _uiState.update {
       it.copy(
         currentSentenceIndex = targetIndex,
@@ -1139,13 +1225,35 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
                 isRegex = entity.isRegex,
               )
             }
-          ttsEngineManager.setPronunciationRules(
-            rules = rules,
-            invalidateQueued = hasLoadedPronunciationRules,
-          )
+          val changed =
+            ttsEngineManager.setPronunciationRules(
+              rules = rules,
+              invalidateQueued = false,
+            )
+          if (changed && hasLoadedPronunciationRules) {
+            resyncActiveSessionFromEngineChange()
+          }
           hasLoadedPronunciationRules = true
         }
       }
+    }
+  }
+
+  private fun resyncActiveSessionFromEngineChange() {
+    val state = _uiState.value
+    if (state.sentencesList.isEmpty()) return
+    val wasPlaying = state.isPlaying || playWhenSynthesized
+    val newSessionId = advanceAndHardStopSession()
+    if (wasPlaying) {
+      playWhenSynthesized = true
+      _uiState.update { it.copy(isBuffering = true) }
+      synthesisQueue.playSentence(
+        index = state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = true,
+      )
+    } else {
+      synthesisQueue.invalidateAheadFromNext(requestedSessionId = newSessionId)
     }
   }
 
@@ -1246,8 +1354,16 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     enqueuedItemIds.clear()
     validItems.forEach { enqueuedItemIds.add(it.itemId) }
     loadedItemId = validItems.first().itemId
+    val startPositionMs =
+      if (pendingWakeSeekSentenceIndex == validItems.first().parentSentenceIndex && pendingWakeSeekPositionMs > 0L) {
+        pendingWakeSeekPositionMs
+      } else {
+        0L
+      }
+    pendingWakeSeekSentenceIndex = null
+    pendingWakeSeekPositionMs = 0L
     controller.playbackParameters = PlaybackParameters(_uiState.value.playbackSpeed, 1.0f)
-    controller.setMediaItems(mediaItems, /* startIndex= */ 0, /* startPositionMs= */ 0L)
+    controller.setMediaItems(mediaItems, /* startIndex= */ 0, /* startPositionMs= */ startPositionMs)
     controller.prepare()
     controller.play()
   }
@@ -1303,6 +1419,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val newSessionId = activeSessionId.incrementAndGet()
     loadedItemId = null
     enqueuedItemIds.clear()
+    pendingWakeSeekSentenceIndex = null
+    pendingWakeSeekPositionMs = 0L
     mediaController?.stop()
     mediaController?.clearMediaItems()
     boundService?.stopAndClearSession(newSessionId)
@@ -1322,6 +1440,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     mediaController = null
     if (isServiceBound) {
       boundService?.setSentenceNavigationCallbacks(onNext = null, onPrevious = null)
+      boundService?.setWakeTargetResolver(null)
       runCatching { appContext.unbindService(serviceConnection) }
       isServiceBound = false
     }
@@ -1335,5 +1454,39 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     const val MAX_PLAYBACK_SPEED = 2.0f
     private const val KEY_SESSION_ID = "folio_session_id"
     private const val LISTENING_TICK_MS = 10_000L
+    private val whitespaceRegex = Regex("""\s+""")
+
+    internal fun computeSleepWakeTarget(
+      sentences: List<SpeechChunk>,
+      playbackSpeed: Float,
+      preFadeSentenceIndex: Int,
+      currentPositionMs: Long,
+      targetRewindMs: Long = PlaybackForegroundService.SLEEP_REWIND_MS,
+    ): Pair<Int, Long> {
+      if (sentences.isEmpty()) return 0 to 0L
+      val clampedIdx = preFadeSentenceIndex.coerceIn(0, sentences.lastIndex)
+      val safePosMs = currentPositionMs.coerceAtLeast(0L)
+      if (safePosMs >= targetRewindMs) {
+        return clampedIdx to (safePosMs - targetRewindMs).coerceAtLeast(0L)
+      }
+      var remainingMs = targetRewindMs - safePosMs
+      for (idx in (clampedIdx - 1) downTo 0) {
+        val dur = estimateSentenceDurationMs(sentences[idx], playbackSpeed)
+        if (remainingMs <= dur) {
+          val offsetInSentence = (dur - remainingMs).coerceAtLeast(0L)
+          return idx to if (offsetInSentence < 2_000L) 0L else offsetInSentence
+        }
+        remainingMs -= dur
+      }
+      return 0 to 0L
+    }
+
+    internal fun estimateSentenceDurationMs(chunk: SpeechChunk, playbackSpeed: Float): Long {
+      val wordCount = chunk.text.trim().split(whitespaceRegex).count { it.isNotEmpty() }
+      val effectiveRate = (playbackSpeed * chunk.speedFactor).coerceIn(0.5f, 2.5f)
+      val speechMs = ((wordCount * 400f) / effectiveRate).toLong().coerceAtLeast(1_200L)
+      val pausesMs = ((chunk.prePauseMs + chunk.postPauseMs) / playbackSpeed.coerceIn(0.5f, 2.5f)).toLong()
+      return (speechMs + pausesMs).coerceAtLeast(1_500L)
+    }
   }
 }
