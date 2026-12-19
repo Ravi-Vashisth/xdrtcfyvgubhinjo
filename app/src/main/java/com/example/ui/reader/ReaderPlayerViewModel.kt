@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.IBinder
 import androidx.annotation.OptIn
@@ -28,6 +29,9 @@ import com.example.engine.audio.ActiveTtsEngine
 import com.example.engine.audio.PlaybackForegroundService
 import com.example.engine.audio.QueueState
 import com.example.engine.audio.TtsEngineManager
+import com.example.engine.text.CastRole
+import com.example.engine.text.CastVoiceConfig
+import com.example.engine.text.CharacterCastEngine
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
@@ -62,6 +66,10 @@ data class ReaderUiState(
   val effectiveReadingStyle: ReadingStyle = ReadingStyle.NARRATOR,
   val manualSpeakerId: Int? = null,
   val availableSpeakersCount: Int = 0,
+  val isFullCastEnabled: Boolean = false,
+  val isFullCastSuggested: Boolean = false,
+  val castConfig: CastVoiceConfig = CastVoiceConfig(),
+  val previewingCastRole: CastRole? = null,
   val statusMessage: String? = null,
 )
 
@@ -94,6 +102,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var playWhenSynthesized = false
   private var loadedSentenceIndex = -1
   private var documentOpeningSample: String = ""
+  private var previewPlayer: MediaPlayer? = null
+  private var previewJob: Job? = null
 
   private val playerListener =
     object : Player.Listener {
@@ -204,6 +214,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     readingStyle: ReadingStyle = ReadingStyle.AUTO,
     speakerId: Int? = null,
     playbackSpeed: Float = 1.0f,
+    isFullCastEnabled: Boolean = false,
+    castConfig: CastVoiceConfig = CastVoiceConfig(),
     openingText: String = "",
   ) {
     val current = _uiState.value
@@ -225,6 +237,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val resolvedStyle = ReadingStyleEngine.resolveEffectiveStyle(readingStyle, documentOpeningSample)
     val safeSpeed = playbackSpeed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
 
+    stopVoicePreview()
     playWhenSynthesized = false
     loadedSentenceIndex = -1
     mediaController?.stop()
@@ -233,6 +246,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       selected = readingStyle,
       documentOpeningText = documentOpeningSample,
       speakerId = speakerId,
+      isFullCastEnabled = isFullCastEnabled,
+      castConfig = castConfig,
+      resetCastMemory = true,
       invalidateQueued = false,
     )
     synthesisQueue.setChunks(sentences)
@@ -255,6 +271,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         selectedReadingStyle = readingStyle,
         effectiveReadingStyle = resolvedStyle,
         manualSpeakerId = speakerId,
+        isFullCastEnabled = isFullCastEnabled,
+        isFullCastSuggested = CharacterCastEngine.isFullCastSuggested(resolvedStyle),
+        castConfig = castConfig,
+        previewingCastRole = null,
         statusMessage = null,
       )
     }
@@ -412,6 +432,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       it.copy(
         selectedReadingStyle = style,
         effectiveReadingStyle = effective,
+        isFullCastSuggested = CharacterCastEngine.isFullCastSuggested(effective),
         playbackSpeed = suggestedSpeed,
       )
     }
@@ -438,6 +459,112 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     )
   }
 
+  fun onToggleFullCast(enabled: Boolean) {
+    val state = _uiState.value
+    if (state.isFullCastEnabled == enabled) return
+    ttsEngineManager.configureStyleAndVoice(
+      selected = state.selectedReadingStyle,
+      documentOpeningText = documentOpeningSample,
+      speakerId = state.manualSpeakerId,
+      isFullCastEnabled = enabled,
+      castConfig = state.castConfig,
+      resetCastMemory = true,
+      invalidateQueued = true,
+    )
+    _uiState.update { it.copy(isFullCastEnabled = enabled) }
+    persistFullCastPreferencesToRoom(enabled, state.castConfig)
+  }
+
+  fun onCastVoiceSelected(role: CastRole, speakerId: Int?) {
+    val state = _uiState.value
+    val updatedConfig = state.castConfig.withRoleSid(role, speakerId)
+    ttsEngineManager.configureStyleAndVoice(
+      selected = state.selectedReadingStyle,
+      documentOpeningText = documentOpeningSample,
+      speakerId = state.manualSpeakerId,
+      isFullCastEnabled = state.isFullCastEnabled,
+      castConfig = updatedConfig,
+      resetCastMemory = true,
+      invalidateQueued = true,
+    )
+    _uiState.update { it.copy(castConfig = updatedConfig) }
+    persistFullCastPreferencesToRoom(state.isFullCastEnabled, updatedConfig)
+  }
+
+  fun onPreviewCastVoice(role: CastRole) {
+    val state = _uiState.value
+    val speakerCount = state.availableSpeakersCount.takeIf { it > 0 } ?: 53
+    val targetSid =
+      CharacterCastEngine.effectiveSidForRole(
+        role = role,
+        castConfig = state.castConfig,
+        numSpeakers = speakerCount,
+        manualNarratorSid = state.manualSpeakerId,
+      )
+    val sampleLine =
+      when (role) {
+        CastRole.NARRATOR -> "The evening train slipped quietly past the lantern-lit station."
+        CastRole.FEMALE_LEAD -> "Wait for me by the garden gate, I have news."
+        CastRole.MALE_LEAD -> "Don't worry, we will find a way through before dawn."
+        CastRole.SUPPORTING_FEMALE -> "Did you hear that sound coming from upstairs?"
+        CastRole.SUPPORTING_MALE -> "Keep your voice down, someone might be listening."
+      }
+
+    // Pause active narration briefly so the preview clip plays cleanly without overlapping.
+    if (state.isPlaying || playWhenSynthesized) {
+      playWhenSynthesized = false
+      mediaController?.pause()
+      synthesisQueue.pause()
+      _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+    }
+
+    stopVoicePreview()
+    _uiState.update { it.copy(previewingCastRole = role) }
+    previewJob =
+      viewModelScope.launch {
+        val wavFile = ttsEngineManager.synthesizeVoicePreview(targetSid, sampleLine)
+        if (wavFile == null || !wavFile.isFile) {
+          _uiState.update {
+            it.copy(
+              previewingCastRole = null,
+              statusMessage = appContext.getString(R.string.full_cast_preview_failed),
+            )
+          }
+          return@launch
+        }
+        runCatching {
+          val player = MediaPlayer()
+          previewPlayer = player
+          player.setDataSource(wavFile.absolutePath)
+          player.setOnCompletionListener {
+            stopVoicePreview()
+          }
+          player.setOnErrorListener { _, _, _ ->
+            stopVoicePreview()
+            true
+          }
+          player.prepare()
+          player.start()
+        }.onFailure {
+          stopVoicePreview()
+        }
+      }
+  }
+
+  private fun stopVoicePreview() {
+    previewJob?.cancel()
+    previewJob = null
+    val player = previewPlayer
+    previewPlayer = null
+    if (player != null) {
+      runCatching {
+        if (player.isPlaying) player.stop()
+        player.release()
+      }
+    }
+    _uiState.update { if (it.previewingCastRole != null) it.copy(previewingCastRole = null) else it }
+  }
+
   private fun persistVoicePreferencesToRoom(
     readingStyle: ReadingStyle,
     speakerId: Int?,
@@ -451,6 +578,22 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           readingStyle = readingStyle.name,
           speakerId = speakerId,
           playbackSpeed = playbackSpeed,
+        )
+      }
+    }
+  }
+
+  private fun persistFullCastPreferencesToRoom(
+    isFullCastEnabled: Boolean,
+    castConfig: CastVoiceConfig,
+  ) {
+    val docId = _uiState.value.documentId ?: return
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        repository.updateFullCastPreferences(
+          documentId = docId,
+          isFullCastEnabled = isFullCastEnabled,
+          castVoiceConfig = castConfig.toStorageString(),
         )
       }
     }
@@ -649,6 +792,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   override fun onCleared() {
+    stopVoicePreview()
     serviceCollectorsJob?.cancel()
     mediaController?.removeListener(playerListener)
     controllerFuture?.let { MediaController.releaseFuture(it) }

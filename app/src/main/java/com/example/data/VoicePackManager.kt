@@ -47,6 +47,9 @@ class VoicePackManager(context: Context) {
   private val _justActivated = MutableStateFlow(false)
   val justActivated: StateFlow<Boolean> = _justActivated.asStateFlow()
 
+  private val _detectedSpeakerCount = MutableStateFlow(estimateSpeakerCountFromDisk())
+  val detectedSpeakerCount: StateFlow<Int> = _detectedSpeakerCount.asStateFlow()
+
   private var wasInstalling = false
 
   init {
@@ -121,7 +124,9 @@ class VoicePackManager(context: Context) {
     ModelDownloadWorker.cancelKokoroDownload(appContext)
     val dir = kokoroDir()
     val deleted = if (dir.exists()) dir.deleteRecursively() else true
-    _state.value = if (isKokoroInstalled()) VoicePackState.Ready else VoicePackState.NotInstalled
+    val installed = isKokoroInstalled()
+    _state.value = if (installed) VoicePackState.Ready else VoicePackState.NotInstalled
+    _detectedSpeakerCount.value = if (installed) estimateSpeakerCountFromDisk() else 0
     return deleted
   }
 
@@ -129,10 +134,36 @@ class VoicePackManager(context: Context) {
     _justActivated.value = false
   }
 
+  fun updateDetectedSpeakerCount(count: Int) {
+    if (count > 0) {
+      _detectedSpeakerCount.value = count
+    } else {
+      _detectedSpeakerCount.value = estimateSpeakerCountFromDisk()
+    }
+  }
+
   fun refreshState() {
     val current = _state.value
     if (current is VoicePackState.Downloading || current is VoicePackState.Extracting) return
-    _state.value = if (isKokoroInstalled()) VoicePackState.Ready else VoicePackState.NotInstalled
+    val installed = isKokoroInstalled()
+    _state.value = if (installed) VoicePackState.Ready else VoicePackState.NotInstalled
+    _detectedSpeakerCount.value = if (installed) estimateSpeakerCountFromDisk() else 0
+  }
+
+  private fun estimateSpeakerCountFromDisk(): Int {
+    val voicesFile = File(kokoroDir(), "voices.bin")
+    if (!voicesFile.isFile) return 0
+    val bytes = voicesFile.length()
+    if (bytes <= 0L) return 0
+    // Kokoro voices.bin stores float32 [numSpeakers, 510, 256] (522,240 bytes per voice).
+    return when {
+      bytes >= 15_000_000L -> {
+        val exact = (bytes / BYTES_PER_KOKORO_VOICE).toInt()
+        if (exact >= 35) exact else 53
+      }
+      bytes >= 3_000_000L -> 11
+      else -> 0
+    }
   }
 
   private fun observeDownloadWork() {
@@ -170,6 +201,7 @@ class VoicePackManager(context: Context) {
 
             WorkInfo.State.SUCCEEDED -> {
               if (isKokoroInstalled()) {
+                _detectedSpeakerCount.value = estimateSpeakerCountFromDisk()
                 if (wasInstalling) {
                   wasInstalling = false
                   _justActivated.value = true
@@ -177,6 +209,7 @@ class VoicePackManager(context: Context) {
                 _state.value = VoicePackState.Ready
               } else {
                 wasInstalling = false
+                _detectedSpeakerCount.value = 0
                 _state.value = VoicePackState.NotInstalled
               }
             }
@@ -207,6 +240,7 @@ class VoicePackManager(context: Context) {
     const val MODEL_PACK_URL = ModelDownloadWorker.KOKORO_PACK_URL
     const val MIN_FREE_STORAGE_BYTES = 220L * 1024L * 1024L
     const val MAX_KOKORO_THREADS = 3
+    private const val BYTES_PER_KOKORO_VOICE = 510L * 256L * 4L
 
     fun optimalKokoroThreads(): Int =
       minOf(MAX_KOKORO_THREADS, maxOf(1, Runtime.getRuntime().availableProcessors() / 2))

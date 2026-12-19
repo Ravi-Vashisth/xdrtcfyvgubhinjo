@@ -17,6 +17,7 @@ object SpokenTextNormalizer {
   private const val TABLE_SPOKEN_CUE = "There is a data table here. Tap screen to inspect."
 
   private val spelloutCache = ConcurrentHashMap<String, MessageFormat>()
+  private val hindiIndiaLocale: Locale = Locale.Builder().setLanguage("hi").setRegion("IN").build()
 
   private val markdownLinkRegex = Regex("""\[([^\]]+)\]\((?:https?://|www\.)[^)\s]+\)""")
   private val urlRegex = Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]"']+""")
@@ -118,28 +119,49 @@ object SpokenTextNormalizer {
   ): String {
     if (rawText.isBlank()) return ""
 
-    var text = replaceTableBlocks(rawText)
+    val hasDevanagari = HindiDevanagariG2p.containsDevanagari(rawText)
+    val effectiveLocale = if (hasDevanagari) hindiIndiaLocale else locale
+
+    var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
+    text = replaceTableBlocks(text)
     text = dehyphenateAndStripClutter(text)
     text = unwrapSoftNewlines(text)
     text = stripUrlsAndCitations(text)
     text = applyCustomPronunciations(text, customPronunciations)
-    text = expandRomanChapters(text, locale)
+    text = expandRomanChapters(text, effectiveLocale)
     text = expandAbbreviations(text)
     text = saintAbbrevRegex.replace(text, "Saint")
-    text = expandIndianShorthand(text, locale)
-    text = expandCurrencies(text, locale)
-    text = expandPercentages(text, locale)
-    text = expandTimes(text, locale)
-    text = expandDecades(text, locale)
-    text = expandIsoDates(text, locale)
-    text = expandVersionNumbers(text, locale)
-    text = expandOrdinals(text, locale)
-    text = expandNumericRanges(text, locale)
+    text = expandIndianShorthand(text, effectiveLocale)
+    text = expandCurrencies(text, effectiveLocale)
+    text = expandPercentages(text, effectiveLocale)
+    text = expandTimes(text, effectiveLocale)
+    text = expandDecades(text, effectiveLocale)
+    text = expandIsoDates(text, effectiveLocale)
+    text = expandVersionNumbers(text, effectiveLocale)
+    text = expandOrdinals(text, effectiveLocale)
+    text = expandNumericRanges(text, effectiveLocale)
     text = wordHyphenDigitRegex.replace(text, "$1 $2")
-    text = expandCuedYears(text, locale)
-    text = expandNumbers(text, locale)
+    text = expandCuedYears(text, effectiveLocale)
+    text = expandNumbers(text, effectiveLocale)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
+  }
+
+  /**
+   * Converts Devanagari digits (`०`-`९`, U+0966..U+096F) into ASCII digits (`0`-`9`).
+   */
+  fun convertDevanagariDigitsToAscii(input: String): String {
+    var changed = false
+    val sb = StringBuilder(input.length)
+    for (ch in input) {
+      if (ch in '\u0966'..'\u096F') {
+        sb.append(('0'.code + (ch.code - '\u0966'.code)).toChar())
+        changed = true
+      } else {
+        sb.append(ch)
+      }
+    }
+    return if (changed) sb.toString() else input
   }
 
   private fun dehyphenateAndStripClutter(input: String): String {

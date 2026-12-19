@@ -1,6 +1,7 @@
 package com.example.engine.audio
 
 import android.content.Context
+import com.example.engine.text.CastSegment
 import com.example.engine.text.SpeechChunk
 import java.io.BufferedOutputStream
 import java.io.File
@@ -36,6 +37,7 @@ class AudioSynthesisQueue(
   parentScope: CoroutineScope,
   private val speakerIdForChunk: (SpeechChunk) -> Int = { 0 },
   private val pauseMsForChunk: (SpeechChunk) -> Long = { it.postPauseMs },
+  private val segmentsForChunk: (Int, List<SpeechChunk>) -> List<CastSegment>? = { _, _ -> null },
 ) {
 
   constructor(
@@ -266,14 +268,27 @@ class AudioSynthesisQueue(
 
     return try {
       val pauseMs = pauseMsForChunk(chunk)
-      val generated = voiceRouter.synthesizeChunk(
-        chunk = chunk,
-        index = index,
-        targetFile = finalFile,
-        tmpFile = tmpFile,
-        speakerId = speakerIdForChunk(chunk),
-        postPauseMsOverride = pauseMs,
-      )
+      val segments = segmentsForChunk(index, chunks)
+      val generated =
+        if (!segments.isNullOrEmpty()) {
+          voiceRouter.synthesizeSegments(
+            chunk = chunk,
+            segments = segments,
+            index = index,
+            targetFile = finalFile,
+            tmpFile = tmpFile,
+            postPauseMsOverride = pauseMs,
+          )
+        } else {
+          voiceRouter.synthesizeChunk(
+            chunk = chunk,
+            index = index,
+            targetFile = finalFile,
+            tmpFile = tmpFile,
+            speakerId = speakerIdForChunk(chunk),
+            postPauseMsOverride = pauseMs,
+          )
+        }
       if (generated.isFile && generated.length() > 44L) {
         generated
       } else {

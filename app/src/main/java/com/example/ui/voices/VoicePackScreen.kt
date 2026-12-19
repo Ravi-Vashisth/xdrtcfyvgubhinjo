@@ -1,5 +1,6 @@
 package com.example.ui.voices
 
+import android.content.Intent
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -20,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -30,10 +30,15 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,10 +53,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -63,81 +68,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.example.R
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
+import com.example.data.VoicePackState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-
-@Immutable
-data class VoicePackSpec(
-  val id: String,
-  val languageName: String,
-  val engineLabel: String,
-  val estimatedSizeMb: Int,
-  val archiveType: String,
-  val downloadUrl: String,
-  val sha256: String,
-)
-
-private val BUILT_IN_VOICE_PACKS =
-  listOf(
-    VoicePackSpec(
-      id = ModelDownloadWorker.KOKORO_PACK_ID,
-      languageName = "English (Studio AI)",
-      engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 85,
-      archiveType = ModelDownloadWorker.ARCHIVE_ZIP,
-      downloadUrl = ModelDownloadWorker.KOKORO_PACK_URL,
-      sha256 = "",
-    ),
-    VoicePackSpec(
-      id = "kitten-en-nano",
-      languageName = "English (Fast Compact)",
-      engineLabel = "KittenTTS Nano",
-      estimatedSizeMb = 24,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kitten-en-nano.tar.bz2",
-      sha256 = "0".repeat(64),
-    ),
-    VoicePackSpec(
-      id = "kokoro-hi-v1",
-      languageName = "Hindi (हिन्दी)",
-      engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 88,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kokoro-hi-v1.tar.bz2",
-      sha256 = "0".repeat(64),
-    ),
-    VoicePackSpec(
-      id = "kokoro-es-v1",
-      languageName = "Spanish (Español)",
-      engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 88,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kokoro-es-v1.tar.bz2",
-      sha256 = "0".repeat(64),
-    ),
-    VoicePackSpec(
-      id = "kokoro-fr-v1",
-      languageName = "French (Français)",
-      engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 88,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kokoro-fr-v1.tar.bz2",
-      sha256 = "0".repeat(64),
-    ),
-    VoicePackSpec(
-      id = "kokoro-ja-v1",
-      languageName = "Japanese (日本語)",
-      engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 88,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kokoro-ja-v1.tar.bz2",
-      sha256 = "0".repeat(64),
-    ),
-  )
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,51 +82,69 @@ fun VoicePackScreen(
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   voicePackManager: VoicePackManager? = null,
-  packs: List<VoicePackSpec> = BUILT_IN_VOICE_PACKS,
 ) {
   BackHandler(onBack = onNavigateBack)
 
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
-  val workManager = remember(context) { WorkManager.getInstance(context) }
-  val manager = remember(context, voicePackManager) { voicePackManager ?: VoicePackManager(context) }
+  val manager =
+    remember(context, voicePackManager) { voicePackManager ?: VoicePackManager(context) }
 
   val studioVoiceState by manager.state.collectAsStateWithLifecycle()
-  val studioJustActivated by manager.justActivated.collectAsStateWithLifecycle()
-
-  val workInfos by
-    remember(workManager) {
-        workManager.getWorkInfosByTagFlow(ModelDownloadWorker.TAG_VOICE_DOWNLOAD)
-      }
-      .collectAsStateWithLifecycle(initialValue = emptyList())
-
+  val detectedSpeakerCount by manager.detectedSpeakerCount.collectAsStateWithLifecycle()
   var diskRefreshTick by remember { mutableIntStateOf(0) }
-  val finishedCount = workInfos.count { it.state.isFinished }
-  LaunchedEffect(finishedCount, studioVoiceState) {
+  var showDeleteDialog by remember { mutableStateOf(false) }
+
+  LaunchedEffect(studioVoiceState) {
     diskRefreshTick++
   }
 
-  val workByPackId =
-    remember(workInfos) {
-      buildMap {
-        for (info in workInfos) {
-          val packTag =
-            info.tags.firstOrNull { it.startsWith("voice_download_") }?.removePrefix("voice_download_")
-              ?: info.progress.getString(ModelDownloadWorker.KEY_PACK_ID)
-              ?: info.outputData.getString(ModelDownloadWorker.KEY_PACK_ID)
-          if (packTag != null) {
-            put(packTag, info)
-          }
-        }
-      }
-    }
-
+  val installedKokoroBytes =
+    remember(diskRefreshTick) { manager.installedSizeBytes() }
   val totalStorageBytes =
-    remember(diskRefreshTick) {
-      ModelDownloadWorker.totalVoicesSizeBytes(context) + manager.installedSizeBytes()
+    remember(diskRefreshTick, installedKokoroBytes) {
+      ModelDownloadWorker.totalVoicesSizeBytes(context) + installedKokoroBytes
     }
   val totalStorageText = Formatter.formatShortFileSize(context, totalStorageBytes)
+
+  if (showDeleteDialog) {
+    AlertDialog(
+      onDismissRequest = { showDeleteDialog = false },
+      title = { Text(text = stringResource(R.string.studio_pack_delete_dialog_title)) },
+      text = { Text(text = stringResource(R.string.studio_pack_delete_dialog_body)) },
+      confirmButton = {
+        Button(
+          onClick = {
+            showDeleteDialog = false
+            coroutineScope.launch {
+              withContext(Dispatchers.IO) { manager.deletePack() }
+              diskRefreshTick++
+              snackbarHostState.showSnackbar(
+                context.getString(R.string.studio_pack_deleted_msg),
+              )
+            }
+          },
+          colors =
+            ButtonDefaults.buttonColors(
+              containerColor = MaterialTheme.colorScheme.error,
+              contentColor = MaterialTheme.colorScheme.onError,
+            ),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_delete_studio_voice_button"),
+        ) {
+          Text(text = stringResource(R.string.studio_pack_delete_confirm))
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showDeleteDialog = false },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_delete_studio_voice_button"),
+        ) {
+          Text(text = stringResource(R.string.voice_pack_cancel))
+        }
+      },
+    )
+  }
 
   Scaffold(
     modifier = modifier.fillMaxSize(),
@@ -238,16 +193,6 @@ fun VoicePackScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        item(key = "studio_voice_banner") {
-          StudioVoiceDownloadBanner(
-            state = studioVoiceState,
-            justActivated = studioJustActivated,
-            onDownload = { manager.startDownload() },
-            onCancel = { manager.cancelDownload() },
-            onDismissActivated = { manager.clearActivationNotice() },
-          )
-        }
-
         item(key = "privacy_banner") {
           Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -274,55 +219,40 @@ fun VoicePackScreen(
           }
         }
 
-        items(packs, key = { it.id }) { pack ->
-          val isKokoroPrimary = pack.id == ModelDownloadWorker.KOKORO_PACK_ID
-          val workInfo = workByPackId[pack.id]
-          val isInstalled =
-            remember(pack.id, diskRefreshTick, studioVoiceState) {
-              if (isKokoroPrimary) {
-                manager.isKokoroInstalled()
-              } else {
-                ModelDownloadWorker.isPackInstalled(context, pack.id)
-              }
-            }
-          val installedBytes =
-            remember(pack.id, diskRefreshTick, studioVoiceState) {
-              if (isKokoroPrimary) {
-                manager.installedSizeBytes()
-              } else {
-                ModelDownloadWorker.packSizeBytes(context, pack.id)
-              }
-            }
-
-          VoicePackCard(
-            pack = pack,
-            workInfo = workInfo,
-            isInstalled = isInstalled,
+        item(key = "studio_ai_pack_card") {
+          StudioAiVoicePackCard(
+            state = studioVoiceState,
+            speakerCount = detectedSpeakerCount,
             installedSizeLabel =
-              if (installedBytes > 0L) Formatter.formatShortFileSize(context, installedBytes) else null,
-            onDownload = {
-              if (isKokoroPrimary) {
-                manager.startDownload()
+              if (installedKokoroBytes > 0L) {
+                Formatter.formatShortFileSize(context, installedKokoroBytes)
               } else {
-                ModelDownloadWorker.enqueueDownload(
-                  context = context,
-                  packId = pack.id,
-                  downloadUrl = pack.downloadUrl,
-                  expectedSha256 = pack.sha256,
-                  archiveType = pack.archiveType,
-                )
+                null
+              },
+            onDownload = { manager.startDownload() },
+            onCancel = { manager.cancelDownload() },
+            onRequestDelete = { showDeleteDialog = true },
+          )
+        }
+
+        item(key = "system_voice_fallback_card") {
+          SystemVoiceFallbackCard(
+            onOpenTtsSettings = {
+              val opened =
+                runCatching {
+                    context.startActivity(
+                      Intent("com.android.settings.TTS_SETTINGS")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                  }
+                  .isSuccess
+              if (!opened) {
+                coroutineScope.launch {
+                  snackbarHostState.showSnackbar(
+                    context.getString(R.string.system_voice_settings_unavailable),
+                  )
+                }
               }
-            },
-            onCancel = {
-              if (isKokoroPrimary) manager.cancelDownload()
-              else ModelDownloadWorker.cancelDownload(context, pack.id)
-            },
-            onDelete = {
-              if (isKokoroPrimary) manager.deletePack()
-              else ModelDownloadWorker.deletePack(context, pack.id)
-              diskRefreshTick++
-              val deletedText = context.getString(R.string.voice_pack_deleted_msg, pack.languageName)
-              coroutineScope.launch { snackbarHostState.showSnackbar(deletedText) }
             },
           )
         }
@@ -336,20 +266,15 @@ fun VoicePackScreen(
 }
 
 @Composable
-private fun VoicePackCard(
-  pack: VoicePackSpec,
-  workInfo: WorkInfo?,
-  isInstalled: Boolean,
+private fun StudioAiVoicePackCard(
+  state: VoicePackState,
+  speakerCount: Int,
   installedSizeLabel: String?,
   onDownload: () -> Unit,
   onCancel: () -> Unit,
-  onDelete: () -> Unit,
+  onRequestDelete: () -> Unit,
 ) {
-  val workState = workInfo?.state
-  val isActive = workState == WorkInfo.State.ENQUEUED || workState == WorkInfo.State.RUNNING
-  val isFailed = workState == WorkInfo.State.FAILED && !isInstalled
-  val progressPercent = workInfo?.progress?.getInt(ModelDownloadWorker.KEY_PROGRESS, 0) ?: 0
-  val stage = workInfo?.progress?.getString(ModelDownloadWorker.KEY_STAGE)
+  val isInstalled = state is VoicePackState.Ready
 
   Card(
     colors =
@@ -368,89 +293,228 @@ private fun VoicePackCard(
       } else {
         null
       },
-    modifier = Modifier.fillMaxWidth().testTag("voice_pack_card_${pack.id}"),
+    modifier = Modifier.fillMaxWidth().testTag("studio_ai_voice_pack_card"),
   ) {
     Column(
       modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
       ) {
-        Row(
-          modifier = Modifier.weight(1f),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Surface(
+          color =
+            if (isInstalled) {
+              MaterialTheme.colorScheme.primaryContainer
+            } else {
+              MaterialTheme.colorScheme.surfaceContainerHighest
+            },
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.size(44.dp),
         ) {
-          Surface(
-            color =
-              if (isInstalled) {
-                MaterialTheme.colorScheme.primaryContainer
-              } else {
-                MaterialTheme.colorScheme.surfaceContainerHighest
-              },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.size(44.dp),
-          ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                imageVector =
-                  if (isInstalled) Icons.Rounded.CheckCircle else Icons.Rounded.GraphicEq,
-                contentDescription = null,
-                tint =
-                  if (isInstalled) {
-                    MaterialTheme.colorScheme.primary
-                  } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                  },
-              )
-            }
-          }
-
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-              text = pack.languageName,
-              style = MaterialTheme.typography.titleMedium,
-              fontWeight = FontWeight.SemiBold,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-              text =
-                if (isInstalled && installedSizeLabel != null) {
-                  "${pack.engineLabel} · ${stringResource(R.string.voice_pack_installed, installedSizeLabel)}"
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector =
+                if (isInstalled) Icons.Rounded.CheckCircle else Icons.Rounded.GraphicEq,
+              contentDescription = null,
+              tint =
+                if (isInstalled) {
+                  MaterialTheme.colorScheme.primary
                 } else {
-                  "${pack.engineLabel} · ${stringResource(R.string.voice_pack_size_est, pack.estimatedSizeMb)}"
+                  MaterialTheme.colorScheme.onSurfaceVariant
                 },
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
           }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
-
-        when {
-          isActive -> {
-            TextButton(
-              onClick = onCancel,
-              modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_pack_${pack.id}"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text(text = stringResource(R.string.voice_pack_cancel))
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.studio_pack_card_title),
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f, fill = false),
+            )
+            if (isInstalled) {
+              Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(8.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.studio_pack_active_badge),
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
             }
           }
 
-          isInstalled -> {
+          Text(
+            text = stringResource(R.string.studio_pack_card_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+
+          if (isInstalled && speakerCount > 0) {
+            Surface(
+              color = MaterialTheme.colorScheme.secondaryContainer,
+              shape = RoundedCornerShape(8.dp),
+              modifier = Modifier.padding(top = 4.dp).testTag("speaker_count_badge"),
+            ) {
+              Text(
+                text =
+                  if (speakerCount >= 35) {
+                    stringResource(R.string.voice_pack_speakers_en_hi, speakerCount)
+                  } else {
+                    stringResource(R.string.voice_pack_speakers_en_only, speakerCount)
+                  },
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+        }
+      }
+
+      when (state) {
+        VoicePackState.NotInstalled -> {
+          Button(
+            onClick = onDownload,
+            modifier =
+              Modifier.fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("download_studio_voice_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Download,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text = stringResource(R.string.studio_voice_download_activate))
+          }
+        }
+
+        is VoicePackState.Downloading -> {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinearProgressIndicator(
+              progress = { state.progress.coerceIn(0f, 1f) },
+              modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = stringResource(R.string.voice_pack_downloading, state.percent),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+              TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_studio_voice_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = stringResource(R.string.voice_pack_cancel))
+              }
+            }
+          }
+        }
+
+        VoicePackState.Extracting -> {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = stringResource(R.string.studio_voice_extracting),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              TextButton(
+                onClick = onCancel,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_studio_voice_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.Close,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(text = stringResource(R.string.voice_pack_cancel))
+              }
+            }
+          }
+        }
+
+        is VoicePackState.Error -> {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              text = state.message,
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.error,
+            )
+            Button(
+              onClick = onDownload,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("retry_studio_voice_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+              )
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(text = stringResource(R.string.studio_voice_retry))
+            }
+          }
+        }
+
+        VoicePackState.Ready -> {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text =
+                if (installedSizeLabel != null) {
+                  stringResource(R.string.voice_packs_storage_used, installedSizeLabel)
+                } else {
+                  stringResource(R.string.studio_voice_active)
+                },
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(
-              onClick = onDelete,
-              modifier = Modifier.heightIn(min = 48.dp).testTag("delete_pack_${pack.id}"),
+              onClick = onRequestDelete,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("delete_studio_voice_button"),
             ) {
               Icon(
                 imageVector = Icons.Outlined.Delete,
@@ -465,60 +529,79 @@ private fun VoicePackCard(
               )
             }
           }
+        }
+      }
+    }
+  }
+}
 
-          else -> {
-            FilledTonalButton(
-              onClick = onDownload,
-              modifier = Modifier.heightIn(min = 48.dp).testTag("download_pack_${pack.id}"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Download,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(6.dp))
-              Text(text = stringResource(R.string.voice_pack_download))
-            }
+@Composable
+private fun SystemVoiceFallbackCard(
+  onOpenTtsSettings: () -> Unit,
+) {
+  Card(
+    colors =
+      CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+      ),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("system_voice_fallback_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerHighest,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier.size(44.dp),
+        ) {
+          Box(contentAlignment = Alignment.Center) {
+            Icon(
+              imageVector = Icons.Rounded.RecordVoiceOver,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
+        }
+
+        Column(
+          modifier = Modifier.weight(1f),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.system_voice_card_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text = stringResource(R.string.system_voice_card_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
         }
       }
 
-      if (isActive) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (stage == ModelDownloadWorker.STAGE_VERIFYING || stage == ModelDownloadWorker.STAGE_EXTRACTING) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            Text(
-              text =
-                stringResource(
-                  if (stage == ModelDownloadWorker.STAGE_EXTRACTING) {
-                    R.string.studio_voice_extracting
-                  } else {
-                    R.string.voice_pack_verifying
-                  },
-                ),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.primary,
-            )
-          } else {
-            LinearProgressIndicator(
-              progress = { (progressPercent / 100f).coerceIn(0f, 1f) },
-              modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-              text = stringResource(R.string.voice_pack_downloading, progressPercent),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      } else if (isFailed) {
-        Text(
-          text =
-            workInfo.outputData.getString(ModelDownloadWorker.KEY_ERROR)
-              ?: stringResource(R.string.voice_pack_failed),
-          style = MaterialTheme.typography.labelMedium,
-          color = MaterialTheme.colorScheme.error,
+      OutlinedButton(
+        onClick = onOpenTtsSettings,
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("system_voice_settings_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Settings,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
         )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = stringResource(R.string.system_voice_settings_button))
       }
     }
   }

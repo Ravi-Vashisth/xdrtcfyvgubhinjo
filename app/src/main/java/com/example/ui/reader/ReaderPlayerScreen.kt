@@ -67,11 +67,16 @@ import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
@@ -80,11 +85,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -136,6 +143,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.VoicePackState
 import com.example.engine.audio.ActiveTtsEngine
+import com.example.engine.text.CastRole
+import com.example.engine.text.CastVoiceConfig
+import com.example.engine.text.CharacterCastEngine
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
 import com.example.engine.text.SpeechChunk
@@ -191,6 +201,9 @@ fun ReaderPlayerScreen(
   val onSpeedChange = remember(viewModel) { viewModel::onSpeedChange }
   val onReadingStyleSelected = remember(viewModel) { viewModel::onReadingStyleSelected }
   val onSpeakerOverrideSelected = remember(viewModel) { viewModel::onSpeakerOverrideSelected }
+  val onToggleFullCast = remember(viewModel) { viewModel::onToggleFullCast }
+  val onCastVoiceSelected = remember(viewModel) { viewModel::onCastVoiceSelected }
+  val onPreviewCastVoice = remember(viewModel) { viewModel::onPreviewCastVoice }
   val onSetSleepTimer = remember(viewModel) { viewModel::onSetSleepTimer }
   val onSetSleepEndOfChapter = remember(viewModel) { viewModel::onSetSleepEndOfChapter }
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
@@ -210,6 +223,9 @@ fun ReaderPlayerScreen(
     onSpeedChange = onSpeedChange,
     onReadingStyleSelected = onReadingStyleSelected,
     onSpeakerOverrideSelected = onSpeakerOverrideSelected,
+    onToggleFullCast = onToggleFullCast,
+    onCastVoiceSelected = onCastVoiceSelected,
+    onPreviewCastVoice = onPreviewCastVoice,
     onSetSleepTimer = onSetSleepTimer,
     onSetSleepEndOfChapter = onSetSleepEndOfChapter,
     onBookmarkQuote = onBookmarkQuote,
@@ -239,6 +255,9 @@ fun ReaderPlayerContent(
   modifier: Modifier = Modifier,
   onReadingStyleSelected: (ReadingStyle) -> Unit = {},
   onSpeakerOverrideSelected: (Int?) -> Unit = {},
+  onToggleFullCast: (Boolean) -> Unit = {},
+  onCastVoiceSelected: (CastRole, Int?) -> Unit = { _, _ -> },
+  onPreviewCastVoice: (CastRole) -> Unit = {},
   voicePackState: VoicePackState = VoicePackState.Ready,
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
@@ -431,9 +450,11 @@ fun ReaderPlayerContent(
                   },
                 )
               val styleTag = uiState.effectiveReadingStyle.label
+              val castTag =
+                if (uiState.isFullCastEnabled) " • ${stringResource(R.string.full_cast_badge)}" else ""
               val subtitleText =
-                if (commuteTime.isNotEmpty()) "$engineLabel • $styleTag • $commuteTime"
-                else "$engineLabel • $styleTag"
+                if (commuteTime.isNotEmpty()) "$engineLabel • $styleTag$castTag • $commuteTime"
+                else "$engineLabel • $styleTag$castTag"
               Text(
                 text = subtitleText,
                 style =
@@ -636,6 +657,10 @@ fun ReaderPlayerContent(
       effectiveReadingStyle = uiState.effectiveReadingStyle,
       manualSpeakerId = uiState.manualSpeakerId,
       availableSpeakersCount = uiState.availableSpeakersCount,
+      isFullCastEnabled = uiState.isFullCastEnabled,
+      isFullCastSuggested = uiState.isFullCastSuggested,
+      castConfig = uiState.castConfig,
+      previewingCastRole = uiState.previewingCastRole,
       onAppearanceChange = { updated ->
         themeState.updateFontScale(updated.fontScale)
         themeState.updateLineSpacing(updated.lineHeight.name)
@@ -648,6 +673,18 @@ fun ReaderPlayerContent(
       onSpeakerOverrideSelected = { speakerId ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSpeakerOverrideSelected(speakerId)
+      },
+      onToggleFullCast = { enabled ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onToggleFullCast(enabled)
+      },
+      onCastVoiceSelected = { role, sid ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onCastVoiceSelected(role, sid)
+      },
+      onPreviewCastVoice = { role ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onPreviewCastVoice(role)
       },
       onDismiss = closeAppearanceSheet,
     )
@@ -1494,11 +1531,19 @@ private fun AppearanceBottomSheet(
   effectiveReadingStyle: ReadingStyle,
   manualSpeakerId: Int?,
   availableSpeakersCount: Int,
+  isFullCastEnabled: Boolean,
+  isFullCastSuggested: Boolean,
+  castConfig: CastVoiceConfig,
+  previewingCastRole: CastRole?,
   onAppearanceChange: (ReadingAppearance) -> Unit,
   onReadingStyleSelected: (ReadingStyle) -> Unit,
   onSpeakerOverrideSelected: (Int?) -> Unit,
+  onToggleFullCast: (Boolean) -> Unit,
+  onCastVoiceSelected: (CastRole, Int?) -> Unit,
+  onPreviewCastVoice: (CastRole) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  var isCastExpanded by remember { mutableStateOf(false) }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = themeState.mode.surfaceColor,
@@ -1581,6 +1626,106 @@ private fun AppearanceBottomSheet(
               label = { Text(option.label, maxLines = 1) },
               modifier = Modifier.heightIn(min = 48.dp).testTag("voice_chip_${option.key}"),
             )
+          }
+        }
+
+        // Full Cast (Multi-Voice Characters) Switch & Expandable Voice Mapper
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = themeState.mode.backgroundColor.copy(alpha = 0.55f),
+          border =
+            BorderStroke(
+              width = 1.dp,
+              color =
+                if (isFullCastEnabled) themeState.mode.accentColor.copy(alpha = 0.45f)
+                else themeState.mode.textColor.copy(alpha = 0.14f),
+            ),
+          modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Column(
+                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.full_cast_title),
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = themeState.mode.textColor,
+                )
+                Text(
+                  text =
+                    if (isFullCastSuggested && !isFullCastEnabled) {
+                      stringResource(R.string.full_cast_suggested_badge)
+                    } else {
+                      stringResource(R.string.full_cast_subtitle)
+                    },
+                  style = MaterialTheme.typography.bodySmall,
+                  color =
+                    if (isFullCastSuggested && !isFullCastEnabled) {
+                      themeState.mode.accentColor
+                    } else {
+                      themeState.mode.textColor.copy(alpha = 0.68f)
+                    },
+                )
+              }
+              Switch(
+                checked = isFullCastEnabled,
+                onCheckedChange = onToggleFullCast,
+                modifier = Modifier.testTag("full_cast_switch"),
+              )
+            }
+
+            Row(
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .clip(RoundedCornerShape(10.dp))
+                  .clickable { isCastExpanded = !isCastExpanded }
+                  .padding(horizontal = 4.dp)
+                  .testTag("customize_cast_toggle"),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = stringResource(R.string.customize_cast_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = themeState.mode.accentColor,
+              )
+              Icon(
+                imageVector =
+                  if (isCastExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = stringResource(R.string.customize_cast_title),
+                tint = themeState.mode.accentColor,
+              )
+            }
+
+            AnimatedVisibility(visible = isCastExpanded) {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CastRole.entries.forEach { role ->
+                  CastRoleVoiceRow(
+                    role = role,
+                    castConfig = castConfig,
+                    manualNarratorSid = manualSpeakerId,
+                    numSpeakers = effectiveSpeakerCount,
+                    isPreviewing = previewingCastRole == role,
+                    textColor = themeState.mode.textColor,
+                    accentColor = themeState.mode.accentColor,
+                    onSelectSpeakerId = { sid -> onCastVoiceSelected(role, sid) },
+                    onPreview = { onPreviewCastVoice(role) },
+                  )
+                }
+              }
+            }
           }
         }
       }
@@ -1724,6 +1869,114 @@ private fun AppearanceBottomSheet(
       }
 
       Spacer(modifier = Modifier.height(16.dp))
+    }
+  }
+}
+
+@Composable
+private fun CastRoleVoiceRow(
+  role: CastRole,
+  castConfig: CastVoiceConfig,
+  manualNarratorSid: Int?,
+  numSpeakers: Int,
+  isPreviewing: Boolean,
+  textColor: Color,
+  accentColor: Color,
+  onSelectSpeakerId: (Int?) -> Unit,
+  onPreview: () -> Unit,
+) {
+  var menuExpanded by remember { mutableStateOf(false) }
+  val activeSid =
+    CharacterCastEngine.effectiveSidForRole(
+      role = role,
+      castConfig = castConfig,
+      numSpeakers = numSpeakers,
+      manualNarratorSid = manualNarratorSid,
+    )
+  val activeLabel = CharacterCastEngine.labelForSpeakerId(activeSid, numSpeakers)
+  val roleTitle =
+    stringResource(
+      when (role) {
+        CastRole.NARRATOR -> R.string.cast_role_narrator
+        CastRole.FEMALE_LEAD -> R.string.cast_role_female_lead
+        CastRole.MALE_LEAD -> R.string.cast_role_male_lead
+        CastRole.SUPPORTING_FEMALE -> R.string.cast_role_supporting_female
+        CastRole.SUPPORTING_MALE -> R.string.cast_role_supporting_male
+      },
+    )
+
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Text(
+      text = roleTitle,
+      style = MaterialTheme.typography.bodySmall,
+      fontWeight = FontWeight.Medium,
+      color = textColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f),
+    )
+
+    Box {
+      OutlinedButton(
+        onClick = { menuExpanded = true },
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.heightIn(min = 48.dp).testTag("cast_picker_${role.name.lowercase()}"),
+      ) {
+        Text(
+          text = activeLabel,
+          style = MaterialTheme.typography.labelSmall,
+          color = textColor,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      DropdownMenu(
+        expanded = menuExpanded,
+        onDismissRequest = { menuExpanded = false },
+      ) {
+        DropdownMenuItem(
+          text = { Text(stringResource(R.string.cast_reset_default)) },
+          onClick = {
+            menuExpanded = false
+            onSelectSpeakerId(null)
+          },
+        )
+        CharacterCastEngine.CAST_VOICE_PRESETS.forEach { preset ->
+          val sid = preset.speakerIdFor(numSpeakers)
+          DropdownMenuItem(
+            text = { Text(preset.label) },
+            onClick = {
+              menuExpanded = false
+              onSelectSpeakerId(sid)
+            },
+          )
+        }
+      }
+    }
+
+    IconButton(
+      onClick = onPreview,
+      enabled = !isPreviewing,
+      modifier = Modifier.testTag("cast_preview_${role.name.lowercase()}"),
+    ) {
+      if (isPreviewing) {
+        CircularProgressIndicator(
+          strokeWidth = 2.dp,
+          color = accentColor,
+          modifier = Modifier.size(18.dp),
+        )
+      } else {
+        Icon(
+          imageVector = Icons.Rounded.VolumeUp,
+          contentDescription = stringResource(R.string.cd_preview_cast_voice, roleTitle),
+          tint = accentColor,
+          modifier = Modifier.size(20.dp),
+        )
+      }
     }
   }
 }

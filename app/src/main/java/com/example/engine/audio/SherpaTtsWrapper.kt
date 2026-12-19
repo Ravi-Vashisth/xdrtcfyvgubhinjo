@@ -1,6 +1,8 @@
 package com.example.engine.audio
 
 import android.content.res.AssetManager
+import com.example.engine.text.HindiDevanagariG2p
+import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig
@@ -42,6 +44,7 @@ class SherpaTtsWrapper : Closeable {
   private var offlineTts: OfflineTts? = null
   private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
   private var activeModelType: TtsModelType = TtsModelType.KOKORO
+  private var cachedSupportedCodepoints: Set<Int>? = null
 
   val sampleRate: Int
     get() = nativeMutex.withLock { offlineTts?.sampleRate() ?: cachedSampleRate }
@@ -51,6 +54,17 @@ class SherpaTtsWrapper : Closeable {
 
   val isInitialized: Boolean
     get() = nativeMutex.withLock { offlineTts != null }
+
+  val supportedTokenCodepoints: Set<Int>?
+    get() = nativeMutex.withLock { cachedSupportedCodepoints }
+
+  val supportsHindiKokoro: Boolean
+    get() =
+      nativeMutex.withLock {
+        offlineTts != null &&
+          activeModelType == TtsModelType.KOKORO &&
+          (offlineTts?.numSpeakers() ?: 0) >= MIN_HINDI_SPEAKERS
+      }
 
   fun initialize(
     config: TtsEngineConfig,
@@ -63,6 +77,13 @@ class SherpaTtsWrapper : Closeable {
     val safeThreads = config.numThreads.coerceIn(1, MAX_SAFE_THREADS)
     val modelConfig = buildModelConfig(config, safeThreads)
     val ttsConfig = OfflineTtsConfig(model = modelConfig)
+    val loadedCodepoints =
+      if (assetManager == null && config.tokensPath.isNotBlank()) {
+        HindiDevanagariG2p.loadSupportedCodepoints(File(config.tokensPath))
+          .takeIf { it.isNotEmpty() }
+      } else {
+        null
+      }
 
     return nativeMutex.withLock {
       releaseInternal()
@@ -71,6 +92,7 @@ class SherpaTtsWrapper : Closeable {
         offlineTts = instance
         activeModelType = config.modelType
         cachedSampleRate = instance.sampleRate().takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
+        cachedSupportedCodepoints = loadedCodepoints
         true
       } catch (_: Throwable) {
         releaseInternal()
@@ -99,30 +121,66 @@ class SherpaTtsWrapper : Closeable {
           return@withLock null
         }
 
-      val floatSamples = generated.samples
-      if (floatSamples.isEmpty()) return@withLock null
-
-      var badSampleCount = 0
-      var nonZeroCount = 0
-      val pcm = ShortArray(floatSamples.size)
-      for (i in floatSamples.indices) {
-        val raw = floatSamples[i]
-        if (raw.isNaN() || !raw.isFinite()) {
-          badSampleCount++
-          pcm[i] = 0
-        } else {
-          val clamped = raw.coerceIn(-1.0f, 1.0f)
-          val sampleShort = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
-          if (sampleShort != 0.toShort()) nonZeroCount++
-          pcm[i] = sampleShort
-        }
-      }
-      // Reject corrupted or completely silent generations so router can fall back gracefully.
-      if (nonZeroCount == 0 || badSampleCount > floatSamples.size / 20) {
-        return@withLock null
-      }
-      pcm
+      floatSamplesToPcm(generated.samples)
     }
+  }
+
+  /**
+   * Synthesizes pre-phonemized IPA Unicode codepoints directly via sherpa-onnx v2.0+
+   * [GenerationConfig.phonemeCodepoints] (used for pure-Kotlin Hindi Devanagari synthesis).
+   */
+  fun synthesizePhonemes(
+    codepoints: IntArray,
+    speakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
+    speed: Float = 1.0f,
+  ): ShortArray? {
+    if (codepoints.isEmpty()) return null
+
+    return nativeMutex.withLock {
+      val engine = offlineTts ?: return@withLock null
+      val safeSpeed = if (activeModelType == TtsModelType.KOKORO) 1.0f else speed.coerceIn(0.5f, 2.5f)
+      val maxSpeakerIdx = (engine.numSpeakers() - 1).coerceAtLeast(0)
+      val safeSpeakerId = speakerId.coerceIn(0, maxSpeakerIdx)
+      val genConfig =
+        GenerationConfig(
+          sid = safeSpeakerId,
+          speed = safeSpeed,
+          phonemeCodepoints = arrayOf(codepoints),
+        )
+      val generated =
+        try {
+          engine.generateWithConfig(text = "", config = genConfig)
+        } catch (_: Throwable) {
+          return@withLock null
+        }
+
+      floatSamplesToPcm(generated.samples)
+    }
+  }
+
+  private fun floatSamplesToPcm(floatSamples: FloatArray): ShortArray? {
+    if (floatSamples.isEmpty()) return null
+
+    var badSampleCount = 0
+    var nonZeroCount = 0
+    val pcm = ShortArray(floatSamples.size)
+    for (i in floatSamples.indices) {
+      val raw = floatSamples[i]
+      if (raw.isNaN() || !raw.isFinite()) {
+        badSampleCount++
+        pcm[i] = 0
+      } else {
+        val clamped = raw.coerceIn(-1.0f, 1.0f)
+        val sampleShort = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
+        if (sampleShort != 0.toShort()) nonZeroCount++
+        pcm[i] = sampleShort
+      }
+    }
+    // Reject corrupted or completely silent generations so router can fall back gracefully.
+    if (nonZeroCount == 0 || badSampleCount > floatSamples.size / 20) {
+      return null
+    }
+    return pcm
   }
 
   fun release() {
@@ -134,12 +192,17 @@ class SherpaTtsWrapper : Closeable {
   }
 
   private fun releaseInternal() {
-    val current = offlineTts ?: return
-    try {
-      current.release()
-    } finally {
-      offlineTts = null
-      cachedSampleRate = DEFAULT_SAMPLE_RATE
+    val current = offlineTts
+    if (current != null) {
+      try {
+        current.release()
+      } finally {
+        offlineTts = null
+        cachedSampleRate = DEFAULT_SAMPLE_RATE
+        cachedSupportedCodepoints = null
+      }
+    } else {
+      cachedSupportedCodepoints = null
     }
   }
 
@@ -207,6 +270,8 @@ class SherpaTtsWrapper : Closeable {
 
   companion object {
     const val DEFAULT_SAMPLE_RATE = 24000
+    const val MIN_HINDI_SPEAKERS = 35
+    const val DEFAULT_HINDI_SPEAKER_ID = 31
     private const val MAX_SAFE_THREADS = 4
     private const val SHORT_MAX_FLOAT = 32767.0f
   }

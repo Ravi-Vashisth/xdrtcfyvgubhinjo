@@ -58,7 +58,7 @@
 
     <string name="voice_packs_title">Offline Voice Packs</string>
     <string name="voice_packs_storage_used">%1$s stored offline</string>
-    <string name="voice_packs_privacy_note">Voices run 100%% on-device. Download once, listen anywhere without internet.</string>
+    <string name="voice_packs_privacy_note">Voices run 100% on-device. Download once, listen anywhere without internet.</string>
     <string name="voice_pack_download">Download</string>
     <string name="voice_pack_cancel">Cancel</string>
     <string name="voice_pack_delete">Delete Pack</string>
@@ -90,7 +90,7 @@
     <string name="cd_delete_rule">Delete rule for %1$s</string>
     <string name="about_licenses_button">About &amp; Open-Source Licenses</string>
     <string name="about_licenses_title">About Folio Voice</string>
-    <string name="about_licenses_body">Folio Voice is a 100%% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.\n\nOpen-Source Licenses (Zero GPL/AGPL):\n• sherpa-onnx v2.0+ — Apache-2.0\n• Kokoro-82M &amp; KittenTTS — Apache-2.0\n• PdfBox-Android 2.0.27.0 — Apache-2.0\n• AndroidX Media3, Room, CameraX, WorkManager — Apache-2.0\n• Readability4J &amp; Apache Commons Compress — Apache-2.0\n• Jsoup — MIT License\n• Google ML Kit Text Recognition — Google APIs Terms</string>
+    <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.\n\nOpen-Source Licenses (Zero GPL/AGPL):\n• sherpa-onnx v2.0+ — Apache-2.0\n• Kokoro-82M &amp; KittenTTS — Apache-2.0\n• PdfBox-Android 2.0.27.0 — Apache-2.0\n• AndroidX Media3, Room, CameraX, WorkManager — Apache-2.0\n• Readability4J &amp; Apache Commons Compress — Apache-2.0\n• Jsoup — MIT License\n• Google ML Kit Text Recognition — Google APIs Terms</string>
     <string name="dialog_close">Close</string>
     <string name="cd_voice_packs">Offline voice packs</string>
     <string name="cd_settings">Settings and Pro</string>
@@ -143,4 +143,33 @@
     <string name="default_reading_style_subtitle">Applied to newly opened books until you pick a book-specific style.</string>
     <string name="simple_large_mode_title">Simple Large Mode</string>
     <string name="simple_large_mode_subtitle">Higher contrast and larger reading surfaces across the app.</string>
+
+    <string name="studio_pack_card_title">Studio AI Voice Pack</string>
+    <string name="studio_pack_card_subtitle">Kokoro-82M int8 • ~85 MB • Natural English narrators (Storyteller, Narrator, Reporter)</string>
+    <string name="studio_pack_active_badge">Active</string>
+    <string name="voice_pack_speakers_en_hi">%1$d Studio Voices Active (EN + HI)</string>
+    <string name="voice_pack_speakers_en_only">%1$d English Voices Active</string>
+    <string name="studio_pack_delete_dialog_title">Delete Studio AI Voice Pack?</string>
+    <string name="studio_pack_delete_dialog_body">This removes the offline Kokoro model from your device and switches playback back to the System Standard Voice. You can download it again anytime.</string>
+    <string name="studio_pack_delete_confirm">Delete</string>
+    <string name="studio_pack_deleted_msg">Deleted Studio AI Voice Pack</string>
+    <string name="system_voice_card_title">System Standard Voice (Built-in • 0 MB)</string>
+    <string name="system_voice_card_body">Ready immediately as an offline fallback. Supports device languages, including Hindi and regional voices configured in Android\'s Text-to-Speech settings.</string>
+    <string name="system_voice_settings_button">System Voice Settings</string>
+    <string name="system_voice_settings_unavailable">System Text-to-Speech settings are unavailable on this device.</string>
+
+    <string name="full_cast_title">Full Cast (Multi-Voice Characters)</string>
+    <string name="full_cast_subtitle">Assigns distinct offline voices to narrator and dialogue characters.</string>
+    <string name="full_cast_suggested_badge">Suggested for stories</string>
+    <string name="full_cast_badge">Full Cast</string>
+    <string name="customize_cast_title">Customize Cast</string>
+    <string name="cast_role_narrator">Narrator</string>
+    <string name="cast_role_female_lead">Female Lead</string>
+    <string name="cast_role_male_lead">Male Lead</string>
+    <string name="cast_role_supporting_female">Supporting Female</string>
+    <string name="cast_role_supporting_male">Supporting Male</string>
+    <string name="cast_preview_button">Preview</string>
+    <string name="cast_reset_default">Default</string>
+    <string name="cd_preview_cast_voice">Preview %1$s voice</string>
+    <string name="full_cast_preview_failed">Could not play voice preview right now.</string>
 </resources>

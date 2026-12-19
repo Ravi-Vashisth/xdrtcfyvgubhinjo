@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
 import com.example.data.ReaderPrefs
+import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.EpubAndWebExtractor
 import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
@@ -66,6 +67,8 @@ private sealed interface AppScreen {
     val readingStyle: ReadingStyle = ReadingStyle.AUTO,
     val speakerId: Int? = null,
     val playbackSpeed: Float = 1.0f,
+    val isFullCastEnabled: Boolean = false,
+    val castConfig: CastVoiceConfig = CastVoiceConfig(),
     val openingText: String = "",
   ) : AppScreen
   data object CameraScan : AppScreen
@@ -275,6 +278,7 @@ private fun FolioVoiceAppShell(
               } else {
                 ReadingStyle.fromNameOrAuto(doc.readingStyle)
               }
+            val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
             readerViewModel.loadDocument(
               title = doc.title,
               sentences = loaded.chunks,
@@ -285,6 +289,8 @@ private fun FolioVoiceAppShell(
               readingStyle = savedStyle,
               speakerId = doc.speakerId,
               playbackSpeed = doc.playbackSpeed,
+              isFullCastEnabled = doc.isFullCastEnabled,
+              castConfig = castCfg,
               openingText = loaded.openingText,
             )
             currentScreen =
@@ -296,6 +302,8 @@ private fun FolioVoiceAppShell(
                 readingStyle = savedStyle,
                 speakerId = doc.speakerId,
                 playbackSpeed = doc.playbackSpeed,
+                isFullCastEnabled = doc.isFullCastEnabled,
+                castConfig = castCfg,
                 openingText = loaded.openingText,
               )
           }
@@ -317,6 +325,8 @@ private fun FolioVoiceAppShell(
           readingStyle = screen.readingStyle,
           speakerId = screen.speakerId,
           playbackSpeed = screen.playbackSpeed,
+          isFullCastEnabled = screen.isFullCastEnabled,
+          castConfig = screen.castConfig,
           openingText = screen.openingText,
         )
       }

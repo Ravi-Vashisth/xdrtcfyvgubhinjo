@@ -39,6 +39,12 @@ class LibraryRepository(
     playbackSpeed: Float,
   ) = documentDao.updateVoicePreferences(documentId, readingStyle, speakerId, playbackSpeed)
 
+  suspend fun updateFullCastPreferences(
+    documentId: Long,
+    isFullCastEnabled: Boolean,
+    castVoiceConfig: String?,
+  ) = documentDao.updateFullCastPreferences(documentId, isFullCastEnabled, castVoiceConfig)
+
   suspend fun deleteDocument(documentId: Long) = documentDao.deleteDocumentById(documentId)
 
   suspend fun addBookmark(bookmark: AudioBookmarkEntity): Long = bookmarkDao.insertBookmark(bookmark)

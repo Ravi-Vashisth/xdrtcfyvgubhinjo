@@ -38,6 +38,8 @@ data class DocumentEntity(
   val readingStyle: String = "AUTO",
   val speakerId: Int? = null,
   val playbackSpeed: Float = 1.0f,
+  val isFullCastEnabled: Boolean = false,
+  val castVoiceConfig: String? = null,
 )
 
 @Entity(
@@ -119,6 +121,15 @@ interface DocumentDao {
     playbackSpeed: Float,
   )
 
+  @Query(
+    "UPDATE documents SET isFullCastEnabled = :isFullCastEnabled, castVoiceConfig = :castVoiceConfig WHERE id = :documentId",
+  )
+  suspend fun updateFullCastPreferences(
+    documentId: Long,
+    isFullCastEnabled: Boolean,
+    castVoiceConfig: String?,
+  )
+
   @Query("DELETE FROM documents WHERE id = :documentId")
   suspend fun deleteDocumentById(documentId: Long)
 }
@@ -149,7 +160,7 @@ interface PronunciationRuleDao {
 
 @Database(
   entities = [DocumentEntity::class, AudioBookmarkEntity::class, PronunciationRuleEntity::class],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 @TypeConverters(DocumentTypeConverters::class)
@@ -178,6 +189,14 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_3_4 =
+      object : androidx.room.migration.Migration(3, 4) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE documents ADD COLUMN isFullCastEnabled INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE documents ADD COLUMN castVoiceConfig TEXT")
+        }
+      }
+
     @Volatile
     private var instance: AppDatabase? = null
 
@@ -190,7 +209,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME,
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
               .build()
               .also { instance = it }
         }

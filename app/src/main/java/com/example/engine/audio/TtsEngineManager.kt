@@ -4,9 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
+import com.example.engine.text.CastVoiceConfig
+import com.example.engine.text.CharacterCastEngine
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
 import java.io.Closeable
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -32,8 +35,10 @@ class TtsEngineManager(
   private val scope: CoroutineScope,
 ) : Closeable {
 
+  private val appContext = context.applicationContext
   val ttsWrapper = SherpaTtsWrapper()
-  val voiceRouter = VoiceEngineRouter(context.applicationContext, ttsWrapper)
+  val voiceRouter = VoiceEngineRouter(appContext, ttsWrapper)
+  val castEngine = CharacterCastEngine()
 
   private val _selectedStyle = MutableStateFlow(ReadingStyle.AUTO)
   val selectedStyle: StateFlow<ReadingStyle> = _selectedStyle.asStateFlow()
@@ -47,9 +52,15 @@ class TtsEngineManager(
   private val _numSpeakers = MutableStateFlow(0)
   val numSpeakers: StateFlow<Int> = _numSpeakers.asStateFlow()
 
+  private val _isFullCastEnabled = MutableStateFlow(false)
+  val isFullCastEnabled: StateFlow<Boolean> = _isFullCastEnabled.asStateFlow()
+
+  private val _castConfig = MutableStateFlow(CastVoiceConfig())
+  val castConfig: StateFlow<CastVoiceConfig> = _castConfig.asStateFlow()
+
   val synthesisQueue =
     AudioSynthesisQueue(
-      context = context.applicationContext,
+      context = appContext,
       voiceRouter = voiceRouter,
       parentScope = scope,
       speakerIdForChunk = { chunk ->
@@ -62,6 +73,23 @@ class TtsEngineManager(
       },
       pauseMsForChunk = { chunk ->
         ReadingStyleEngine.resolvePostPauseMs(_effectiveStyle.value, chunk)
+      },
+      segmentsForChunk = { index, allChunks ->
+        if (!_isFullCastEnabled.value) {
+          null
+        } else {
+          val chunk = allChunks.getOrNull(index) ?: return@AudioSynthesisQueue null
+          val prevText = allChunks.getOrNull(index - 1)?.text
+          val nextText = allChunks.getOrNull(index + 1)?.text
+          castEngine.splitAndAssign(
+            chunk = chunk,
+            precedingText = prevText,
+            followingText = nextText,
+            numSpeakers = ttsWrapper.numSpeakers.coerceAtLeast(1),
+            castConfig = _castConfig.value,
+            manualNarratorSid = _manualSpeakerId.value,
+          )
+        }
       },
     )
 
@@ -78,19 +106,39 @@ class TtsEngineManager(
     selected: ReadingStyle,
     documentOpeningText: String,
     speakerId: Int?,
+    isFullCastEnabled: Boolean = _isFullCastEnabled.value,
+    castConfig: CastVoiceConfig = _castConfig.value,
+    resetCastMemory: Boolean = false,
     invalidateQueued: Boolean = true,
   ) {
     val resolved = ReadingStyleEngine.resolveEffectiveStyle(selected, documentOpeningText)
+    val castChanged =
+      _isFullCastEnabled.value != isFullCastEnabled || _castConfig.value != castConfig
     val changed =
       _selectedStyle.value != selected ||
         _effectiveStyle.value != resolved ||
-        _manualSpeakerId.value != speakerId
+        _manualSpeakerId.value != speakerId ||
+        castChanged
     _selectedStyle.value = selected
     _effectiveStyle.value = resolved
     _manualSpeakerId.value = speakerId
+    _isFullCastEnabled.value = isFullCastEnabled
+    _castConfig.value = castConfig
+    if (resetCastMemory || castChanged) {
+      castEngine.reset()
+    }
     if (changed && invalidateQueued) {
       synthesisQueue.invalidateAheadFromNext()
     }
+  }
+
+  suspend fun synthesizeVoicePreview(speakerId: Int, sampleText: String): File? {
+    val previewFile = File(appContext.cacheDir, "voice_preview_$speakerId.wav")
+    return voiceRouter.synthesizePreview(
+      sampleText = sampleText,
+      speakerId = speakerId,
+      targetFile = previewFile,
+    )
   }
 
   private fun observeVoicePackState() {
@@ -111,6 +159,7 @@ class TtsEngineManager(
   private fun ensureKokoroInitialized() {
     if (ttsWrapper.isInitialized) {
       _numSpeakers.value = ttsWrapper.numSpeakers
+      voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
       _activeEngine.value = ActiveTtsEngine.KOKORO_AI
       return
     }
@@ -124,6 +173,7 @@ class TtsEngineManager(
     val ok = ttsWrapper.initialize(config)
     if (ok) {
       _numSpeakers.value = ttsWrapper.numSpeakers
+      voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
       Log.i(
         TAG,
         "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
@@ -141,6 +191,7 @@ class TtsEngineManager(
     if (ttsWrapper.isInitialized || _activeEngine.value != ActiveTtsEngine.SYSTEM_TTS) {
       ttsWrapper.release()
       _numSpeakers.value = 0
+      voicePackManager.updateDetectedSpeakerCount(0)
       _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
       synthesisQueue.invalidateAheadFromNext()
     }

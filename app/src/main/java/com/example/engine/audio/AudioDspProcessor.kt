@@ -241,6 +241,57 @@ object AudioDspProcessor {
     }
   }
 
+  class PcmSegment(
+    val pcm: ShortArray,
+    val pauseBeforeMs: Long = 0L,
+  )
+
+  fun writeMultiSegmentWav(
+    target: java.io.File,
+    segments: List<PcmSegment>,
+    sampleRate: Int,
+    prePauseMs: Long = 0L,
+    postPauseMs: Long = 0L,
+  ) {
+    val safeRate = sampleRate.coerceAtLeast(8000)
+    val preBytes = silenceByteCount(prePauseMs, safeRate)
+    val postBytes = silenceByteCount(postPauseMs, safeRate)
+    var totalDataBytes = preBytes + postBytes
+    for (seg in segments) {
+      totalDataBytes += silenceByteCount(seg.pauseBeforeMs, safeRate) + seg.pcm.size * 2
+    }
+
+    val header = generateSilenceWav(0L, safeRate)
+    writeIntLE(header, 4, 36 + totalDataBytes)
+    writeIntLE(header, 40, totalDataBytes)
+
+    java.io.BufferedOutputStream(java.io.FileOutputStream(target), 8192).use { out ->
+      out.write(header)
+      writeZeroBytes(out, preBytes)
+
+      val pcmBuffer = ByteArray(8192)
+      for (seg in segments) {
+        writeZeroBytes(out, silenceByteCount(seg.pauseBeforeMs, safeRate))
+        var bufPos = 0
+        for (sample in seg.pcm) {
+          val v = sample.toInt()
+          pcmBuffer[bufPos++] = (v and 0xFF).toByte()
+          pcmBuffer[bufPos++] = ((v ushr 8) and 0xFF).toByte()
+          if (bufPos == pcmBuffer.size) {
+            out.write(pcmBuffer, 0, bufPos)
+            bufPos = 0
+          }
+        }
+        if (bufPos > 0) {
+          out.write(pcmBuffer, 0, bufPos)
+        }
+      }
+
+      writeZeroBytes(out, postBytes)
+      out.flush()
+    }
+  }
+
   fun applyBoundaryFadeToWavFile(
     wavFile: java.io.File,
     fadeDurationMs: Int = 5,

@@ -1,0 +1,129 @@
+package com.example.engine.text
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class HindiDevanagariG2pTest {
+
+  @Test
+  fun preservesFinalSchwaAfterConjuncts() {
+    val satya = HindiDevanagariG2p.toIpa("सत्य")
+    assertEquals("sət̪jə", satya)
+
+    val mitra = HindiDevanagariG2p.toIpa("मित्र")
+    assertEquals("mɪt̪rə", mitra)
+
+    val namaste = HindiDevanagariG2p.toIpa("नमस्ते")
+    assertEquals("nəməst̪eː", namaste)
+  }
+
+  @Test
+  fun mapsPrecomposedAndCombiningNuktaConsonants() {
+    assertEquals("qələm", HindiDevanagariG2p.toIpa("क़लम"))
+    assertEquals("qələm", HindiDevanagariG2p.toIpa("क\u093Cलम"))
+    assertEquals("xəbər", HindiDevanagariG2p.toIpa("ख़बर"))
+    assertEquals("ɣəm", HindiDevanagariG2p.toIpa("ग़म"))
+    assertEquals("zɪnd̪əɡiː", HindiDevanagariG2p.toIpa("ज़िंदगी"))
+    assertEquals("fɔːrən", HindiDevanagariG2p.toIpa("फ़ौरन"))
+    assertEquals("ləɽkaː", HindiDevanagariG2p.toIpa("लड़का"))
+    assertEquals("pəɽʰnaː", HindiDevanagariG2p.toIpa("पढ़ना"))
+  }
+
+  @Test
+  fun appliesHindiWordFinalAndMedialSchwaDeletion() {
+    assertEquals("kəməl", HindiDevanagariG2p.toIpa("कमल"))
+    assertEquals("kərt̪aː", HindiDevanagariG2p.toIpa("करता"))
+    assertEquals("səmədʒʱnaː", HindiDevanagariG2p.toIpa("समझना"))
+    assertEquals("ləɽkaː", HindiDevanagariG2p.toIpa("लड़का"))
+  }
+
+  @Test
+  fun normalizesDevanagariDigitsAndRupeeAmountsToHindiWords() {
+    val normalized = SpokenTextNormalizer.normalize("कीमत ₹५०० है।")
+    assertFalse("Should not contain digits: $normalized", normalized.any { it.isDigit() })
+    assertFalse("Should not contain rupee symbol: $normalized", normalized.contains('₹'))
+    assertTrue("Expected रुपये in: $normalized", normalized.contains("रुपये"))
+
+    val decimalAmount = SpokenTextNormalizer.normalize("कुल राशि ₹1,250.50 थी।")
+    assertFalse("Should not contain digits: $decimalAmount", decimalAmount.any { it.isDigit() })
+    assertFalse("Should not contain rupee symbol: $decimalAmount", decimalAmount.contains('₹'))
+    assertTrue("Expected रुपये and पैसे in: $decimalAmount", decimalAmount.contains("रुपये") && decimalAmount.contains("पैसे"))
+  }
+
+  @Test
+  fun chunksLongPhonemeSequencesStrictlyUnder300Codepoints() {
+    val longHindi = List(25) { "नमस्ते भारत, आज का दिन बहुत सुंदर और शांत है।" }.joinToString(" ")
+    val chunks = HindiDevanagariG2p.phonemizeToChunks(longHindi)
+    assertTrue("Expected multiple chunks for long input", chunks.size > 1)
+    assertTrue(
+      "Every chunk must be non-empty and <= ${HindiDevanagariG2p.MAX_PHONEME_CODEPOINTS} codepoints",
+      chunks.all { it.isNotEmpty() && it.size <= HindiDevanagariG2p.MAX_PHONEME_CODEPOINTS },
+    )
+    assertTrue("Every chunk must be strictly under 300 codepoints", chunks.all { it.size < 300 })
+  }
+
+  @Test
+  fun sanitizesIpaAgainstTokensTxtCodepoints() {
+    val tempTokens = File.createTempFile("kokoro_tokens", ".txt")
+    try {
+      tempTokens.writeText(
+        """
+          $ 0
+          ; 1
+            2
+        a 3
+        e 4
+        i 5
+        o 6
+        u 7
+        g 8
+        h 9
+        k 10
+        l 11
+        m 12
+        n 13
+        r 14
+        s 15
+        t 16
+        v 17
+        d 18
+        . 19
+        """.trimIndent(),
+      )
+      val supported = HindiDevanagariG2p.loadSupportedCodepoints(tempTokens)
+      assertTrue(' '.code in supported)
+      assertTrue('g'.code in supported)
+      assertFalse('ʋ'.code in supported)
+
+      // Input containing ʋ, ɦ, ɡ, and dental bridge t̪ should map safely to v, h, g, t.
+      val sanitized = HindiDevanagariG2p.sanitizeIpa("ʋəɦ ɡət̪i", supported)
+      assertTrue(sanitized.isNotEmpty())
+      var idx = 0
+      while (idx < sanitized.length) {
+        val cp = sanitized.codePointAt(idx)
+        assertTrue("Unexpected unsupported codepoint U+${cp.toString(16)} in '$sanitized'", cp in supported)
+        idx += Character.charCount(cp)
+      }
+      assertTrue("Expected v, h, g, t in '$sanitized'", sanitized.contains('v') && sanitized.contains('h') && sanitized.contains('g') && sanitized.contains('t'))
+    } finally {
+      tempTokens.delete()
+    }
+  }
+
+  @Test
+  fun splitsMixedHinglishIntoOrderedLanguageRuns() {
+    val runs = HindiDevanagariG2p.splitHinglishRuns("आज मैंने AI audio reader इस्तेमाल किया।")
+    assertEquals(3, runs.size)
+    assertEquals(HindiDevanagariG2p.LanguageRun("आज मैंने", isDevanagari = true), runs[0])
+    assertEquals(HindiDevanagariG2p.LanguageRun("AI audio reader", isDevanagari = false), runs[1])
+    assertEquals(HindiDevanagariG2p.LanguageRun("इस्तेमाल किया।", isDevanagari = true), runs[2])
+  }
+}
