@@ -117,11 +117,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.VoicePackState
+import com.example.engine.audio.ActiveTtsEngine
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.VoiceRole
 import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
+import com.example.ui.voices.StudioVoiceDownloadBanner
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -151,6 +154,8 @@ fun ReaderPlayerScreen(
   onNavigateBack: (() -> Unit)? = null,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val voicePackState by viewModel.voicePackManager.state.collectAsStateWithLifecycle()
+  val justActivated by viewModel.voicePackManager.justActivated.collectAsStateWithLifecycle()
 
   val onPlayPause = remember(viewModel) { viewModel::onPlayPauseClicked }
   val onRewind10s = remember(viewModel) { viewModel::onRewind10SecondsClicked }
@@ -161,9 +166,14 @@ fun ReaderPlayerScreen(
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
   val onCropFractionsChanged = remember(viewModel) { viewModel::onCropFractionsChanged }
   val onClearStatus = remember(viewModel) { viewModel::clearStatusMessage }
+  val onDownloadVoice = remember(viewModel) { viewModel.voicePackManager::startDownload }
+  val onCancelVoiceDownload = remember(viewModel) { viewModel.voicePackManager::cancelDownload }
+  val onDismissVoiceActivated = remember(viewModel) { viewModel.voicePackManager::clearActivationNotice }
 
   ReaderPlayerContent(
     uiState = uiState,
+    voicePackState = voicePackState,
+    voiceJustActivated = justActivated,
     onPlayPauseClicked = onPlayPause,
     onRewind10SecondsClicked = onRewind10s,
     onSentenceClicked = onSentenceClick,
@@ -173,6 +183,9 @@ fun ReaderPlayerScreen(
     onBookmarkQuote = onBookmarkQuote,
     onCropFractionsChanged = onCropFractionsChanged,
     onClearStatusMessage = onClearStatus,
+    onDownloadVoice = onDownloadVoice,
+    onCancelVoiceDownload = onCancelVoiceDownload,
+    onDismissVoiceActivated = onDismissVoiceActivated,
     modifier = modifier,
     onNavigateBack = onNavigateBack,
   )
@@ -192,6 +205,11 @@ fun ReaderPlayerContent(
   onCropFractionsChanged: (Float, Float) -> Unit,
   onClearStatusMessage: () -> Unit,
   modifier: Modifier = Modifier,
+  voicePackState: VoicePackState = VoicePackState.Ready,
+  voiceJustActivated: Boolean = false,
+  onDownloadVoice: () -> Unit = {},
+  onCancelVoiceDownload: () -> Unit = {},
+  onDismissVoiceActivated: () -> Unit = {},
   onNavigateBack: (() -> Unit)? = null,
 ) {
   if (onNavigateBack != null) {
@@ -328,19 +346,32 @@ fun ReaderPlayerContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
               )
-              if (commuteTime.isNotEmpty()) {
-                Text(
-                  text = commuteTime,
-                  style =
-                    MaterialTheme.typography.labelSmall.copy(
-                      fontFeatureSettings = "tnum",
-                      fontWeight = FontWeight.Medium,
-                    ),
-                  color = themeState.mode.textColor.copy(alpha = 0.72f),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+              val engineLabel =
+                stringResource(
+                  when (uiState.activeEngine) {
+                    ActiveTtsEngine.KOKORO_AI -> R.string.engine_badge_ai
+                    ActiveTtsEngine.LOADING_KOKORO -> R.string.engine_badge_loading
+                    ActiveTtsEngine.SYSTEM_TTS -> R.string.engine_badge_system
+                  },
                 )
-              }
+              val subtitleText =
+                if (commuteTime.isNotEmpty()) "$engineLabel • $commuteTime" else engineLabel
+              Text(
+                text = subtitleText,
+                style =
+                  MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum",
+                    fontWeight = FontWeight.Medium,
+                  ),
+                color =
+                  if (uiState.activeEngine == ActiveTtsEngine.KOKORO_AI) {
+                    themeState.mode.accentColor
+                  } else {
+                    themeState.mode.textColor.copy(alpha = 0.72f)
+                  },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
         },
@@ -405,23 +436,40 @@ fun ReaderPlayerContent(
       )
     },
   ) { innerPadding ->
-    Box(
+    Column(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
-      contentAlignment = Alignment.TopCenter,
+      horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      if (uiState.sentencesList.isEmpty()) {
-        EmptyReaderState(
-          modifier = Modifier.align(Alignment.Center),
-          textColor = themeState.mode.textColor,
-          accentColor = themeState.mode.accentColor,
-        )
-      } else {
-        LazyColumn(
-          state = listState,
-          modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("reader_sentence_list"),
-          contentPadding = PaddingValues(horizontal = 20.dp, vertical = 48.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+      StudioVoiceDownloadBanner(
+        state = voicePackState,
+        justActivated = voiceJustActivated,
+        onDownload = onDownloadVoice,
+        onCancel = onCancelVoiceDownload,
+        onDismissActivated = onDismissVoiceActivated,
+        containerColor = themeState.mode.surfaceColor,
+        contentColor = themeState.mode.textColor,
+        accentColor = themeState.mode.accentColor,
+        accentContentColor = themeState.mode.backgroundColor,
+        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+      )
+
+      Box(
+        modifier = Modifier.weight(1f).fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter,
+      ) {
+        if (uiState.sentencesList.isEmpty()) {
+          EmptyReaderState(
+            modifier = Modifier.align(Alignment.Center),
+            textColor = themeState.mode.textColor,
+            accentColor = themeState.mode.accentColor,
+          )
+        } else {
+          LazyColumn(
+            state = listState,
+            modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("reader_sentence_list"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
           itemsIndexed(
             items = uiState.sentencesList,
             key = { index, _ -> index },
@@ -440,7 +488,7 @@ fun ReaderPlayerContent(
         }
       }
 
-      AnimatedVisibility(
+      androidx.compose.animation.AnimatedVisibility(
         visible = showCropOverlay,
         enter = fadeIn(),
         exit = fadeOut(),
@@ -453,6 +501,7 @@ fun ReaderPlayerContent(
         )
       }
     }
+  }
   }
 
   if (showAppearanceSheet) {

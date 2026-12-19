@@ -270,6 +270,7 @@ private fun FolioVoiceAppShell(
 
     AppScreen.VoicePacks -> {
       VoicePackScreen(
+        voicePackManager = app?.voicePackManager,
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
       )
@@ -278,6 +279,7 @@ private fun FolioVoiceAppShell(
     AppScreen.Settings -> {
       SettingsPaywallScreen(
         billingManager = app?.billingManager,
+        voicePackManager = app?.voicePackManager,
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
       )

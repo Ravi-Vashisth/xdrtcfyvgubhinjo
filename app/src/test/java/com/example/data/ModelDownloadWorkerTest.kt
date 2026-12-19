@@ -101,4 +101,51 @@ class ModelDownloadWorkerTest {
       destDir.deleteRecursively()
     }
   }
+
+  @Test
+  fun `extractKokoroZipFlattened strips top-level folder and normalizes model int8`() {
+    val zipBytes = ByteArrayOutputStream().apply {
+      ZipOutputStream(this).use { zip ->
+        for ((name, body) in listOf(
+          "kokoro-pack/model.int8.onnx" to "onnx-bytes",
+          "kokoro-pack/voices.bin" to "voice-bytes",
+          "kokoro-pack/tokens.txt" to "token-bytes",
+          "kokoro-pack/lexicon-us-en.txt" to "lex-bytes",
+        )) {
+          zip.putNextEntry(ZipEntry(name))
+          zip.write(body.toByteArray())
+          zip.closeEntry()
+        }
+      }
+    }.toByteArray()
+
+    val destDir = Files.createTempDirectory("kokoro_flat_out").toFile()
+    try {
+      ModelDownloadWorker.extractKokoroZipFlattened(ByteArrayInputStream(zipBytes), destDir)
+      ModelDownloadWorker.normalizeKokoroModelFile(destDir)
+      assertTrue(ModelDownloadWorker.areKokoroFilesValid(destDir))
+      assertEquals("onnx-bytes", File(destDir, "model.onnx").readText())
+      assertEquals("lex-bytes", File(destDir, "lexicon-us-en.txt").readText())
+    } finally {
+      destDir.deleteRecursively()
+    }
+  }
+
+  @Test(expected = SecurityException::class)
+  fun `extractKokoroZipFlattened blocks zip slip before flattening`() {
+    val zipBytes = ByteArrayOutputStream().apply {
+      ZipOutputStream(this).use { zip ->
+        zip.putNextEntry(ZipEntry("top/../../evil.txt"))
+        zip.write("bad".toByteArray())
+        zip.closeEntry()
+      }
+    }.toByteArray()
+
+    val destDir = Files.createTempDirectory("kokoro_slip_out").toFile()
+    try {
+      ModelDownloadWorker.extractKokoroZipFlattened(ByteArrayInputStream(zipBytes), destDir)
+    } finally {
+      destDir.deleteRecursively()
+    }
+  }
 }

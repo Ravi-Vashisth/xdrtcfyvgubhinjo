@@ -19,13 +19,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import com.example.ReaderApplication
 import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.LibraryRepository
-import com.example.engine.audio.AudioSynthesisQueue
+import com.example.data.VoicePackManager
+import com.example.engine.audio.ActiveTtsEngine
 import com.example.engine.audio.PlaybackForegroundService
 import com.example.engine.audio.QueueState
-import com.example.engine.audio.VoiceEngineRouter
+import com.example.engine.audio.TtsEngineManager
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.VoiceRole
@@ -53,6 +55,7 @@ data class ReaderUiState(
   val bookmarkedIndices: Set<Int> = emptySet(),
   val topCropFraction: Float = PdfCleanExtractor.DEFAULT_TOP_CROP_FRACTION,
   val bottomCropFraction: Float = PdfCleanExtractor.DEFAULT_BOTTOM_CROP_FRACTION,
+  val activeEngine: ActiveTtsEngine = ActiveTtsEngine.SYSTEM_TTS,
   val statusMessage: String? = null,
 )
 
@@ -68,8 +71,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       pronunciationRuleDao = db.pronunciationRuleDao(),
     )
   }
-  private val voiceRouter = VoiceEngineRouter(appContext)
-  private val synthesisQueue = AudioSynthesisQueue(appContext, voiceRouter, viewModelScope)
+  val voicePackManager: VoicePackManager =
+    (application as? ReaderApplication)?.voicePackManager ?: VoicePackManager(appContext)
+  private val ttsEngineManager = TtsEngineManager(appContext, voicePackManager, viewModelScope)
+  private val synthesisQueue get() = ttsEngineManager.synthesisQueue
 
   private val _uiState = MutableStateFlow(ReaderUiState())
   val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
@@ -174,6 +179,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     connectMediaController()
     bindPlaybackService()
     observeSynthesisQueue()
+    observeActiveEngine()
   }
 
   fun loadDocument(
@@ -464,6 +470,14 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     appContext.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
   }
 
+  private fun observeActiveEngine() {
+    viewModelScope.launch {
+      ttsEngineManager.activeEngine.collect { engine ->
+        _uiState.update { it.copy(activeEngine = engine) }
+      }
+    }
+  }
+
   private fun observeSynthesisQueue() {
     viewModelScope.launch {
       synthesisQueue.state.collect { queueState ->
@@ -526,8 +540,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       isServiceBound = false
     }
     boundService = null
-    synthesisQueue.clear()
-    voiceRouter.close()
+    ttsEngineManager.close()
     super.onCleared()
   }
 }

@@ -103,13 +103,6 @@ class VoiceEngineRouter(
       return false
     }
 
-    val voicesDir = ModelDownloadWorker.voicesRootDir(context)
-    if (voicesDir.isDirectory) {
-      val hasOnnxFiles = voicesDir.walkTopDown().any { it.isFile && it.extension.equals("onnx", ignoreCase = true) }
-      if (hasOnnxFiles && ttsWrapper.isInitialized) {
-        return true
-      }
-    }
     return ttsWrapper.isInitialized
   }
 

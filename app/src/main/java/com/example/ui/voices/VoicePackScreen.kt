@@ -67,6 +67,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.R
 import com.example.data.ModelDownloadWorker
+import com.example.data.VoicePackManager
 import kotlinx.coroutines.launch
 
 @Immutable
@@ -83,13 +84,13 @@ data class VoicePackSpec(
 private val BUILT_IN_VOICE_PACKS =
   listOf(
     VoicePackSpec(
-      id = "kokoro-en-v1",
-      languageName = "English (US & UK)",
+      id = ModelDownloadWorker.KOKORO_PACK_ID,
+      languageName = "English (Studio AI)",
       engineLabel = "Kokoro-82M int8",
-      estimatedSizeMb = 88,
-      archiveType = ModelDownloadWorker.ARCHIVE_TAR_BZ2,
-      downloadUrl = "https://voices.foliovoice.app/kokoro-en-v1.tar.bz2",
-      sha256 = "0".repeat(64),
+      estimatedSizeMb = 85,
+      archiveType = ModelDownloadWorker.ARCHIVE_ZIP,
+      downloadUrl = ModelDownloadWorker.KOKORO_PACK_URL,
+      sha256 = "",
     ),
     VoicePackSpec(
       id = "kitten-en-nano",
@@ -143,6 +144,7 @@ private val BUILT_IN_VOICE_PACKS =
 fun VoicePackScreen(
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
+  voicePackManager: VoicePackManager? = null,
   packs: List<VoicePackSpec> = BUILT_IN_VOICE_PACKS,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -151,6 +153,10 @@ fun VoicePackScreen(
   val coroutineScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
   val workManager = remember(context) { WorkManager.getInstance(context) }
+  val manager = remember(context, voicePackManager) { voicePackManager ?: VoicePackManager(context) }
+
+  val studioVoiceState by manager.state.collectAsStateWithLifecycle()
+  val studioJustActivated by manager.justActivated.collectAsStateWithLifecycle()
 
   val workInfos by
     remember(workManager) {
@@ -160,7 +166,7 @@ fun VoicePackScreen(
 
   var diskRefreshTick by remember { mutableIntStateOf(0) }
   val finishedCount = workInfos.count { it.state.isFinished }
-  LaunchedEffect(finishedCount) {
+  LaunchedEffect(finishedCount, studioVoiceState) {
     diskRefreshTick++
   }
 
@@ -181,7 +187,7 @@ fun VoicePackScreen(
 
   val totalStorageBytes =
     remember(diskRefreshTick) {
-      ModelDownloadWorker.totalVoicesSizeBytes(context)
+      ModelDownloadWorker.totalVoicesSizeBytes(context) + manager.installedSizeBytes()
     }
   val totalStorageText = Formatter.formatShortFileSize(context, totalStorageBytes)
 
@@ -232,6 +238,16 @@ fun VoicePackScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
       ) {
+        item(key = "studio_voice_banner") {
+          StudioVoiceDownloadBanner(
+            state = studioVoiceState,
+            justActivated = studioJustActivated,
+            onDownload = { manager.startDownload() },
+            onCancel = { manager.cancelDownload() },
+            onDismissActivated = { manager.clearActivationNotice() },
+          )
+        }
+
         item(key = "privacy_banner") {
           Surface(
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -259,14 +275,23 @@ fun VoicePackScreen(
         }
 
         items(packs, key = { it.id }) { pack ->
+          val isKokoroPrimary = pack.id == ModelDownloadWorker.KOKORO_PACK_ID
           val workInfo = workByPackId[pack.id]
           val isInstalled =
-            remember(pack.id, diskRefreshTick) {
-              ModelDownloadWorker.isPackInstalled(context, pack.id)
+            remember(pack.id, diskRefreshTick, studioVoiceState) {
+              if (isKokoroPrimary) {
+                manager.isKokoroInstalled()
+              } else {
+                ModelDownloadWorker.isPackInstalled(context, pack.id)
+              }
             }
           val installedBytes =
-            remember(pack.id, diskRefreshTick) {
-              ModelDownloadWorker.packSizeBytes(context, pack.id)
+            remember(pack.id, diskRefreshTick, studioVoiceState) {
+              if (isKokoroPrimary) {
+                manager.installedSizeBytes()
+              } else {
+                ModelDownloadWorker.packSizeBytes(context, pack.id)
+              }
             }
 
           VoicePackCard(
@@ -276,17 +301,25 @@ fun VoicePackScreen(
             installedSizeLabel =
               if (installedBytes > 0L) Formatter.formatShortFileSize(context, installedBytes) else null,
             onDownload = {
-              ModelDownloadWorker.enqueueDownload(
-                context = context,
-                packId = pack.id,
-                downloadUrl = pack.downloadUrl,
-                expectedSha256 = pack.sha256,
-                archiveType = pack.archiveType,
-              )
+              if (isKokoroPrimary) {
+                manager.startDownload()
+              } else {
+                ModelDownloadWorker.enqueueDownload(
+                  context = context,
+                  packId = pack.id,
+                  downloadUrl = pack.downloadUrl,
+                  expectedSha256 = pack.sha256,
+                  archiveType = pack.archiveType,
+                )
+              }
             },
-            onCancel = { ModelDownloadWorker.cancelDownload(context, pack.id) },
+            onCancel = {
+              if (isKokoroPrimary) manager.cancelDownload()
+              else ModelDownloadWorker.cancelDownload(context, pack.id)
+            },
             onDelete = {
-              ModelDownloadWorker.deletePack(context, pack.id)
+              if (isKokoroPrimary) manager.deletePack()
+              else ModelDownloadWorker.deletePack(context, pack.id)
               diskRefreshTick++
               val deletedText = context.getString(R.string.voice_pack_deleted_msg, pack.languageName)
               coroutineScope.launch { snackbarHostState.showSnackbar(deletedText) }
@@ -452,10 +485,17 @@ private fun VoicePackCard(
 
       if (isActive) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-          if (stage == ModelDownloadWorker.STAGE_VERIFYING) {
+          if (stage == ModelDownloadWorker.STAGE_VERIFYING || stage == ModelDownloadWorker.STAGE_EXTRACTING) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Text(
-              text = stringResource(R.string.voice_pack_verifying),
+              text =
+                stringResource(
+                  if (stage == ModelDownloadWorker.STAGE_EXTRACTING) {
+                    R.string.studio_voice_extracting
+                  } else {
+                    R.string.voice_pack_verifying
+                  },
+                ),
               style = MaterialTheme.typography.labelMedium,
               color = MaterialTheme.colorScheme.primary,
             )

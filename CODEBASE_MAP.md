@@ -3,28 +3,32 @@
 ### App Core & Lifecycle
 - `app/src/main/java/com/example/MainActivity.kt`: Single-activity Compose host managing edge-to-edge insets, deep-link intent ingestion (PDF/Web), and screen navigation.
   Key: `MainActivity`, `IncomingSource`, `AppScreen`, `FolioVoiceApp`
-- `app/src/main/java/com/example/ReaderApplication.kt`: Application entry point initializing lazy singletons (Room DB, Billing/Integrity) safely off the main thread.
-  Key: `ReaderApplication` (`database`, `billingManager`)
+- `app/src/main/java/com/example/ReaderApplication.kt`: Application entry point initializing lazy singletons (Room DB, VoicePackManager, Billing/Integrity) safely off the main thread.
+  Key: `ReaderApplication` (`database`, `billingManager`, `voicePackManager`)
 
 ### Data Layer
 - `app/src/main/java/com/example/data/AppDatabase.kt`: Room database definition, schema entities, type converters, and DAOs for documents, audio bookmarks, and pronunciation rules.
   Key: `AppDatabase`, `DocumentEntity`, `AudioBookmarkEntity`, `PronunciationRuleEntity`, `DocumentDao`, `AudioBookmarkDao`, `PronunciationRuleDao`
 - `app/src/main/java/com/example/data/LibraryRepository.kt`: Single repository abstraction exposing reactive flows and suspend operations over Room DAOs.
   Key: `LibraryRepository` (`allDocuments`, `allPronunciationRules`, `observeBookmarks`, `upsertDocument`, `updateProgress`)
-- `app/src/main/java/com/example/data/ModelDownloadWorker.kt`: WorkManager CoroutineWorker that downloads, verifies SHA-256 digests, and unpacks offline ONNX voice packages into filesDir/voices/.
-  Key: `ModelDownloadWorker`, `VoicePackCatalogEntry`, `VOICE_PACK_CATALOG`, `enqueueDownload()`, `deletePackFiles()`
+- `app/src/main/java/com/example/data/ModelDownloadWorker.kt`: WorkManager CoroutineWorker downloading the Kokoro-82M release zip (`appengine.zip`, 32 KB streaming, redirect handling, Zip-Slip flattening, `model.int8.onnx` normalization, atomic swap to `filesDir/kokoro/`) plus SHA-256-verified modular voice packs into `filesDir/voices/`.
+  Key: `ModelDownloadWorker`, `KOKORO_PACK_URL`, `isKokoroInstalled()`, `enqueueKokoroDownload()`, `extractKokoroZipFlattened()`, `atomicReplaceDir()`
+- `app/src/main/java/com/example/data/VoicePackManager.kt`: Shared single-tap Kokoro-82M manager exposing `StateFlow<VoicePackState>`, activation notice state, disk validation (`model.onnx`, `voices.bin`, `tokens.txt`, optional `lexicon-us-en.txt`/`lexicon.txt`), and `TtsEngineConfig` resolution.
+  Key: `VoicePackManager`, `VoicePackState` (`NotInstalled`, `Downloading`, `Extracting`, `Ready`, `Error`), `startDownload()`, `cancelDownload()`, `buildKokoroConfig()`
 
 ### Audio & Engine Layer
 - `app/src/main/java/com/example/engine/audio/AudioDspProcessor.kt`: Allocation-efficient, in-place 16-bit PCM digital signal processing for boundary crossfading, loudness normalization, and WAV encoding.
   Key: `AudioDspProcessor` (`applyBoundaryFade()`, `normalizeLoudness()`, `wrapPcmInWavHeader()`, `generateSynthesizedToneWav()`)
-- `app/src/main/java/com/example/engine/audio/AudioSynthesisQueue.kt`: Producer-consumer rolling TTS buffer pre-synthesizing up to 3 chunks ahead into cache and evicting played chunks.
-  Key: `AudioSynthesisQueue`, `QueueState` (`Buffering`, `Ready`, `Error`), `seekToSentence()`, `observeState()`
+- `app/src/main/java/com/example/engine/audio/AudioSynthesisQueue.kt`: Producer-consumer rolling TTS buffer pre-synthesizing up to 3 chunks ahead into cache, evicting played chunks, and supporting click-free hot-swap via `invalidateAheadFromNext()`.
+  Key: `AudioSynthesisQueue`, `QueueState` (`Buffering`, `Ready`, `Error`), `playSentence()`, `invalidateAheadFromNext()`
 - `app/src/main/java/com/example/engine/audio/PlaybackForegroundService.kt`: AndroidX Media3 MediaSessionService managing ExoPlayer lifecycle, lockscreen media notifications, and sleep timer with 12s fade-out.
   Key: `PlaybackForegroundService`, `SleepCompletionEvent`, `LocalBinder`, `startSleepTimer()`, `cancelSleepTimer()`
 - `app/src/main/java/com/example/engine/audio/SherpaTtsWrapper.kt`: Thread-safe JNI wrapper around sherpa-onnx v2.0+ OfflineTts enforcing single-model RAM budget and deterministic C++ pointer cleanup.
-  Key: `SherpaTtsWrapper`, `TtsModelType`, `TtsEngineConfig`, `initialize()`, `synthesizeChunk()`, `release()`
-- `app/src/main/java/com/example/engine/audio/VoiceEngineRouter.kt`: Intelligent audio router delegating synthesis to Kokoro/Piper ONNX models or falling back to Android system TextToSpeech when weights are absent.
-  Key: `VoiceEngineRouter`, `synthesizeToWav()`, `synthesizeSilenceOrToneWav()`, `close()`
+  Key: `SherpaTtsWrapper`, `TtsModelType`, `TtsEngineConfig`, `initialize()`, `synthesize()`, `release()`
+- `app/src/main/java/com/example/engine/audio/TtsEngineManager.kt`: Automatic dual-engine TTS coordinator observing `VoicePackManager.state`, starting with Android native `TextToSpeech` fallback, initializing Kokoro-82M (`numThreads = 3`, `provider = "cpu"`) immediately upon `Ready`, and hot-swapping queued sentences seamlessly.
+  Key: `TtsEngineManager`, `ActiveTtsEngine` (`SYSTEM_TTS`, `LOADING_KOKORO`, `KOKORO_AI`), `close()`
+- `app/src/main/java/com/example/engine/audio/VoiceEngineRouter.kt`: Intelligent audio router delegating synthesis to initialized sherpa-onnx ONNX models or falling back to Android system TextToSpeech with 5ms boundary fades.
+  Key: `VoiceEngineRouter`, `synthesizeChunk()`, `generateFallbackSentenceWav()`, `close()`
 
 ### Text & Document Extraction Layer
 - `app/src/main/java/com/example/engine/text/EpubAndWebExtractor.kt`: Clean prose extractor for web articles via Readability4J/Jsoup and EPUB archives via streaming ZipFile chapter parsing.
@@ -35,7 +39,7 @@
   Key: `OcrPageExtractor` (`extractTextFromBitmap()`, `close()`)
 - `app/src/main/java/com/example/engine/text/PdfCleanExtractor.kt`: Memory-bounded, coordinate-aware PDF extractor using PdfBox-Android with running header/footer cropping and 2-column layout detection.
   Key: `PdfCleanExtractor`, `ExtractedPdfPage`, `init()`, `extractPages()`, `extractFullDocumentCleanText()`
-- `app/src/main/java/com/example/engine/text/SpokenTextNormalizer.kt`: Rule-based normalizer converting numbers, currencies, dates, abbreviations, tables, and pronunciations into spoken words for TTS.
+- `app/src/main/java/com/example/engine/text/SpokenTextNormalizer.kt`: Pure-Kotlin normalizer using Android's `android.icu.text.MessageFormat` spellout rules (ICU RuleBasedNumberFormat backend) to expand numbers, ordinals, decimals, dates, currencies (`₹`, `$`, `€`, `£`), percentages, abbreviations, and tables while stripping citations and URLs.
   Key: `SpokenTextNormalizer` (`normalize()`)
 
 ### Security & Billing Layer
@@ -51,14 +55,16 @@
   Key: `LibraryViewModel`, `LibraryUiState`, `importPdfUri()`, `importEpubUri()`, `importWebArticle()`, `deleteDocument()`
 - `app/src/main/java/com/example/ui/ocr/CameraScanScreen.kt`: CameraX viewfinder interface with guide overlay for snapping document pages and passing them to ML Kit OCR extraction.
   Key: `CameraScanScreen`, `CameraPreviewView`, `DocumentCropGuideOverlay`
-- `app/src/main/java/com/example/ui/reader/ReaderPlayerScreen.kt`: ADHD focus reading sanctuary featuring active sentence spotlight, floating pill playback controls, wavy sound indicator, and Aa appearance sheet.
-  Key: `ReaderPlayerScreen`, `AudioWaveIndicator`, `ReadingAppearanceSheet`, `SleepTimerSheet`, `BottomPlayerBar`, `SentenceRow`
-- `app/src/main/java/com/example/ui/reader/ReaderPlayerViewModel.kt`: Media controller bridge syncing active playback progress to Room, driving sleep timer fades, and managing TTS queue seek commands.
-  Key: `ReaderPlayerViewModel`, `ReaderUiState`, `togglePlayPause()`, `seekToSentence()`, `setSpeed()`, `setSleepTimer()`
-- `app/src/main/java/com/example/ui/settings/SettingsPaywallScreen.kt`: Settings screen displaying Pro subscription tiers, Play Integrity status, and custom pronunciation dictionary management dialogs.
-  Key: `SettingsPaywallScreen`, `PronunciationRulesSection`, `AddRuleDialog`, `AboutLicensesDialog`
-- `app/src/main/java/com/example/ui/voices/VoicePackScreen.kt`: Offline voice catalog interface displaying Kokoro/Kitten voice packs with download progress, storage metrics, and deletion controls.
-  Key: `VoicePackScreen`, `VoicePackCard`, `VoiceStorageHeader`
+- `app/src/main/java/com/example/ui/reader/ReaderPlayerScreen.kt`: ADHD focus reading sanctuary featuring one-tap Studio AI Voice download banner, live TTS engine subtitle badge, active sentence spotlight, floating pill playback controls, wavy sound indicator, and Aa appearance sheet.
+  Key: `ReaderPlayerScreen`, `ReaderPlayerContent`, `AudioWaveIndicator`, `ReadingAppearanceSheet`, `SleepTimerSheet`, `BottomPlayerBar`, `SentenceRow`
+- `app/src/main/java/com/example/ui/reader/ReaderPlayerViewModel.kt`: Media controller bridge powered by `TtsEngineManager`, syncing active playback progress to Room, surfacing `activeEngine`, driving sleep timer fades, and managing TTS queue seek commands.
+  Key: `ReaderPlayerViewModel`, `ReaderUiState`, `voicePackManager`, `onPlayPauseClicked()`, `onSentenceClicked()`, `onSpeedChange()`, `onSetSleepTimer()`
+- `app/src/main/java/com/example/ui/settings/SettingsPaywallScreen.kt`: Settings screen displaying Studio AI Voice download banner, theme selector, Pro subscription tiers, Play Integrity status, and custom pronunciation dictionary management.
+  Key: `SettingsPaywallScreen`, `PronunciationDictionaryEditor`, `PronunciationRuleRow`
+- `app/src/main/java/com/example/ui/voices/VoicePackBanner.kt`: Reusable Material 3 one-tap download banner transitioning smoothly between Download & Activate, linear progress + Cancel, Extracting, Error + Retry, and brief "Studio AI Voice Active" confirmation.
+  Key: `StudioVoiceDownloadBanner`
+- `app/src/main/java/com/example/ui/voices/VoicePackScreen.kt`: Offline voice catalog interface featuring the Studio AI Voice download banner, Kokoro/Kitten voice packs wired to `VoicePackManager`, progress indicators, storage metrics, and deletion controls.
+  Key: `VoicePackScreen`, `VoicePackCard`
 - `app/src/main/java/com/example/ui/theme/ReaderTheme.kt`: Global app theme provider with 4 color modes (Obsidian, Parchment, Slate, Paper White) and CompositionLocal theme state.
   Key: `ReaderTheme`, `AppThemeMode`, `ThemeState`, `LocalAppTheme`, `LocalThemeState`
 - `app/src/main/java/com/example/ui/theme/Color.kt`: Color definitions for Material 3 light/dark color schemes and app palettes.
@@ -67,8 +73,8 @@
   Key: `Typography`
 
 ### Key Resources & Configuration
-- `app/src/main/AndroidManifest.xml`: Manifest declaring edge-to-edge MainActivity, foreground audio service type, Camera/Internet permissions, and file/intent filters.
-  Key: Permissions (`INTERNET`, `CAMERA`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`), Service (`PlaybackForegroundService`)
+- `app/src/main/AndroidManifest.xml`: Manifest declaring edge-to-edge MainActivity, foreground audio (`mediaPlayback`) and WorkManager (`dataSync`) service types, Camera/Internet/Notification permissions, and file/intent filters.
+  Key: Permissions (`INTERNET`, `CAMERA`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `FOREGROUND_SERVICE_DATA_SYNC`), Services (`PlaybackForegroundService`, `SystemForegroundService`)
 - `app/src/main/res/values/strings.xml`: Centralized user-facing strings, accessibility content descriptions, and open-source license notices.
   Key: `app_name` ("Folio Voice"), UI labels, dialog strings, license disclosures
 - `app/build.gradle.kts`: Module build configuration specifying dependencies (Media3, Room, PdfBox-Android, ML Kit, sherpa-onnx, Compose) and build features.

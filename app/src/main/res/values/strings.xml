@@ -122,4 +122,15 @@
     <string name="cd_forward_10s">Fast forward 10 seconds</string>
     <string name="cd_forward_30s">Fast forward 30 seconds</string>
     <string name="sentence_progress_label">Sentence %1$d of %2$d</string>
+
+    <string name="studio_voice_title">Studio AI Voice (~85 MB) • Offline &amp; Private</string>
+    <string name="studio_voice_subtitle">Upgrade from system voice to lifelike on-device Kokoro narration.</string>
+    <string name="studio_voice_download_activate">Download &amp; Activate</string>
+    <string name="studio_voice_downloading">Downloading Studio AI Voice… %1$d%%</string>
+    <string name="studio_voice_extracting">Activating Studio AI Voice…</string>
+    <string name="studio_voice_active">Studio AI Voice Active</string>
+    <string name="studio_voice_retry">Retry</string>
+    <string name="engine_badge_ai">Studio AI</string>
+    <string name="engine_badge_loading">Loading AI…</string>
+    <string name="engine_badge_system">System Voice</string>
 </resources>

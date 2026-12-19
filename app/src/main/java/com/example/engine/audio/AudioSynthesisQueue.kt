@@ -122,6 +122,25 @@ class AudioSynthesisQueue(
     stopWorker()
   }
 
+  fun invalidateAheadFromNext() {
+    val anchor = currentIndex
+    val dropFrom = if (isPaused) anchor else anchor + 1
+    generationId.incrementAndGet()
+    val iterator = cachedFiles.entries.iterator()
+    while (iterator.hasNext()) {
+      val entry = iterator.next()
+      if (entry.key >= dropFrom) {
+        runCatching { entry.value.delete() }
+        iterator.remove()
+      }
+    }
+    pendingIndices.removeIf { it >= dropFrom }
+    if (!isPaused && chunks.isNotEmpty()) {
+      ensureWorkerRunning()
+      enqueueWindow(anchor)
+    }
+  }
+
   fun clear() {
     isPaused = true
     generationId.incrementAndGet()

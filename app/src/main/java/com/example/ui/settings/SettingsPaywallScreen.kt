@@ -77,12 +77,14 @@ import com.example.R
 import com.example.data.AppDatabase
 import com.example.data.LibraryRepository
 import com.example.data.PronunciationRuleEntity
+import com.example.data.VoicePackManager
 import com.example.security.EntitlementUiState
 import com.example.security.IntegrityAndBillingManager
 import com.example.security.IntegrityStatus
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemeState
+import com.example.ui.voices.StudioVoiceDownloadBanner
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -91,6 +93,7 @@ fun SettingsPaywallScreen(
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   billingManager: IntegrityAndBillingManager? = null,
+  voicePackManager: VoicePackManager? = null,
 ) {
   BackHandler(onBack = onNavigateBack)
 
@@ -101,6 +104,7 @@ fun SettingsPaywallScreen(
   val snackbarHostState = remember { SnackbarHostState() }
 
   val manager = remember(context, billingManager) { billingManager ?: IntegrityAndBillingManager(context) }
+  val voiceManager = remember(context, voicePackManager) { voicePackManager ?: VoicePackManager(context) }
   val repository =
     remember(context) {
       val db = AppDatabase.getInstance(context)
@@ -112,6 +116,8 @@ fun SettingsPaywallScreen(
     }
 
   val entitlementState by manager.state.collectAsStateWithLifecycle()
+  val studioVoiceState by voiceManager.state.collectAsStateWithLifecycle()
+  val studioJustActivated by voiceManager.justActivated.collectAsStateWithLifecycle()
   val rules by repository.allPronunciationRules.collectAsStateWithLifecycle(initialValue = emptyList())
 
   var wordInput by remember { mutableStateOf("") }
@@ -170,6 +176,16 @@ fun SettingsPaywallScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
       ) {
+        item(key = "studio_voice_banner") {
+          StudioVoiceDownloadBanner(
+            state = studioVoiceState,
+            justActivated = studioJustActivated,
+            onDownload = { voiceManager.startDownload() },
+            onCancel = { voiceManager.cancelDownload() },
+            onDismissActivated = { voiceManager.clearActivationNotice() },
+          )
+        }
+
         item(key = "app_theme_card") {
           AppThemeSelectorCard(themeState = themeState)
         }
