@@ -109,4 +109,16 @@ class AudioDspProcessorTest {
       tempFile.delete()
     }
   }
+
+  @Test
+  fun `resamplePcm aligns sample rates cleanly and keeps same rate untouched`() {
+    val source = ShortArray(160) { idx -> (idx * 100).toShort() }
+    val same = AudioDspProcessor.resamplePcm(source, sourceSampleRate = 24000, targetSampleRate = 24000)
+    assertTrue(same === source)
+
+    val upsampled = AudioDspProcessor.resamplePcm(source, sourceSampleRate = 16000, targetSampleRate = 24000)
+    assertEquals(240, upsampled.size)
+    assertEquals(source.first(), upsampled.first())
+    assertEquals(source.last(), upsampled.last())
+  }
 }

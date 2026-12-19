@@ -308,6 +308,33 @@ object AudioDspProcessor {
     return true
   }
 
+  /**
+   * Lightweight linear PCM resampler used when stitching Android System `hi-IN` TTS audio
+   * with Kokoro English PCM segments that run at a different native sample rate.
+   */
+  fun resamplePcm(
+    pcmData: ShortArray,
+    sourceSampleRate: Int,
+    targetSampleRate: Int,
+  ): ShortArray {
+    if (pcmData.isEmpty() || sourceSampleRate <= 0 || targetSampleRate <= 0 || sourceSampleRate == targetSampleRate) {
+      return pcmData
+    }
+    val ratio = sourceSampleRate.toDouble() / targetSampleRate.toDouble()
+    val outputLength = ((pcmData.size.toDouble() * targetSampleRate) / sourceSampleRate).roundToInt().coerceAtLeast(1)
+    val output = ShortArray(outputLength)
+    val maxIndex = pcmData.size - 1
+    for (i in 0 until outputLength) {
+      val srcPos = i * ratio
+      val idx0 = srcPos.toInt().coerceIn(0, maxIndex)
+      val idx1 = (idx0 + 1).coerceAtMost(maxIndex)
+      val frac = srcPos - idx0
+      val sample = pcmData[idx0] * (1.0 - frac) + pcmData[idx1] * frac
+      output[i] = sample.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    }
+    return output
+  }
+
   private fun silenceByteCount(durationMs: Long, sampleRate: Int): Int {
     if (durationMs <= 0L) return 0
     val samples = (sampleRate.toLong() * durationMs) / 1000L

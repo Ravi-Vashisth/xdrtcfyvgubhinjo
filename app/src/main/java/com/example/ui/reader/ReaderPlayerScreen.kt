@@ -141,8 +141,10 @@ import androidx.compose.ui.util.lerp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.HindiVoiceEngine
 import com.example.data.VoicePackState
 import com.example.engine.audio.ActiveTtsEngine
+import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.engine.text.CastRole
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
@@ -153,6 +155,8 @@ import com.example.engine.text.VoiceRole
 import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
+import com.example.ui.voices.AllStudioVoicesSheet
+import com.example.ui.voices.HindiVoiceEngineSelector
 import com.example.ui.voices.StudioVoiceDownloadBanner
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -204,6 +208,12 @@ fun ReaderPlayerScreen(
   val onToggleFullCast = remember(viewModel) { viewModel::onToggleFullCast }
   val onCastVoiceSelected = remember(viewModel) { viewModel::onCastVoiceSelected }
   val onPreviewCastVoice = remember(viewModel) { viewModel::onPreviewCastVoice }
+  val onPreviewVoiceBySpeakerId: (Int) -> Unit = remember(viewModel) {
+    { sid -> viewModel.onPreviewVoiceBySpeakerId(sid) }
+  }
+  val onStopVoicePreview = remember(viewModel) { viewModel::onStopVoicePreview }
+  val onHindiVoiceEngineSelected = remember(viewModel) { viewModel::onHindiVoiceEngineSelected }
+  val onRefreshSystemHindiVoices = remember(viewModel) { viewModel::onRefreshSystemHindiVoices }
   val onSetSleepTimer = remember(viewModel) { viewModel::onSetSleepTimer }
   val onSetSleepEndOfChapter = remember(viewModel) { viewModel::onSetSleepEndOfChapter }
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
@@ -226,6 +236,10 @@ fun ReaderPlayerScreen(
     onToggleFullCast = onToggleFullCast,
     onCastVoiceSelected = onCastVoiceSelected,
     onPreviewCastVoice = onPreviewCastVoice,
+    onPreviewVoiceBySpeakerId = onPreviewVoiceBySpeakerId,
+    onStopVoicePreview = onStopVoicePreview,
+    onHindiVoiceEngineSelected = onHindiVoiceEngineSelected,
+    onRefreshSystemHindiVoices = onRefreshSystemHindiVoices,
     onSetSleepTimer = onSetSleepTimer,
     onSetSleepEndOfChapter = onSetSleepEndOfChapter,
     onBookmarkQuote = onBookmarkQuote,
@@ -258,6 +272,10 @@ fun ReaderPlayerContent(
   onToggleFullCast: (Boolean) -> Unit = {},
   onCastVoiceSelected: (CastRole, Int?) -> Unit = { _, _ -> },
   onPreviewCastVoice: (CastRole) -> Unit = {},
+  onPreviewVoiceBySpeakerId: (Int) -> Unit = {},
+  onStopVoicePreview: () -> Unit = {},
+  onHindiVoiceEngineSelected: (HindiVoiceEngine) -> Unit = {},
+  onRefreshSystemHindiVoices: () -> Unit = {},
   voicePackState: VoicePackState = VoicePackState.Ready,
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
@@ -661,6 +679,7 @@ fun ReaderPlayerContent(
       isFullCastSuggested = uiState.isFullCastSuggested,
       castConfig = uiState.castConfig,
       previewingCastRole = uiState.previewingCastRole,
+      previewingSpeakerId = uiState.previewingSpeakerId,
       onAppearanceChange = { updated ->
         themeState.updateFontScale(updated.fontScale)
         themeState.updateLineSpacing(updated.lineHeight.name)
@@ -686,6 +705,19 @@ fun ReaderPlayerContent(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onPreviewCastVoice(role)
       },
+      onPreviewVoiceBySpeakerId = { sid ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onPreviewVoiceBySpeakerId(sid)
+      },
+      onStopVoicePreview = onStopVoicePreview,
+      hindiVoiceEngine = uiState.hindiVoiceEngine,
+      systemHindiVoiceStatus = uiState.systemHindiVoiceStatus,
+      onHindiVoiceEngineSelected = { engine ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onHindiVoiceEngineSelected(engine)
+      },
+      onRefreshSystemHindiVoices = onRefreshSystemHindiVoices,
+      onShowMessage = { msg -> uiScope.launch { snackbarHostState.showSnackbar(msg) } },
       onDismiss = closeAppearanceSheet,
     )
   }
@@ -1535,15 +1567,24 @@ private fun AppearanceBottomSheet(
   isFullCastSuggested: Boolean,
   castConfig: CastVoiceConfig,
   previewingCastRole: CastRole?,
+  previewingSpeakerId: Int?,
   onAppearanceChange: (ReadingAppearance) -> Unit,
   onReadingStyleSelected: (ReadingStyle) -> Unit,
   onSpeakerOverrideSelected: (Int?) -> Unit,
   onToggleFullCast: (Boolean) -> Unit,
   onCastVoiceSelected: (CastRole, Int?) -> Unit,
   onPreviewCastVoice: (CastRole) -> Unit,
+  onPreviewVoiceBySpeakerId: (Int) -> Unit,
+  onStopVoicePreview: () -> Unit,
+  hindiVoiceEngine: HindiVoiceEngine,
+  systemHindiVoiceStatus: SystemHindiVoiceStatus,
+  onHindiVoiceEngineSelected: (HindiVoiceEngine) -> Unit,
+  onRefreshSystemHindiVoices: () -> Unit,
+  onShowMessage: (String) -> Unit,
   onDismiss: () -> Unit,
 ) {
   var isCastExpanded by remember { mutableStateOf(false) }
+  var showAllVoicesForRole by remember { mutableStateOf<Pair<Boolean, CastRole?>?>(null) }
   ModalBottomSheet(
     onDismissRequest = onDismiss,
     containerColor = themeState.mode.surfaceColor,
@@ -1601,13 +1642,29 @@ private fun AppearanceBottomSheet(
           }
         }
 
-        Text(
-          text = stringResource(R.string.voice_override_label),
-          style = MaterialTheme.typography.labelMedium,
-          color = themeState.mode.textColor.copy(alpha = 0.7f),
-          modifier = Modifier.padding(top = 4.dp),
-        )
         val effectiveSpeakerCount = availableSpeakersCount.takeIf { it > 0 } ?: 53
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = stringResource(R.string.voice_override_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = themeState.mode.textColor.copy(alpha = 0.7f),
+          )
+          TextButton(
+            onClick = { showAllVoicesForRole = false to null },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("reader_view_all_voices_button"),
+          ) {
+            Text(
+              text = stringResource(R.string.view_all_voices_button, effectiveSpeakerCount),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.SemiBold,
+              color = themeState.mode.accentColor,
+            )
+          }
+        }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           item(key = "voice_auto") {
             FilterChip(
@@ -1722,12 +1779,26 @@ private fun AppearanceBottomSheet(
                     accentColor = themeState.mode.accentColor,
                     onSelectSpeakerId = { sid -> onCastVoiceSelected(role, sid) },
                     onPreview = { onPreviewCastVoice(role) },
+                    onBrowseAll = { showAllVoicesForRole = true to role },
                   )
                 }
               }
             }
           }
         }
+
+        HindiVoiceEngineSelector(
+          selectedEngine = hindiVoiceEngine,
+          systemHindiStatus = systemHindiVoiceStatus,
+          onSelectEngine = onHindiVoiceEngineSelected,
+          onRefreshStatus = onRefreshSystemHindiVoices,
+          onShowMessage = onShowMessage,
+          contentColor = themeState.mode.textColor,
+          secondaryColor = themeState.mode.textColor.copy(alpha = 0.7f),
+          accentColor = themeState.mode.accentColor,
+          optionSurfaceColor = themeState.mode.backgroundColor.copy(alpha = 0.55f),
+          modifier = Modifier.padding(top = 6.dp),
+        )
       }
 
       // 1. Color Theme Swatches (Updates Global ThemeState + DataStore immediately)
@@ -1871,6 +1942,59 @@ private fun AppearanceBottomSheet(
       Spacer(modifier = Modifier.height(16.dp))
     }
   }
+
+  val allVoicesRequest = showAllVoicesForRole
+  if (allVoicesRequest != null) {
+    val (isCastTarget, targetRole) = allVoicesRequest
+    val effectiveSpeakerCount = availableSpeakersCount.takeIf { it > 0 } ?: 53
+    val targetLabel =
+      if (isCastTarget && targetRole != null) {
+        stringResource(
+          when (targetRole) {
+            CastRole.NARRATOR -> R.string.cast_role_narrator
+            CastRole.FEMALE_LEAD -> R.string.cast_role_female_lead
+            CastRole.MALE_LEAD -> R.string.cast_role_male_lead
+            CastRole.SUPPORTING_FEMALE -> R.string.cast_role_supporting_female
+            CastRole.SUPPORTING_MALE -> R.string.cast_role_supporting_male
+          },
+        )
+      } else {
+        stringResource(R.string.all_voices_target_narrator)
+      }
+    val currentSid =
+      if (isCastTarget && targetRole != null) {
+        CharacterCastEngine.effectiveSidForRole(
+          role = targetRole,
+          castConfig = castConfig,
+          numSpeakers = effectiveSpeakerCount,
+          manualNarratorSid = manualSpeakerId,
+        )
+      } else {
+        manualSpeakerId
+      }
+
+    AllStudioVoicesSheet(
+      numSpeakers = effectiveSpeakerCount,
+      selectedSpeakerId = currentSid,
+      previewingSpeakerId = previewingSpeakerId,
+      targetLabel = targetLabel,
+      containerColor = themeState.mode.surfaceColor,
+      contentColor = themeState.mode.textColor,
+      accentColor = themeState.mode.accentColor,
+      onSelectVoice = { sid ->
+        if (isCastTarget && targetRole != null) {
+          onCastVoiceSelected(targetRole, sid)
+        } else {
+          onSpeakerOverrideSelected(sid)
+        }
+        onStopVoicePreview()
+        showAllVoicesForRole = null
+      },
+      onPreviewVoice = onPreviewVoiceBySpeakerId,
+      onStopPreview = onStopVoicePreview,
+      onDismiss = { showAllVoicesForRole = null },
+    )
+  }
 }
 
 @Composable
@@ -1884,6 +2008,7 @@ private fun CastRoleVoiceRow(
   accentColor: Color,
   onSelectSpeakerId: (Int?) -> Unit,
   onPreview: () -> Unit,
+  onBrowseAll: () -> Unit = {},
 ) {
   var menuExpanded by remember { mutableStateOf(false) }
   val activeSid =
@@ -1955,6 +2080,20 @@ private fun CastRoleVoiceRow(
             },
           )
         }
+        HorizontalDivider()
+        DropdownMenuItem(
+          text = {
+            Text(
+              text = stringResource(R.string.view_all_voices_button, numSpeakers),
+              fontWeight = FontWeight.SemiBold,
+              color = accentColor,
+            )
+          },
+          onClick = {
+            menuExpanded = false
+            onBrowseAll()
+          },
+        )
       }
     }
 

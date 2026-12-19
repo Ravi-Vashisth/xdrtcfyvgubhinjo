@@ -40,13 +40,14 @@ object LanguageAndProsodyRouter {
   private val paragraphSplitRegex = Regex("""\n\s*\n+""")
   private val markdownHeadingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
 
-  // Splits on sentence-ending [.!?।॥] followed by whitespace/closing quote or end, or newline.
-  private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)|\n+""")
+  // Splits ONLY on real sentence-ending [.!?।॥] followed by optional closing quotes/parens and whitespace/end.
+  private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)""")
 
   private val protectedAbbreviations =
     setOf(
       "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
-      "vs.", "e.g.", "i.e.", "fig.", "ch.", "pp.", "no.", "vol.",
+      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
+      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.", "u.s.", "u.k.",
     )
 
   // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...)
@@ -66,7 +67,7 @@ object LanguageAndProsodyRouter {
       if (paragraph.isEmpty()) continue
 
       val paragraphScript = detectScript(paragraph)
-      val lines = paragraph.lines().map { it.trim() }.filter { it.isNotEmpty() }
+      val lines = reflowParagraphLines(paragraph)
 
       for ((lIndex, line) in lines.withIndex()) {
         if (line == SpokenTextNormalizer.SCENE_BREAK_MARKER) {
@@ -179,6 +180,43 @@ object LanguageAndProsodyRouter {
   private fun resolveChunkScript(chunkText: String, paragraphFallback: ScriptType): ScriptType {
     val hasLetters = chunkText.any { Character.isLetter(it.code) }
     return if (hasLetters) detectScript(chunkText) else paragraphFallback
+  }
+
+  private val listItemStartRegex = Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
+
+  private fun reflowParagraphLines(paragraph: String): List<String> {
+    val rawLines = paragraph.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (rawLines.size <= 1) return rawLines
+
+    val merged = mutableListOf<String>()
+    val current = StringBuilder()
+
+    fun flush() {
+      if (current.isNotEmpty()) {
+        merged.add(current.toString().trim())
+        current.clear()
+      }
+    }
+
+    for (line in rawLines) {
+      if (line == SpokenTextNormalizer.SCENE_BREAK_MARKER || extractHeadingText(line) != null) {
+        flush()
+        merged.add(line)
+        continue
+      }
+      if (listItemStartRegex.containsMatchIn(line)) {
+        flush()
+        current.append(line)
+        continue
+      }
+      if (current.isEmpty()) {
+        current.append(line)
+      } else {
+        current.append(' ').append(line)
+      }
+    }
+    flush()
+    return merged
   }
 
   private fun extractHeadingText(line: String): String? {

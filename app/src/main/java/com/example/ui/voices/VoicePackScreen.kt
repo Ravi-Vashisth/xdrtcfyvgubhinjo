@@ -69,9 +69,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.HindiVoiceEngine
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
+import com.example.engine.audio.KokoroVoiceCatalog
+import com.example.engine.audio.SystemHindiVoiceStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,6 +85,15 @@ fun VoicePackScreen(
   onNavigateBack: () -> Unit,
   modifier: Modifier = Modifier,
   voicePackManager: VoicePackManager? = null,
+  selectedSpeakerId: Int? = null,
+  previewingSpeakerId: Int? = null,
+  onSelectNarratorVoice: (Int) -> Unit = {},
+  onPreviewVoice: (Int) -> Unit = {},
+  onStopPreview: () -> Unit = {},
+  hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
+  onSelectHindiVoiceEngine: (HindiVoiceEngine) -> Unit = {},
+  onRefreshSystemHindiVoices: () -> Unit = {},
 ) {
   BackHandler(onBack = onNavigateBack)
 
@@ -95,6 +107,7 @@ fun VoicePackScreen(
   val detectedSpeakerCount by manager.detectedSpeakerCount.collectAsStateWithLifecycle()
   var diskRefreshTick by remember { mutableIntStateOf(0) }
   var showDeleteDialog by remember { mutableStateOf(false) }
+  var showAllVoicesSheet by remember { mutableStateOf(false) }
 
   LaunchedEffect(studioVoiceState) {
     diskRefreshTick++
@@ -143,6 +156,30 @@ fun VoicePackScreen(
           Text(text = stringResource(R.string.voice_pack_cancel))
         }
       },
+    )
+  }
+
+  if (showAllVoicesSheet) {
+    val countForSheet = if (detectedSpeakerCount > 0) detectedSpeakerCount else KokoroVoiceCatalog.V1_VOICES.size
+    AllStudioVoicesSheet(
+      numSpeakers = countForSheet,
+      selectedSpeakerId = selectedSpeakerId,
+      previewingSpeakerId = previewingSpeakerId,
+      targetLabel = stringResource(R.string.all_voices_target_narrator),
+      onSelectVoice = { sid ->
+        onSelectNarratorVoice(sid)
+        val label = KokoroVoiceCatalog.displayLabelFor(sid, countForSheet)
+        onStopPreview()
+        showAllVoicesSheet = false
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar(
+            context.getString(R.string.voice_selected_feedback, label),
+          )
+        }
+      },
+      onPreviewVoice = onPreviewVoice,
+      onStopPreview = onStopPreview,
+      onDismiss = { showAllVoicesSheet = false },
     )
   }
 
@@ -231,7 +268,20 @@ fun VoicePackScreen(
               },
             onDownload = { manager.startDownload() },
             onCancel = { manager.cancelDownload() },
+            onBrowseAllVoices = { showAllVoicesSheet = true },
             onRequestDelete = { showDeleteDialog = true },
+          )
+        }
+
+        item(key = "hindi_voice_engine_card") {
+          HindiVoiceEngineCard(
+            selectedEngine = hindiVoiceEngine,
+            systemHindiStatus = systemHindiVoiceStatus,
+            onSelectEngine = onSelectHindiVoiceEngine,
+            onRefreshStatus = onRefreshSystemHindiVoices,
+            onShowMessage = { msg ->
+              coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+            },
           )
         }
 
@@ -272,6 +322,7 @@ private fun StudioAiVoicePackCard(
   installedSizeLabel: String?,
   onDownload: () -> Unit,
   onCancel: () -> Unit,
+  onBrowseAllVoices: () -> Unit,
   onRequestDelete: () -> Unit,
 ) {
   val isInstalled = state is VoicePackState.Ready
@@ -495,38 +546,57 @@ private fun StudioAiVoicePackCard(
         }
 
         VoicePackState.Ready -> {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text =
-                if (installedSizeLabel != null) {
-                  stringResource(R.string.voice_packs_storage_used, installedSizeLabel)
-                } else {
-                  stringResource(R.string.studio_voice_active)
-                },
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-              modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(
-              onClick = onRequestDelete,
-              modifier = Modifier.heightIn(min = 48.dp).testTag("delete_studio_voice_button"),
+          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val browseCount = if (speakerCount > 0) speakerCount else KokoroVoiceCatalog.V1_VOICES.size
+            Button(
+              onClick = onBrowseAllVoices,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("view_all_voices_button"),
             ) {
               Icon(
-                imageVector = Icons.Outlined.Delete,
+                imageVector = Icons.Rounded.RecordVoiceOver,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),
               )
-              Spacer(modifier = Modifier.width(6.dp))
+              Spacer(modifier = Modifier.width(8.dp))
+              Text(text = stringResource(R.string.view_all_voices_button, browseCount))
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
               Text(
-                text = stringResource(R.string.voice_pack_delete),
-                color = MaterialTheme.colorScheme.error,
+                text =
+                  if (installedSizeLabel != null) {
+                    stringResource(R.string.voice_packs_storage_used, installedSizeLabel)
+                  } else {
+                    stringResource(R.string.studio_voice_active)
+                  },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
               )
+              Spacer(modifier = Modifier.width(8.dp))
+              OutlinedButton(
+                onClick = onRequestDelete,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("delete_studio_voice_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Delete,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.error,
+                  modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = stringResource(R.string.voice_pack_delete),
+                  color = MaterialTheme.colorScheme.error,
+                )
+              }
             }
           }
         }

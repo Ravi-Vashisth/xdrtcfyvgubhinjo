@@ -2,6 +2,7 @@ package com.example.engine.audio
 
 import android.content.Context
 import android.util.Log
+import com.example.data.HindiVoiceEngine
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
 import com.example.engine.text.CastVoiceConfig
@@ -17,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class ActiveTtsEngine {
   SYSTEM_TTS,
@@ -58,6 +61,11 @@ class TtsEngineManager(
   private val _castConfig = MutableStateFlow(CastVoiceConfig())
   val castConfig: StateFlow<CastVoiceConfig> = _castConfig.asStateFlow()
 
+  private val _hindiVoiceEngine = MutableStateFlow(HindiVoiceEngine.SYSTEM_HI_IN)
+  val hindiVoiceEngine: StateFlow<HindiVoiceEngine> = _hindiVoiceEngine.asStateFlow()
+
+  val systemHindiVoiceStatus: StateFlow<SystemHindiVoiceStatus> = voiceRouter.systemHindiVoiceStatus
+
   val synthesisQueue =
     AudioSynthesisQueue(
       context = appContext,
@@ -91,15 +99,29 @@ class TtsEngineManager(
           )
         }
       },
+      isFullCastEnabled = { _isFullCastEnabled.value },
     )
 
   private val _activeEngine = MutableStateFlow(ActiveTtsEngine.SYSTEM_TTS)
   val activeEngine: StateFlow<ActiveTtsEngine> = _activeEngine.asStateFlow()
 
   private var stateObserverJob: Job? = null
+  private val initMutex = Mutex()
 
   init {
     observeVoicePackState()
+  }
+
+  /**
+   * Silently pre-warms Kokoro `OfflineTts` on `Dispatchers.IO` as soon as the Reader loads a book
+   * (if the voice pack is installed) so tapping Play does not pay model-loading delay.
+   */
+  fun prewarmIfInstalled() {
+    if (ttsWrapper.isInitialized) return
+    if (!voicePackManager.isKokoroInstalled()) return
+    scope.launch(Dispatchers.IO) {
+      ensureKokoroInitialized()
+    }
   }
 
   fun configureStyleAndVoice(
@@ -132,12 +154,33 @@ class TtsEngineManager(
     }
   }
 
-  suspend fun synthesizeVoicePreview(speakerId: Int, sampleText: String): File? {
+  fun setHindiVoiceEngine(engine: HindiVoiceEngine, invalidateQueued: Boolean = true) {
+    val changed = _hindiVoiceEngine.value != engine || voiceRouter.hindiVoiceEngine != engine
+    _hindiVoiceEngine.value = engine
+    voiceRouter.hindiVoiceEngine = engine
+    if (changed && invalidateQueued) {
+      synthesisQueue.invalidateAheadFromNext()
+    }
+  }
+
+  fun refreshSystemHindiVoices() {
+    voiceRouter.refreshSystemHindiVoices()
+  }
+
+  suspend fun synthesizeVoicePreview(
+    speakerId: Int,
+    sampleText: String,
+    forceKokoro: Boolean = false,
+  ): File? {
+    if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
+      ensureKokoroInitialized()
+    }
     val previewFile = File(appContext.cacheDir, "voice_preview_$speakerId.wav")
     return voiceRouter.synthesizePreview(
       sampleText = sampleText,
       speakerId = speakerId,
       targetFile = previewFile,
+      forceKokoro = forceKokoro,
     )
   }
 
@@ -156,34 +199,36 @@ class TtsEngineManager(
       }
   }
 
-  private fun ensureKokoroInitialized() {
-    if (ttsWrapper.isInitialized) {
-      _numSpeakers.value = ttsWrapper.numSpeakers
-      voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
-      _activeEngine.value = ActiveTtsEngine.KOKORO_AI
-      return
-    }
-    val config = voicePackManager.buildKokoroConfig(numThreads = VoicePackManager.optimalKokoroThreads())
-    if (config == null) {
-      _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
-      return
-    }
+  private suspend fun ensureKokoroInitialized() {
+    initMutex.withLock {
+      if (ttsWrapper.isInitialized) {
+        _numSpeakers.value = ttsWrapper.numSpeakers
+        voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
+        _activeEngine.value = ActiveTtsEngine.KOKORO_AI
+        return
+      }
+      val config = voicePackManager.buildKokoroConfig(numThreads = VoicePackManager.optimalKokoroThreads())
+      if (config == null) {
+        _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
+        return
+      }
 
-    _activeEngine.value = ActiveTtsEngine.LOADING_KOKORO
-    val ok = ttsWrapper.initialize(config)
-    if (ok) {
-      _numSpeakers.value = ttsWrapper.numSpeakers
-      voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
-      Log.i(
-        TAG,
-        "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
-      )
-      _activeEngine.value = ActiveTtsEngine.KOKORO_AI
-      // Hot-swap next queued sentence to Studio AI Voice without cutting off active playback
-      synthesisQueue.invalidateAheadFromNext()
-    } else {
-      Log.w(TAG, "Kokoro-82M initialization failed; staying on system TTS fallback")
-      _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
+      _activeEngine.value = ActiveTtsEngine.LOADING_KOKORO
+      val ok = ttsWrapper.initialize(config)
+      if (ok) {
+        _numSpeakers.value = ttsWrapper.numSpeakers
+        voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
+        Log.i(
+          TAG,
+          "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
+        )
+        _activeEngine.value = ActiveTtsEngine.KOKORO_AI
+        // Hot-swap next queued sentence to Studio AI Voice without cutting off active playback
+        synthesisQueue.invalidateAheadFromNext()
+      } else {
+        Log.w(TAG, "Kokoro-82M initialization failed; staying on system TTS fallback")
+        _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
+      }
     }
   }
 

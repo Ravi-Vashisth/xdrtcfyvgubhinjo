@@ -92,6 +92,8 @@ class PlaybackForegroundService : MediaSessionService() {
         .build()
 
     player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
+    player.repeatMode = Player.REPEAT_MODE_OFF
+    player.pauseAtEndOfMediaItems = false
     exoPlayer = player
 
     val sessionIntent =

@@ -366,6 +366,15 @@ private fun FolioVoiceAppShell(
     AppScreen.VoicePacks -> {
       VoicePackScreen(
         voicePackManager = app?.voicePackManager,
+        selectedSpeakerId = readerUiState.manualSpeakerId,
+        previewingSpeakerId = readerUiState.previewingSpeakerId,
+        onSelectNarratorVoice = readerViewModel::onSpeakerOverrideSelected,
+        onPreviewVoice = { sid -> readerViewModel.onPreviewVoiceBySpeakerId(sid) },
+        onStopPreview = readerViewModel::onStopVoicePreview,
+        hindiVoiceEngine = readerUiState.hindiVoiceEngine,
+        systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
+        onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
+        onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
       )
@@ -375,6 +384,10 @@ private fun FolioVoiceAppShell(
       SettingsPaywallScreen(
         billingManager = app?.billingManager,
         voicePackManager = app?.voicePackManager,
+        hindiVoiceEngine = readerUiState.hindiVoiceEngine,
+        systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
+        onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
+        onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
       )

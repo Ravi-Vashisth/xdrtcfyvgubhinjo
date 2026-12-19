@@ -338,16 +338,37 @@ object PdfCleanExtractor {
     Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
   private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
   private val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
-  private val bulletOrHeadingLineRegex =
-    Regex("""^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|Chapter\b|Part\b|Act\b|Book\b)""", RegexOption.IGNORE_CASE)
-  private val sentenceEndCharSet = charArrayOf('.', '!', '?', '।', '॥', ':', '"', '\u201D', '\'')
+  private val bulletOrListLineRegex =
+    Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
+  private val clearHeadingLineRegex =
+    Regex("""^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b)""", RegexOption.IGNORE_CASE)
+  private val sentenceTerminatorSet = charArrayOf('.', '?', '!', '।', '॥', ':')
+  private val trailingClosersSet = charArrayOf('"', '\u201D', '\'', '\u2019', ')', ']')
+  private val protectedAbbrevSet =
+    setOf(
+      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
+      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
+      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
+    )
 
   private fun joinLines(lines: List<String>): String {
     if (lines.isEmpty()) return ""
-    val sb = StringBuilder()
+    val paragraphs = mutableListOf<String>()
+    val current = StringBuilder()
+
+    fun flushCurrent() {
+      if (current.isNotEmpty()) {
+        paragraphs.add(current.toString().trim())
+        current.clear()
+      }
+    }
+
     for (rawLine in lines) {
       val line = rawLine.trim()
-      if (line.isEmpty()) continue
+      if (line.isEmpty()) {
+        flushCurrent()
+        continue
+      }
       if (standalonePageNumberRegex.matches(line)) continue
 
       val cleanedLine =
@@ -357,32 +378,90 @@ object PdfCleanExtractor {
         }
       if (cleanedLine.isEmpty()) continue
 
-      if (sb.isEmpty()) {
-        sb.append(cleanedLine)
-      } else if (cleanedLine == SCENE_BREAK_MARKER || sb.endsWith(SCENE_BREAK_MARKER)) {
-        sb.append("\n\n").append(cleanedLine)
-      } else if (sb.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
+      if (cleanedLine == SCENE_BREAK_MARKER) {
+        flushCurrent()
+        paragraphs.add(SCENE_BREAK_MARKER)
+        continue
+      }
+
+      if (isClearHeading(cleanedLine)) {
+        flushCurrent()
+        paragraphs.add(cleanedLine)
+        continue
+      }
+
+      if (bulletOrListLineRegex.containsMatchIn(cleanedLine)) {
+        flushCurrent()
+        current.append(cleanedLine)
+        continue
+      }
+
+      if (current.isEmpty()) {
+        current.append(cleanedLine)
+      } else if (current.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
         // Rejoin hyphenated words split across PDF line wraps
-        sb.deleteCharAt(sb.length - 1)
-        sb.append(cleanedLine)
-      } else if (shouldStartNewParagraph(sb, cleanedLine)) {
-        sb.append("\n\n").append(cleanedLine)
+        current.deleteCharAt(current.length - 1)
+        current.append(cleanedLine)
+      } else if (shouldStartNewParagraph(current.toString(), cleanedLine)) {
+        flushCurrent()
+        current.append(cleanedLine)
       } else {
-        sb.append(' ').append(cleanedLine)
+        current.append(' ').append(cleanedLine)
       }
     }
-    return pdfHyphenBreakRegex.replace(sb.toString(), "$1$2").trim()
+    flushCurrent()
+    return pdfHyphenBreakRegex.replace(paragraphs.joinToString("\n\n"), "$1$2").trim()
   }
 
-  private fun shouldStartNewParagraph(accumulated: StringBuilder, nextLine: String): Boolean {
-    if (bulletOrHeadingLineRegex.containsMatchIn(nextLine)) return true
-    val lastLineStart = accumulated.lastIndexOf('\n').let { if (it < 0) 0 else it + 1 }
-    val prevLine = accumulated.substring(lastLineStart).trim()
+  private fun isClearHeading(line: String): Boolean {
+    if (clearHeadingLineRegex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",")) {
+      return true
+    }
+    if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {
+      var letters = 0
+      var allUpper = true
+      var i = 0
+      while (i < line.length) {
+        val cp = line.codePointAt(i)
+        i += Character.charCount(cp)
+        if (Character.isLetter(cp)) {
+          letters++
+          if (!Character.isUpperCase(cp)) {
+            allUpper = false
+            break
+          }
+        }
+      }
+      if (allUpper && letters >= 2) return true
+    }
+    return false
+  }
+
+  private fun endsWithSentenceTerminator(line: String): Boolean {
+    var idx = line.length - 1
+    while (idx >= 0 && (line[idx].isWhitespace() || line[idx] in trailingClosersSet)) {
+      idx--
+    }
+    if (idx < 0) return false
+    val last = line[idx]
+    if (last !in sentenceTerminatorSet) return false
+    if (last == '.') {
+      val token = line.substring(0, idx + 1).substringAfterLast(' ').lowercase()
+      if (token in protectedAbbrevSet || token.endsWith("e.g.") || token.endsWith("i.e.")) {
+        return false
+      }
+    }
+    return true
+  }
+
+  private fun shouldStartNewParagraph(prevLineRaw: String, nextLine: String): Boolean {
+    if (bulletOrListLineRegex.containsMatchIn(nextLine) || isClearHeading(nextLine)) return true
+    val prevLine = prevLineRaw.trim()
     if (prevLine.isEmpty()) return false
-    val prevEndsSentence = prevLine.last() in sentenceEndCharSet
-    val nextStartsUpper = nextLine.first().isUpperCase()
-    val prevWasShortLine = prevLine.length < 58
-    return prevEndsSentence && nextStartsUpper && prevWasShortLine
+    if (!endsWithSentenceTerminator(prevLine)) return false
+    val nextFirst = nextLine.firstOrNull() ?: return false
+    val nextStartsParagraph = nextFirst.isUpperCase() || nextFirst in '\u0900'..'\u097F'
+    return prevLine.endsWith(':') || (nextStartsParagraph && prevLine.length < 58)
   }
 
   private data class TextSegment(

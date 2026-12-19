@@ -55,8 +55,18 @@ object SpokenTextNormalizer {
   private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
   private val sceneDividerLineRegex =
     Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
-  private val structuredLineStartRegex =
-    Regex("""^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|\[\[SCENE_BREAK]]|There is a data table here\.)""")
+  private val bulletOrListLineStartRegex =
+    Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
+  private val headingOrMarkerLineRegex =
+    Regex("""^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b|\[\[SCENE_BREAK]]|There is a data table here\.)""", RegexOption.IGNORE_CASE)
+  private val sentenceTerminatorSet = charArrayOf('.', '?', '!', '।', '॥', ':')
+  private val trailingQuoteClosersSet = charArrayOf('"', '\u201D', '\'', '\u2019', ')', ']')
+  private val reflowProtectedAbbrevs =
+    setOf(
+      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
+      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
+      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
+    )
   private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
   private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
   private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
@@ -204,10 +214,15 @@ object SpokenTextNormalizer {
         paragraphs.add(SCENE_BREAK_MARKER)
         continue
       }
-      if (structuredLineStartRegex.containsMatchIn(line)) {
+      if (isClearHeadingOrMarker(line)) {
+        flushCurrent()
+        paragraphs.add(line)
+        continue
+      }
+      if (bulletOrListLineStartRegex.containsMatchIn(line)) {
+        // Start a new paragraph for the list item, but keep it open so wrapped continuation lines join cleanly.
         flushCurrent()
         current.append(line)
-        flushCurrent()
         continue
       }
 
@@ -218,13 +233,60 @@ object SpokenTextNormalizer {
         if (lastChar == '-' && line.first().isLetter()) {
           current.deleteCharAt(current.length - 1)
           current.append(line)
+        } else if (endsWithParagraphColon(current.toString())) {
+          flushCurrent()
+          current.append(line)
         } else {
+          // Join wrapped lines with a single space whenever previous line is not a sentence terminator
+          // (or when continuing inside the same paragraph, protecting abbreviations like Dr. / Mr. / e.g.).
           current.append(' ').append(line)
         }
       }
     }
     flushCurrent()
     return paragraphs.joinToString("\n\n")
+  }
+
+  private fun isClearHeadingOrMarker(line: String): Boolean {
+    if (line.startsWith(TABLE_SPOKEN_CUE)) return true
+    if (headingOrMarkerLineRegex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",")) {
+      return true
+    }
+    if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {
+      var letters = 0
+      var allUpper = true
+      var i = 0
+      while (i < line.length) {
+        val cp = line.codePointAt(i)
+        i += Character.charCount(cp)
+        if (Character.isLetter(cp)) {
+          letters++
+          if (!Character.isUpperCase(cp)) {
+            allUpper = false
+            break
+          }
+        }
+      }
+      if (allUpper && letters >= 2) return true
+    }
+    return false
+  }
+
+  private fun endsWithParagraphColon(text: String): Boolean {
+    val trimmed = text.trimEnd()
+    if (trimmed.isEmpty()) return false
+    var idx = trimmed.length - 1
+    while (idx >= 0 && trimmed[idx] in trailingQuoteClosersSet) idx--
+    if (idx < 0) return false
+    val ch = trimmed[idx]
+    if (ch !in sentenceTerminatorSet) return false
+    if (ch == '.') {
+      val token = trimmed.substring(0, idx + 1).substringAfterLast(' ').lowercase(Locale.ROOT)
+      if (token in reflowProtectedAbbrevs || token.endsWith("e.g.") || token.endsWith("i.e.")) {
+        return false
+      }
+    }
+    return ch == ':' && trimmed.length < 60
   }
 
   private fun normalizeDialoguePauses(input: String): String {

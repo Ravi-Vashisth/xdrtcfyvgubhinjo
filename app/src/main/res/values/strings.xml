@@ -172,4 +172,22 @@
     <string name="cast_reset_default">Default</string>
     <string name="cd_preview_cast_voice">Preview %1$s voice</string>
     <string name="full_cast_preview_failed">Could not play voice preview right now.</string>
+    <string name="view_all_voices_button">View all %1$d voices</string>
+    <string name="all_voices_sheet_title">All Studio Voices (%1$d)</string>
+    <string name="all_voices_sheet_subtitle">Tap a voice to select for %1$s or tap the speaker to preview.</string>
+    <string name="all_voices_target_narrator">Narrator</string>
+    <string name="voice_beta_badge">Beta quality</string>
+    <string name="voice_selected_feedback">Selected %1$s</string>
+
+    <string name="hindi_voice_engine_title">Hindi Voice Engine</string>
+    <string name="hindi_voice_engine_subtitle">Applies to Devanagari text. English always uses Studio AI.</string>
+    <string name="hindi_engine_system_title">Indian System Hindi (Recommended • Built-in)</string>
+    <string name="hindi_engine_system_subtitle">Routes Hindi to Android\'s offline hi-IN voices. Zero extra storage.</string>
+    <string name="hindi_engine_kokoro_title">Kokoro Hindi (Offline Beta)</string>
+    <string name="hindi_engine_kokoro_subtitle">Uses Hindi G2P with Kokoro speakers (Alpha, Beta, Omega, Psi).</string>
+    <string name="hindi_system_voices_ready">%1$d offline hi-IN voice ready</string>
+    <string name="hindi_system_voices_cast_ready">%1$d offline hi-IN voices ready • Full Cast alternating active</string>
+    <string name="hindi_system_voices_missing">No offline hi-IN voice installed yet.</string>
+    <string name="hindi_system_install_button">Install Offline Hindi Voice</string>
+    <string name="hindi_system_install_unavailable">Voice installer unavailable. Open System Text-to-Speech settings to download Hindi.</string>
 </resources>

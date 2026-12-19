@@ -135,4 +135,27 @@ class CharacterCastEngineTest {
     assertEquals(original, CastVoiceConfig.fromStorageString(encoded))
     assertEquals(null, CastVoiceConfig().toStorageString())
   }
+
+  @Test
+  fun devanagariGenderHintsWorkEvenWithoutKokoroModel() {
+    val engine = CharacterCastEngine()
+    val femaleSeg =
+      engine.splitAndAssign(
+        chunk = chunk("तुम कहाँ जा रहे हो?", VoiceRole.DIALOGUE, ScriptType.DEVANAGARI),
+        followingText = "Maya asked",
+        numSpeakers = 1,
+      ).single()
+    val maleSeg =
+      engine.splitAndAssign(
+        chunk = chunk("मैं घर जा रहा हूँ।", VoiceRole.DIALOGUE, ScriptType.DEVANAGARI),
+        followingText = "John replied",
+        numSpeakers = 1,
+      ).single()
+
+    assertEquals(CastGenderHint.FEMALE, femaleSeg.genderHint)
+    assertEquals(CastGenderHint.MALE, maleSeg.genderHint)
+    assertEquals(com.example.data.HindiVoiceEngine.SYSTEM_HI_IN, com.example.data.HindiVoiceEngine.fromStorageKey(null))
+    assertEquals(com.example.data.HindiVoiceEngine.SYSTEM_HI_IN, com.example.data.HindiVoiceEngine.fromStorageKey("UNKNOWN"))
+    assertEquals(com.example.data.HindiVoiceEngine.KOKORO_BETA, com.example.data.HindiVoiceEngine.fromStorageKey("KOKORO_BETA"))
+  }
 }

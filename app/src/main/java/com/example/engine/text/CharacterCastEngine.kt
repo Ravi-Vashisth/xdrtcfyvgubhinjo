@@ -79,12 +79,19 @@ data class CastVoiceConfig(
   }
 }
 
+enum class CastGenderHint {
+  NEUTRAL,
+  FEMALE,
+  MALE,
+}
+
 data class CastSegment(
   val text: String,
   val speakerId: Int,
   val isDialogue: Boolean,
   val transitionPauseMs: Long = 0L,
   val characterName: String? = null,
+  val genderHint: CastGenderHint = CastGenderHint.NEUTRAL,
 )
 
 /**
@@ -186,7 +193,7 @@ class CharacterCastEngine {
               narratorSid = narratorSid,
             )
           val pause =
-            if (prevIsDialogue != null && (prevIsDialogue == false || prevSid != resolved.first)) {
+            if (prevIsDialogue != null && (prevIsDialogue == false || prevSid != resolved.speakerId)) {
               TRANSITION_PAUSE_MS
             } else {
               0L
@@ -194,14 +201,15 @@ class CharacterCastEngine {
           segments.add(
             CastSegment(
               text = innerQuote,
-              speakerId = resolved.first,
+              speakerId = resolved.speakerId,
               isDialogue = true,
               transitionPauseMs = pause,
-              characterName = resolved.second,
+              characterName = resolved.characterName,
+              genderHint = resolved.genderHint,
             ),
           )
           prevIsDialogue = true
-          prevSid = resolved.first
+          prevSid = resolved.speakerId
         }
 
         cursor = match.range.last + 1
@@ -243,10 +251,11 @@ class CharacterCastEngine {
       return listOf(
         CastSegment(
           text = text,
-          speakerId = resolved.first,
+          speakerId = resolved.speakerId,
           isDialogue = true,
           transitionPauseMs = 0L,
-          characterName = resolved.second,
+          characterName = resolved.characterName,
+          genderHint = resolved.genderHint,
         ),
       )
     }
@@ -262,6 +271,12 @@ class CharacterCastEngine {
     )
   }
 
+  private data class ResolvedDialogue(
+    val speakerId: Int,
+    val characterName: String?,
+    val genderHint: CastGenderHint,
+  )
+
   private fun resolveDialogueSpeaker(
     leftContext: String,
     rightContext: String,
@@ -269,7 +284,7 @@ class CharacterCastEngine {
     isDevanagari: Boolean,
     castConfig: CastVoiceConfig,
     narratorSid: Int,
-  ): Pair<Int, String?> {
+  ): ResolvedDialogue {
     val femalePool = buildPool(GenderHint.FEMALE, numSpeakers, isDevanagari, castConfig)
     val malePool = buildPool(GenderHint.MALE, numSpeakers, isDevanagari, castConfig)
 
@@ -283,20 +298,46 @@ class CharacterCastEngine {
       if (existing != null) {
         val clamped = clampSpeakerId(existing, numSpeakers)
         recordActiveSpeaker(clamped)
-        return clamped to rawName
+        val hint =
+          when {
+            gender == GenderHint.FEMALE -> CastGenderHint.FEMALE
+            gender == GenderHint.MALE -> CastGenderHint.MALE
+            clamped in femalePool -> CastGenderHint.FEMALE
+            clamped in malePool -> CastGenderHint.MALE
+            else -> CastGenderHint.NEUTRAL
+          }
+        return ResolvedDialogue(clamped, rawName, hint)
       }
+      val resolvedGender: GenderHint
       val chosen =
         when (gender) {
-          GenderHint.FEMALE -> pickFromPool(femalePool, isFemale = true)
-          GenderHint.MALE -> pickFromPool(malePool, isFemale = false)
+          GenderHint.FEMALE -> {
+            resolvedGender = GenderHint.FEMALE
+            pickFromPool(femalePool, isFemale = true)
+          }
+          GenderHint.MALE -> {
+            resolvedGender = GenderHint.MALE
+            pickFromPool(malePool, isFemale = false)
+          }
           GenderHint.UNKNOWN -> {
             // Fall back to surrounding pronoun hint before defaulting to alternating male/female lead.
             when (inferGenderFromPronouns("$leftContext $rightContext")) {
-              GenderHint.FEMALE -> pickFromPool(femalePool, isFemale = true)
-              GenderHint.MALE -> pickFromPool(malePool, isFemale = false)
+              GenderHint.FEMALE -> {
+                resolvedGender = GenderHint.FEMALE
+                pickFromPool(femalePool, isFemale = true)
+              }
+              GenderHint.MALE -> {
+                resolvedGender = GenderHint.MALE
+                pickFromPool(malePool, isFemale = false)
+              }
               GenderHint.UNKNOWN -> {
-                if (characterVoiceMap.size % 2 == 0) pickFromPool(femalePool, isFemale = true)
-                else pickFromPool(malePool, isFemale = false)
+                if (characterVoiceMap.size % 2 == 0) {
+                  resolvedGender = GenderHint.FEMALE
+                  pickFromPool(femalePool, isFemale = true)
+                } else {
+                  resolvedGender = GenderHint.MALE
+                  pickFromPool(malePool, isFemale = false)
+                }
               }
             }
           }
@@ -304,7 +345,8 @@ class CharacterCastEngine {
       val safeSid = clampSpeakerId(chosen, numSpeakers)
       characterVoiceMap[key] = safeSid
       recordActiveSpeaker(safeSid)
-      return safeSid to rawName
+      val hint = if (resolvedGender == GenderHint.FEMALE) CastGenderHint.FEMALE else CastGenderHint.MALE
+      return ResolvedDialogue(safeSid, rawName, hint)
     }
 
     // 2. Check pronoun attribution (e.g., `she whispered`, `he replied`)
@@ -312,12 +354,12 @@ class CharacterCastEngine {
     if (pronounGender == GenderHint.FEMALE) {
       val sid = clampSpeakerId(femalePool.firstOrNull() ?: narratorSid, numSpeakers)
       recordActiveSpeaker(sid)
-      return sid to null
+      return ResolvedDialogue(sid, null, CastGenderHint.FEMALE)
     }
     if (pronounGender == GenderHint.MALE) {
       val sid = clampSpeakerId(malePool.firstOrNull() ?: narratorSid, numSpeakers)
       recordActiveSpeaker(sid)
-      return sid to null
+      return ResolvedDialogue(sid, null, CastGenderHint.MALE)
     }
 
     // 3. No tag: alternate cleanly between the last two active character voices.
@@ -326,25 +368,35 @@ class CharacterCastEngine {
       val second = activeDialoguePair.elementAt(1)
       // second is the most recent speaker, so switch to first on the very next untagged line.
       val chosen = if (alternateToggle) second else first
+      val chosenHint = if (alternateToggle) CastGenderHint.MALE else CastGenderHint.FEMALE
       alternateToggle = !alternateToggle
       lastDialogueSid = chosen
-      return clampSpeakerId(chosen, numSpeakers) to null
+      val clamped = clampSpeakerId(chosen, numSpeakers)
+      val finalHint =
+        when {
+          clamped in femalePool && clamped !in malePool -> CastGenderHint.FEMALE
+          clamped in malePool && clamped !in femalePool -> CastGenderHint.MALE
+          else -> chosenHint
+        }
+      return ResolvedDialogue(clamped, null, finalHint)
     }
     if (activeDialoguePair.size == 1) {
       val only = activeDialoguePair.first()
+      val onlyWasFemale = only in femalePool
       // Introduce the opposite lead so back-and-forth untagged dialogue still contrasts cleanly.
       val counterpart =
-        if (only in femalePool) malePool.firstOrNull() ?: only
+        if (onlyWasFemale) malePool.firstOrNull() ?: only
         else femalePool.firstOrNull() ?: only
       val safeCounterpart = clampSpeakerId(counterpart, numSpeakers)
       recordActiveSpeaker(safeCounterpart)
-      return safeCounterpart to null
+      val hint = if (onlyWasFemale) CastGenderHint.MALE else CastGenderHint.FEMALE
+      return ResolvedDialogue(safeCounterpart, null, hint)
     }
 
     // 4. First untagged line in the book: start with Female Lead so it contrasts with Narrator.
     val initial = clampSpeakerId(femalePool.firstOrNull() ?: narratorSid, numSpeakers)
     recordActiveSpeaker(initial)
-    return initial to null
+    return ResolvedDialogue(initial, null, CastGenderHint.FEMALE)
   }
 
   private fun recordActiveSpeaker(sid: Int) {
@@ -558,8 +610,7 @@ class CharacterCastEngine {
     fun labelForSpeakerId(speakerId: Int, numSpeakers: Int): String {
       val safeCount = numSpeakers.takeIf { it > 0 } ?: 53
       val clamped = clampSpeakerId(speakerId, safeCount)
-      return CAST_VOICE_PRESETS.firstOrNull { it.speakerIdFor(safeCount) == clamped }?.label
-        ?: "Voice #$clamped"
+      return com.example.engine.audio.KokoroVoiceCatalog.displayLabelFor(clamped, safeCount)
     }
   }
 }

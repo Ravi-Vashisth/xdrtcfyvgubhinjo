@@ -86,4 +86,53 @@ class LanguageAndProsodyRouterTest {
     assertEquals(ScriptType.LATIN, chunks[2].script)
     assertEquals(ScriptType.DEVANAGARI, chunks[3].script)
   }
+
+  @Test
+  fun `does not split sentences on arbitrary single newline wraps`() {
+    val rawWrapped =
+      "यह एक लंबी हिंदी\nपंक्ति है जो बीच में\nटूट गई है। दूसरी पंक्ति यहाँ है।"
+    val chunks = LanguageAndProsodyRouter.route(rawWrapped)
+    assertEquals("Expected exactly 2 sentences split at Purn Viraam, got: $chunks", 2, chunks.size)
+    assertEquals("यह एक लंबी हिंदी पंक्ति है जो बीच में टूट गई है।", chunks[0].text)
+    assertEquals("दूसरी पंक्ति यहाँ है।", chunks[1].text)
+
+    val normalized = SpokenTextNormalizer.normalize(rawWrapped)
+    val reflowedChunks = LanguageAndProsodyRouter.route(normalized)
+    assertEquals(2, reflowedChunks.size)
+    assertEquals("यह एक लंबी हिंदी पंक्ति है जो बीच में टूट गई है।", reflowedChunks[0].text)
+    assertEquals("दूसरी पंक्ति यहाँ है।", reflowedChunks[1].text)
+  }
+
+  @Test
+  fun `sub-splits sentences longer than 10 words at natural clause breaks`() {
+    val short = "This sentence has exactly eight simple spoken words."
+    val shortParts = com.example.engine.audio.AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(short)
+    assertEquals(1, shortParts.size)
+
+    val long =
+      "When the morning fog lifted across the harbor, the small ferry sounded its brass horn, and passengers stepped onto the wooden dock."
+    val longParts = com.example.engine.audio.AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(long)
+    assertTrue("Expected sub-split into >= 2 chunks, got: $longParts", longParts.size >= 2)
+    longParts.forEach { part ->
+      val wc = part.split(Regex("\\s+")).count { it.isNotEmpty() }
+      assertTrue("Clause chunk too large ($wc words): $part", wc <= 12)
+    }
+  }
+
+  @Test
+  fun `kokoro voice catalog maps v1_0 and v0_19 speakers accurately with Hindi beta badge`() {
+    val v1 = com.example.engine.audio.KokoroVoiceCatalog.voicesForSpeakerCount(53)
+    assertEquals(53, v1.size)
+    assertEquals("Heart", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(3, 53)?.name)
+    assertEquals("George", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(26, 53)?.name)
+    val hindiVoices = v1.filter { it.group == com.example.engine.audio.KokoroVoiceGroup.HINDI }
+    assertEquals(4, hindiVoices.size)
+    assertTrue(hindiVoices.all { it.isBeta })
+    assertEquals("Beta quality", com.example.engine.audio.KokoroVoiceGroup.HINDI.badge)
+
+    val v019 = com.example.engine.audio.KokoroVoiceCatalog.voicesForSpeakerCount(11)
+    assertEquals(11, v019.size)
+    assertEquals("Emma", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(7, 11)?.name)
+    assertEquals("Lewis", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(10, 11)?.name)
+  }
 }

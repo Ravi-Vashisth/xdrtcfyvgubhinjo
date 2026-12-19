@@ -75,9 +75,11 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.R
 import com.example.data.AppDatabase
+import com.example.data.HindiVoiceEngine
 import com.example.data.LibraryRepository
 import com.example.data.PronunciationRuleEntity
 import com.example.data.VoicePackManager
+import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.security.EntitlementUiState
 import com.example.security.IntegrityAndBillingManager
 import com.example.security.IntegrityStatus
@@ -87,6 +89,7 @@ import com.example.engine.text.ReadingStyle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemeState
+import com.example.ui.voices.HindiVoiceEngineCard
 import com.example.ui.voices.StudioVoiceDownloadBanner
 import kotlinx.coroutines.launch
 
@@ -97,6 +100,10 @@ fun SettingsPaywallScreen(
   modifier: Modifier = Modifier,
   billingManager: IntegrityAndBillingManager? = null,
   voicePackManager: VoicePackManager? = null,
+  hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
+  onSelectHindiVoiceEngine: (HindiVoiceEngine) -> Unit = {},
+  onRefreshSystemHindiVoices: () -> Unit = {},
 ) {
   BackHandler(onBack = onNavigateBack)
 
@@ -195,6 +202,18 @@ fun SettingsPaywallScreen(
 
         item(key = "default_reading_style_card") {
           DefaultReadingStyleCard(themeState = themeState)
+        }
+
+        item(key = "hindi_voice_engine_card") {
+          HindiVoiceEngineCard(
+            selectedEngine = hindiVoiceEngine,
+            systemHindiStatus = systemHindiVoiceStatus,
+            onSelectEngine = onSelectHindiVoiceEngine,
+            onRefreshStatus = onRefreshSystemHindiVoices,
+            onShowMessage = { msg ->
+              coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+            },
+          )
         }
 
         item(key = "simple_large_mode_card") {

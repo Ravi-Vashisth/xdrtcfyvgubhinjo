@@ -101,4 +101,25 @@ class SpokenTextNormalizerTest {
       )
     assertEquals("sequel lite and see plus plus work well, unlike SQLite three.", result)
   }
+
+  @Test
+  fun `reflows short wrapped lines and preserves bullet continuations and headings`() {
+    val wrapped =
+      """
+      CHAPTER ONE
+
+      Dr. Smith walked down the quiet
+      street in the pouring rain and
+      checked his watch. It was late.
+
+      - First bullet item that wraps
+      onto a second line here.
+      - Second bullet item.
+      """.trimIndent()
+
+    val normalized = SpokenTextNormalizer.normalize(wrapped, Locale.US)
+    assertTrue(normalized, normalized.contains("Doctor Smith walked down the quiet street in the pouring rain and checked his watch. It was late."))
+    assertTrue(normalized, normalized.contains("- First bullet item that wraps onto a second line here."))
+    assertTrue(normalized, normalized.contains("CHAPTER ONE\n\nDoctor Smith"))
+  }
 }
