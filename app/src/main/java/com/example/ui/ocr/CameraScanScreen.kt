@@ -353,7 +353,7 @@ private fun CameraPermissionRationale(
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
       Button(
         onClick = onGrantPermission,
-        modifier = Modifier.height(52.dp).testTag("grant_camera_permission_button"),
+        modifier = Modifier.heightIn(min = 52.dp).testTag("grant_camera_permission_button"),
       ) {
         Text(text = stringResource(R.string.grant_camera_permission))
       }

@@ -19,6 +19,9 @@ data class SpeechChunk(
   val postPauseMs: Long,
   val voiceRole: VoiceRole,
   val script: ScriptType = ScriptType.LATIN,
+  val isParagraphEnd: Boolean = false,
+  val isHeading: Boolean = false,
+  val isSceneOrChapterBreak: Boolean = false,
 )
 
 /**
@@ -40,6 +43,12 @@ object LanguageAndProsodyRouter {
   // Splits on sentence-ending [.!?।॥] followed by whitespace/closing quote or end, or newline.
   private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)|\n+""")
 
+  private val protectedAbbreviations =
+    setOf(
+      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
+      "vs.", "e.g.", "i.e.", "fig.", "ch.", "pp.", "no.", "vol.",
+    )
+
   // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...)
   private val inlineSpanRegex =
     Regex("""("[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]{3,}\))""")
@@ -60,10 +69,27 @@ object LanguageAndProsodyRouter {
       val lines = paragraph.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
       for ((lIndex, line) in lines.withIndex()) {
+        if (line == SpokenTextNormalizer.SCENE_BREAK_MARKER) {
+          if (chunks.isNotEmpty()) {
+            val prev = chunks.last()
+            chunks[chunks.lastIndex] =
+              prev.copy(
+                postPauseMs = maxOf(prev.postPauseMs, 1100L),
+                isParagraphEnd = true,
+                isSceneOrChapterBreak = true,
+              )
+          }
+          continue
+        }
+
         val isParagraphStart = pIndex > 0 && lIndex == 0
         val headingText = extractHeadingText(line)
         if (headingText != null) {
           val headingScript = resolveChunkScript(headingText, paragraphScript)
+          val isChapterBreak =
+            headingText.startsWith("chapter", ignoreCase = true) ||
+              headingText.startsWith("part ", ignoreCase = true) ||
+              headingText.startsWith("act ", ignoreCase = true)
           emitBoundedChunks(
             text = headingText,
             speedFactor = HEADING_SPEED,
@@ -71,16 +97,22 @@ object LanguageAndProsodyRouter {
             postPauseMs = HEADING_POST_PAUSE_MS,
             voiceRole = VoiceRole.HEADING,
             script = headingScript,
+            isParagraphEnd = true,
+            isHeading = true,
+            isSceneOrChapterBreak = isChapterBreak,
             out = chunks,
           )
           continue
         }
 
         val spans = splitInlineProsodySpans(line)
+        val isLastLineInPara = lIndex == lines.lastIndex
         for ((spIndex, span) in spans.withIndex()) {
           val sentences = splitIntoSentences(span.text)
+          val isLastSpan = spIndex == spans.lastIndex
           for ((sIndex, sentence) in sentences.withIndex()) {
             val isFirstInPara = isParagraphStart && spIndex == 0 && sIndex == 0
+            val isLastInPara = isLastLineInPara && isLastSpan && sIndex == sentences.lastIndex
             val spanPrePause =
               when {
                 span.prePauseMs > 0L && sIndex == 0 -> span.prePauseMs
@@ -97,6 +129,9 @@ object LanguageAndProsodyRouter {
               postPauseMs = spanPostPause,
               voiceRole = span.voiceRole,
               script = spanScript,
+              isParagraphEnd = isLastInPara,
+              isHeading = false,
+              isSceneOrChapterBreak = false,
               out = chunks,
             )
           }
@@ -181,6 +216,9 @@ object LanguageAndProsodyRouter {
     for (match in sentenceBoundaryRegex.findAll(text)) {
       val end = match.range.first
       val piece = text.substring(start, end).trim()
+      if (piece.isNotEmpty() && isProtectedAbbreviation(piece)) {
+        continue
+      }
       if (piece.isNotEmpty()) {
         result.add(piece)
       }
@@ -193,6 +231,13 @@ object LanguageAndProsodyRouter {
       }
     }
     return result
+  }
+
+  private fun isProtectedAbbreviation(segment: String): Boolean {
+    val lastToken = segment.substringAfterLast(' ').lowercase()
+    return lastToken in protectedAbbreviations ||
+      lastToken.endsWith("e.g.") ||
+      lastToken.endsWith("i.e.")
   }
 
   private fun splitInlineProsodySpans(sentence: String): List<ProsodySpan> {
@@ -282,6 +327,9 @@ object LanguageAndProsodyRouter {
     postPauseMs: Long,
     voiceRole: VoiceRole,
     script: ScriptType,
+    isParagraphEnd: Boolean,
+    isHeading: Boolean,
+    isSceneOrChapterBreak: Boolean,
     out: MutableList<SpeechChunk>,
   ) {
     val segments = splitToMaxChars(text, MAX_CHUNK_CHARS)
@@ -296,6 +344,9 @@ object LanguageAndProsodyRouter {
           postPauseMs = if (isLast) postPauseMs else 90L,
           voiceRole = voiceRole,
           script = script,
+          isParagraphEnd = isLast && isParagraphEnd,
+          isHeading = isHeading,
+          isSceneOrChapterBreak = isLast && isSceneOrChapterBreak,
         ),
       )
     }

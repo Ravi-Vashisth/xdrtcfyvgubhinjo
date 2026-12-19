@@ -22,12 +22,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
+import com.example.data.ReaderPrefs
 import com.example.engine.text.EpubAndWebExtractor
 import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
+import com.example.engine.text.ReadingStyle
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
@@ -39,9 +42,12 @@ import com.example.ui.reader.ReaderPlayerScreen
 import com.example.ui.reader.ReaderPlayerViewModel
 import com.example.ui.settings.SettingsPaywallScreen
 import com.example.ui.theme.ReaderTheme
+import com.example.ui.theme.ThemeState
 import com.example.ui.voices.VoicePackScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,6 +63,10 @@ private sealed interface AppScreen {
     val title: String,
     val chunks: List<SpeechChunk>,
     val initialSentenceIndex: Int = 0,
+    val readingStyle: ReadingStyle = ReadingStyle.AUTO,
+    val speakerId: Int? = null,
+    val playbackSpeed: Float = 1.0f,
+    val openingText: String = "",
   ) : AppScreen
   data object CameraScan : AppScreen
   data object VoicePacks : AppScreen
@@ -72,15 +82,64 @@ class MainActivity : ComponentActivity() {
     runCatching { enableEdgeToEdge() }
     extractIncomingSource(intent)?.let { incomingSource.value = it }
 
+    val readerPrefs = (application as ReaderApplication).readerPreferences
+    // Emit null until DataStore completes its initial disk read so we never flash or overwrite the saved theme.
+    val persistedPrefs =
+      readerPrefs.prefsFlow.stateIn(
+        scope = lifecycleScope,
+        started = SharingStarted.Eagerly,
+        initialValue = null,
+      )
+
     setContent {
       val source by incomingSource.collectAsStateWithLifecycle()
-      ReaderTheme {
+      val loadedPrefs by persistedPrefs.collectAsStateWithLifecycle()
+      val prefs = loadedPrefs ?: return@setContent
+
+      val themeState =
+        remember(readerPrefs) {
+          ThemeState(
+            initialMode = prefs.selectedTheme,
+            initialSimpleMode = prefs.simpleLargeMode,
+            initialFontScale = prefs.fontScale,
+            initialLineSpacing = prefs.lineSpacing,
+            initialDefaultReadingStyle = prefs.defaultReadingStyle,
+            onPersistThemeMode = { mode ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setThemeMode(mode) }
+            },
+            onPersistSimpleMode = { enabled ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setSimpleLargeMode(enabled) }
+            },
+            onPersistFontScale = { scale ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setFontScale(scale) }
+            },
+            onPersistLineSpacing = { spacing ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setLineSpacing(spacing) }
+            },
+            onPersistDefaultReadingStyle = { styleName ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setDefaultReadingStyle(styleName) }
+            },
+          )
+        }
+
+      LaunchedEffect(prefs) {
+        themeState.applyPersisted(
+          newMode = prefs.selectedTheme,
+          newSimpleMode = prefs.simpleLargeMode,
+          newFontScale = prefs.fontScale,
+          newLineSpacing = prefs.lineSpacing,
+          newDefaultReadingStyle = prefs.defaultReadingStyle,
+        )
+      }
+
+      ReaderTheme(themeState = themeState) {
         Surface(
           modifier = Modifier.fillMaxSize(),
           color = MaterialTheme.colorScheme.background,
         ) {
           FolioVoiceAppShell(
             incomingSource = source,
+            persistedPrefs = prefs,
             onConsumeIncomingSource = { incomingSource.value = null },
           )
         }
@@ -132,6 +191,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FolioVoiceAppShell(
   incomingSource: IncomingSource?,
+  persistedPrefs: ReaderPrefs,
   onConsumeIncomingSource: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -206,21 +266,37 @@ private fun FolioVoiceAppShell(
         miniPlayerState = miniPlayerState,
         onOpenDocument = { doc ->
           coroutineScope.launch {
-            val chunks = loadDocumentChunks(context, doc)
+            val loaded = loadDocumentChunks(context, doc)
+            val savedStyle =
+              if (doc.readingStyle.equals("AUTO", ignoreCase = true) &&
+                !persistedPrefs.defaultReadingStyle.equals("AUTO", ignoreCase = true)
+              ) {
+                ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
+              } else {
+                ReadingStyle.fromNameOrAuto(doc.readingStyle)
+              }
             readerViewModel.loadDocument(
               title = doc.title,
-              sentences = chunks,
+              sentences = loaded.chunks,
               documentId = doc.id,
               initialSentenceIndex = doc.lastReadIndex,
               topCropFraction = doc.topCropFraction,
               bottomCropFraction = doc.bottomCropFraction,
+              readingStyle = savedStyle,
+              speakerId = doc.speakerId,
+              playbackSpeed = doc.playbackSpeed,
+              openingText = loaded.openingText,
             )
             currentScreen =
               AppScreen.Reader(
                 documentId = doc.id,
                 title = doc.title,
-                chunks = chunks,
+                chunks = loaded.chunks,
                 initialSentenceIndex = doc.lastReadIndex,
+                readingStyle = savedStyle,
+                speakerId = doc.speakerId,
+                playbackSpeed = doc.playbackSpeed,
+                openingText = loaded.openingText,
               )
           }
         },
@@ -238,6 +314,10 @@ private fun FolioVoiceAppShell(
           sentences = screen.chunks,
           documentId = screen.documentId,
           initialSentenceIndex = screen.initialSentenceIndex,
+          readingStyle = screen.readingStyle,
+          speakerId = screen.speakerId,
+          playbackSpeed = screen.playbackSpeed,
+          openingText = screen.openingText,
         )
       }
       ReaderPlayerScreen(
@@ -252,15 +332,20 @@ private fun FolioVoiceAppShell(
         onTextExtracted = { extracted ->
           val normalized = SpokenTextNormalizer.normalize(extracted)
           val chunks = LanguageAndProsodyRouter.route(normalized)
+          val defaultStyle = ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
           readerViewModel.loadDocument(
             title = "Scanned Page",
             sentences = chunks,
+            readingStyle = defaultStyle,
+            openingText = extracted.take(1500),
           )
           currentScreen =
             AppScreen.Reader(
               documentId = null,
               title = "Scanned Page",
               chunks = chunks,
+              readingStyle = defaultStyle,
+              openingText = extracted.take(1500),
             )
         },
         onNavigateBack = { currentScreen = AppScreen.Library },
@@ -287,10 +372,15 @@ private fun FolioVoiceAppShell(
   }
 }
 
+private data class LoadedDocumentContent(
+  val chunks: List<SpeechChunk>,
+  val openingText: String,
+)
+
 private suspend fun loadDocumentChunks(
   context: android.content.Context,
   doc: DocumentEntity,
-): List<SpeechChunk> =
+): LoadedDocumentContent =
   withContext(Dispatchers.IO) {
     val rawText =
       when {
@@ -328,15 +418,17 @@ private suspend fun loadDocumentChunks(
         "Ready to read ${doc.title}. Import a local PDF, EPUB, or scan a page to begin listening."
       }
     val normalized = SpokenTextNormalizer.normalize(safeText)
-    LanguageAndProsodyRouter.route(normalized).ifEmpty {
-      listOf(
-        SpeechChunk(
-          text = doc.title,
-          speedFactor = 1.0f,
-          prePauseMs = 0L,
-          postPauseMs = 200L,
-          voiceRole = VoiceRole.NARRATION,
-        ),
-      )
-    }
+    val chunks =
+      LanguageAndProsodyRouter.route(normalized).ifEmpty {
+        listOf(
+          SpeechChunk(
+            text = doc.title,
+            speedFactor = 1.0f,
+            prePauseMs = 0L,
+            postPauseMs = 200L,
+            voiceRole = VoiceRole.NARRATION,
+          ),
+        )
+      }
+    LoadedDocumentContent(chunks = chunks, openingText = safeText.take(1500))
   }

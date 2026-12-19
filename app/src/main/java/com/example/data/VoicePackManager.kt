@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import android.os.StatFs
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.engine.audio.TtsEngineConfig
@@ -65,7 +66,7 @@ class VoicePackManager(context: Context) {
     return null
   }
 
-  fun buildKokoroConfig(numThreads: Int = DEFAULT_NUM_THREADS): TtsEngineConfig? {
+  fun buildKokoroConfig(numThreads: Int = optimalKokoroThreads()): TtsEngineConfig? {
     if (!isKokoroInstalled()) return null
     val dir = kokoroDir()
     val lexicon = findLexiconFile()
@@ -77,7 +78,7 @@ class VoicePackManager(context: Context) {
       lexiconPath = lexicon?.absolutePath.orEmpty(),
       dataDir = "",
       lang = "",
-      numThreads = numThreads.coerceIn(2, 4),
+      numThreads = numThreads.coerceIn(1, MAX_KOKORO_THREADS),
     )
   }
 
@@ -90,6 +91,16 @@ class VoicePackManager(context: Context) {
   fun startDownload() {
     if (isKokoroInstalled()) {
       _state.value = VoicePackState.Ready
+      return
+    }
+    val availableBytes =
+      runCatching { StatFs(appContext.filesDir.path).availableBytes }.getOrNull()
+    if (availableBytes != null && availableBytes < MIN_FREE_STORAGE_BYTES) {
+      val freeMb = (availableBytes / (1024L * 1024L)).coerceAtLeast(0L)
+      _state.value =
+        VoicePackState.Error(
+          "Not enough storage to install the voice pack. At least 220 MB free is required ($freeMb MB available).",
+        )
       return
     }
     wasInstalling = true
@@ -194,6 +205,10 @@ class VoicePackManager(context: Context) {
 
   companion object {
     const val MODEL_PACK_URL = ModelDownloadWorker.KOKORO_PACK_URL
-    const val DEFAULT_NUM_THREADS = 3
+    const val MIN_FREE_STORAGE_BYTES = 220L * 1024L * 1024L
+    const val MAX_KOKORO_THREADS = 3
+
+    fun optimalKokoroThreads(): Int =
+      minOf(MAX_KOKORO_THREADS, maxOf(1, Runtime.getRuntime().availableProcessors() / 2))
   }
 }

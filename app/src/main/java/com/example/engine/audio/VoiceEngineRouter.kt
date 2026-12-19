@@ -112,34 +112,53 @@ class VoiceEngineRouter(
     targetFile: File,
     tmpFile: File,
     speakerId: Int = 0,
+    postPauseMsOverride: Long? = null,
   ): File = withContext(Dispatchers.IO) {
+    val preparedText = prepareForSynthesis(chunk.text)
+    if (preparedText.isEmpty()) {
+      return@withContext generateFallbackSentenceWav(chunk, targetFile, postPauseMsOverride = postPauseMsOverride)
+    }
+
     // 1. Check if ONNX model exists on disk and is ready
     if (hasOnnxModel()) {
-      val onnxFile = synthesizeViaOnnx(chunk, targetFile, tmpFile, speakerId)
+      val onnxFile = synthesizeViaOnnx(chunk, preparedText, targetFile, tmpFile, speakerId, postPauseMsOverride)
       if (onnxFile != null && onnxFile.isFile && onnxFile.length() > 44L) {
         return@withContext onnxFile
       }
     }
 
     // 2. Automatically route to Android OS built-in TextToSpeech (0 MB fallback)
-    val ttsFile = synthesizeViaAndroidTts(chunk, index, targetFile, tmpFile)
+    val ttsFile = synthesizeViaAndroidTts(chunk, preparedText, index, targetFile, tmpFile, postPauseMsOverride)
     if (ttsFile != null && ttsFile.isFile && ttsFile.length() > 44L) {
       return@withContext ttsFile
     }
 
     // 3. If TextToSpeech is initializing, unavailable, or failed, generate fallback sentence wav
     // Ensures playback progress, highlighting, and controls NEVER freeze!
-    generateFallbackSentenceWav(chunk, targetFile)
+    generateFallbackSentenceWav(chunk, targetFile, postPauseMsOverride = postPauseMsOverride)
+  }
+
+  private fun prepareForSynthesis(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    // Skip pure symbol fragments that cause int8 ONNX NaN artifacts.
+    if (trimmed.none { it.isLetterOrDigit() }) return ""
+    // Add trailing period to tiny 1–2 word headings/bullets so neural TTS terminates cleanly.
+    val wordCount = trimmed.split(Regex("""\s+""")).count { it.isNotEmpty() }
+    val endsPunct = trimmed.last() in charArrayOf('.', '!', '?', '।', '॥', ',', ';', ':')
+    return if (wordCount <= 3 && !endsPunct) "$trimmed." else trimmed
   }
 
   private fun synthesizeViaOnnx(
     chunk: SpeechChunk,
+    preparedText: String,
     targetFile: File,
     tmpFile: File,
     speakerId: Int,
+    postPauseMsOverride: Long?,
   ): File? {
     return try {
-      val pcm = ttsWrapper.synthesize(chunk.text, chunk.speedFactor, speakerId) ?: return null
+      val pcm = ttsWrapper.synthesize(preparedText, speed = 1.0f, speakerId = speakerId) ?: return null
       val sampleRate = ttsWrapper.sampleRate.coerceAtLeast(8000)
 
       AudioDspProcessor.normalizeLoudness(pcm)
@@ -150,7 +169,7 @@ class VoiceEngineRouter(
         pcm = pcm,
         sampleRate = sampleRate,
         prePauseMs = chunk.prePauseMs,
-        postPauseMs = chunk.postPauseMs,
+        postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
       )
 
       if (tmpFile.renameTo(targetFile) || tmpFile.copyTo(targetFile, overwrite = true).also { tmpFile.delete() }.exists()) {
@@ -166,9 +185,11 @@ class VoiceEngineRouter(
 
   private suspend fun synthesizeViaAndroidTts(
     chunk: SpeechChunk,
+    preparedText: String,
     index: Int,
     targetFile: File,
     tmpFile: File,
+    postPauseMsOverride: Long?,
   ): File? {
     // Wait briefly (up to 1200ms) if TTS is still initializing on app start
     var waitedMs = 0
@@ -187,14 +208,14 @@ class VoiceEngineRouter(
     val rawTtsFile = File(context.cacheDir, "raw_tts_${System.nanoTime()}_$index.wav")
 
     return try {
-      // Set language & speech rate
+      // Keep TTS speech rate at 1.0x so ExoPlayer handles dynamic pitch-corrected speed cleanly.
       val locale = when (chunk.script) {
-        ScriptType.DEVANAGARI -> Locale("hi", "IN")
+        ScriptType.DEVANAGARI -> Locale.forLanguageTag("hi-IN")
         else -> Locale.US
       }
       runCatching {
         tts.language = locale
-        tts.setSpeechRate(chunk.speedFactor.coerceIn(0.5f, 2.5f))
+        tts.setSpeechRate(1.0f)
       }
 
       val params = Bundle().apply {
@@ -202,7 +223,7 @@ class VoiceEngineRouter(
       }
 
       val status = runCatching {
-        tts.synthesizeToFile(chunk.text, params, rawTtsFile, utteranceId)
+        tts.synthesizeToFile(preparedText, params, rawTtsFile, utteranceId)
       }.getOrDefault(TextToSpeech.ERROR)
 
       if (status != TextToSpeech.SUCCESS) {
@@ -237,7 +258,7 @@ class VoiceEngineRouter(
           pcm = pcmData.pcm,
           sampleRate = pcmData.sampleRate,
           prePauseMs = chunk.prePauseMs,
-          postPauseMs = chunk.postPauseMs,
+          postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
         )
 
         runCatching { rawTtsFile.delete() }
@@ -268,12 +289,13 @@ class VoiceEngineRouter(
     chunk: SpeechChunk,
     targetFile: File,
     sampleRate: Int = 24000,
+    postPauseMsOverride: Long? = null,
   ): File {
     val words = chunk.text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     val wordDurationMs = (words.size * 320L).coerceIn(800L, 8000L)
     val charDurationMs = (chunk.text.length * 60L).coerceIn(800L, 8000L)
     val baseDurationMs = maxOf(wordDurationMs, charDurationMs)
-    val totalDurationMs = baseDurationMs + chunk.prePauseMs + chunk.postPauseMs
+    val totalDurationMs = baseDurationMs + chunk.prePauseMs + (postPauseMsOverride ?: chunk.postPauseMs)
 
     val silenceBytes = AudioDspProcessor.generateSilenceWav(totalDurationMs, sampleRate)
     targetFile.parentFile?.mkdirs()

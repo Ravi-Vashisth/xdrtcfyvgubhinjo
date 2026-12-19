@@ -35,6 +35,7 @@ class AudioSynthesisQueue(
   val voiceRouter: VoiceEngineRouter,
   parentScope: CoroutineScope,
   private val speakerIdForChunk: (SpeechChunk) -> Int = { 0 },
+  private val pauseMsForChunk: (SpeechChunk) -> Long = { it.postPauseMs },
 ) {
 
   constructor(
@@ -42,11 +43,13 @@ class AudioSynthesisQueue(
     ttsWrapper: SherpaTtsWrapper,
     parentScope: CoroutineScope,
     speakerIdForChunk: (SpeechChunk) -> Int = { 0 },
+    pauseMsForChunk: (SpeechChunk) -> Long = { it.postPauseMs },
   ) : this(
     context = context,
     voiceRouter = VoiceEngineRouter(context, ttsWrapper),
     parentScope = parentScope,
     speakerIdForChunk = speakerIdForChunk,
+    pauseMsForChunk = pauseMsForChunk,
   )
 
   private val cacheDir = File(context.applicationContext.cacheDir, CACHE_FOLDER_NAME).apply {
@@ -262,22 +265,30 @@ class AudioSynthesisQueue(
     val finalFile = File(cacheDir, "tts_${generation}_${index}.wav")
 
     return try {
+      val pauseMs = pauseMsForChunk(chunk)
       val generated = voiceRouter.synthesizeChunk(
         chunk = chunk,
         index = index,
         targetFile = finalFile,
         tmpFile = tmpFile,
         speakerId = speakerIdForChunk(chunk),
+        postPauseMsOverride = pauseMs,
       )
       if (generated.isFile && generated.length() > 44L) {
         generated
       } else {
-        voiceRouter.generateFallbackSentenceWav(chunk, finalFile)
+        voiceRouter.generateFallbackSentenceWav(chunk, finalFile, postPauseMsOverride = pauseMs)
       }
     } catch (_: Throwable) {
       runCatching { tmpFile.delete() }
       runCatching { finalFile.delete() }
-      runCatching { voiceRouter.generateFallbackSentenceWav(chunk, finalFile) }.getOrNull()
+      runCatching {
+        voiceRouter.generateFallbackSentenceWav(
+          chunk,
+          finalFile,
+          postPauseMsOverride = pauseMsForChunk(chunk),
+        )
+      }.getOrNull()
     }
   }
 

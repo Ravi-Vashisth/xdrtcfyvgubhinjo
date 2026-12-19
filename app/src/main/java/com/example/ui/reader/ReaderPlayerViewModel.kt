@@ -29,6 +29,8 @@ import com.example.engine.audio.PlaybackForegroundService
 import com.example.engine.audio.QueueState
 import com.example.engine.audio.TtsEngineManager
 import com.example.engine.text.PdfCleanExtractor
+import com.example.engine.text.ReadingStyle
+import com.example.engine.text.ReadingStyleEngine
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.VoiceRole
 import com.google.common.util.concurrent.ListenableFuture
@@ -56,6 +58,10 @@ data class ReaderUiState(
   val topCropFraction: Float = PdfCleanExtractor.DEFAULT_TOP_CROP_FRACTION,
   val bottomCropFraction: Float = PdfCleanExtractor.DEFAULT_BOTTOM_CROP_FRACTION,
   val activeEngine: ActiveTtsEngine = ActiveTtsEngine.SYSTEM_TTS,
+  val selectedReadingStyle: ReadingStyle = ReadingStyle.AUTO,
+  val effectiveReadingStyle: ReadingStyle = ReadingStyle.NARRATOR,
+  val manualSpeakerId: Int? = null,
+  val availableSpeakersCount: Int = 0,
   val statusMessage: String? = null,
 )
 
@@ -87,6 +93,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   private var playWhenSynthesized = false
   private var loadedSentenceIndex = -1
+  private var documentOpeningSample: String = ""
 
   private val playerListener =
     object : Player.Listener {
@@ -141,6 +148,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         isServiceBound = true
         service.setPlaybackSpeed(_uiState.value.playbackSpeed)
         service.updateActiveSentenceIndex(_uiState.value.currentSentenceIndex)
+        service.setSentenceNavigationCallbacks(
+          onNext = { onStepSentence(+1) },
+          onPrevious = { onStepSentence(-1) },
+        )
 
         serviceCollectorsJob?.cancel()
         serviceCollectorsJob =
@@ -170,6 +181,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
       override fun onServiceDisconnected(name: ComponentName?) {
         serviceCollectorsJob?.cancel()
+        boundService?.setSentenceNavigationCallbacks(onNext = null, onPrevious = null)
         boundService = null
         isServiceBound = false
       }
@@ -189,6 +201,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     initialSentenceIndex: Int = 0,
     topCropFraction: Float = PdfCleanExtractor.DEFAULT_TOP_CROP_FRACTION,
     bottomCropFraction: Float = PdfCleanExtractor.DEFAULT_BOTTOM_CROP_FRACTION,
+    readingStyle: ReadingStyle = ReadingStyle.AUTO,
+    speakerId: Int? = null,
+    playbackSpeed: Float = 1.0f,
+    openingText: String = "",
   ) {
     val current = _uiState.value
     val isSameDoc =
@@ -204,12 +220,25 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val safeStartIndex =
       if (sentences.isEmpty()) 0 else initialSentenceIndex.coerceIn(0, sentences.lastIndex)
 
+    documentOpeningSample =
+      openingText.ifBlank { sentences.take(15).joinToString(" ") { it.text } }.take(1500)
+    val resolvedStyle = ReadingStyleEngine.resolveEffectiveStyle(readingStyle, documentOpeningSample)
+    val safeSpeed = playbackSpeed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+
     playWhenSynthesized = false
     loadedSentenceIndex = -1
     mediaController?.stop()
     mediaController?.clearMediaItems()
+    ttsEngineManager.configureStyleAndVoice(
+      selected = readingStyle,
+      documentOpeningText = documentOpeningSample,
+      speakerId = speakerId,
+      invalidateQueued = false,
+    )
     synthesisQueue.setChunks(sentences)
     boundService?.updateActiveSentenceIndex(safeStartIndex)
+    boundService?.setPlaybackSpeed(safeSpeed)
+    mediaController?.playbackParameters = PlaybackParameters(safeSpeed, 1.0f)
 
     _uiState.update {
       it.copy(
@@ -218,10 +247,14 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         currentSentenceIndex = safeStartIndex,
         isPlaying = false,
         isBuffering = false,
+        playbackSpeed = safeSpeed,
         sentencesList = sentences,
         bookmarkedIndices = emptySet(),
         topCropFraction = topCropFraction,
         bottomCropFraction = bottomCropFraction,
+        selectedReadingStyle = readingStyle,
+        effectiveReadingStyle = resolvedStyle,
+        manualSpeakerId = speakerId,
         statusMessage = null,
       )
     }
@@ -337,11 +370,90 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     onSeekRelativeSeconds(-10)
   }
 
+  fun onStepSentence(delta: Int) {
+    val state = _uiState.value
+    val sentences = state.sentencesList
+    if (sentences.isEmpty() || delta == 0) return
+    val targetIdx = (state.currentSentenceIndex + delta).coerceIn(0, sentences.lastIndex)
+    if (targetIdx == state.currentSentenceIndex) return
+    val wasPlaying = state.isPlaying || playWhenSynthesized
+    if (wasPlaying) {
+      onSentenceClicked(targetIdx)
+    } else {
+      updateCurrentSentenceIndex(targetIdx, isPlaying = false, isBuffering = false)
+    }
+  }
+
   fun onSpeedChange(speed: Float) {
-    val clamped = speed.coerceIn(0.8f, 2.2f)
+    val clamped = speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
     _uiState.update { it.copy(playbackSpeed = clamped) }
     mediaController?.playbackParameters = PlaybackParameters(clamped, 1.0f)
     boundService?.setPlaybackSpeed(clamped)
+    persistVoicePreferencesToRoom(
+      readingStyle = _uiState.value.selectedReadingStyle,
+      speakerId = _uiState.value.manualSpeakerId,
+      playbackSpeed = clamped,
+    )
+  }
+
+  fun onReadingStyleSelected(style: ReadingStyle) {
+    val effective = ReadingStyleEngine.resolveEffectiveStyle(style, documentOpeningSample)
+    val suggestedSpeed = effective.baseSpeedMultiplier.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+    val currentSpeaker = _uiState.value.manualSpeakerId
+    ttsEngineManager.configureStyleAndVoice(
+      selected = style,
+      documentOpeningText = documentOpeningSample,
+      speakerId = currentSpeaker,
+      invalidateQueued = true,
+    )
+    mediaController?.playbackParameters = PlaybackParameters(suggestedSpeed, 1.0f)
+    boundService?.setPlaybackSpeed(suggestedSpeed)
+    _uiState.update {
+      it.copy(
+        selectedReadingStyle = style,
+        effectiveReadingStyle = effective,
+        playbackSpeed = suggestedSpeed,
+      )
+    }
+    persistVoicePreferencesToRoom(
+      readingStyle = style,
+      speakerId = currentSpeaker,
+      playbackSpeed = suggestedSpeed,
+    )
+  }
+
+  fun onSpeakerOverrideSelected(speakerId: Int?) {
+    val state = _uiState.value
+    ttsEngineManager.configureStyleAndVoice(
+      selected = state.selectedReadingStyle,
+      documentOpeningText = documentOpeningSample,
+      speakerId = speakerId,
+      invalidateQueued = true,
+    )
+    _uiState.update { it.copy(manualSpeakerId = speakerId) }
+    persistVoicePreferencesToRoom(
+      readingStyle = state.selectedReadingStyle,
+      speakerId = speakerId,
+      playbackSpeed = state.playbackSpeed,
+    )
+  }
+
+  private fun persistVoicePreferencesToRoom(
+    readingStyle: ReadingStyle,
+    speakerId: Int?,
+    playbackSpeed: Float,
+  ) {
+    val docId = _uiState.value.documentId ?: return
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        repository.updateVoicePreferences(
+          documentId = docId,
+          readingStyle = readingStyle.name,
+          speakerId = speakerId,
+          playbackSpeed = playbackSpeed,
+        )
+      }
+    }
   }
 
   fun onSetSleepTimer(minutes: Int) {
@@ -472,8 +584,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   private fun observeActiveEngine() {
     viewModelScope.launch {
-      ttsEngineManager.activeEngine.collect { engine ->
-        _uiState.update { it.copy(activeEngine = engine) }
+      launch {
+        ttsEngineManager.activeEngine.collect { engine ->
+          _uiState.update { it.copy(activeEngine = engine) }
+        }
+      }
+      launch {
+        ttsEngineManager.numSpeakers.collect { count ->
+          _uiState.update { it.copy(availableSpeakersCount = count) }
+        }
       }
     }
   }
@@ -536,11 +655,17 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     controllerFuture = null
     mediaController = null
     if (isServiceBound) {
+      boundService?.setSentenceNavigationCallbacks(onNext = null, onPrevious = null)
       runCatching { appContext.unbindService(serviceConnection) }
       isServiceBound = false
     }
     boundService = null
     ttsEngineManager.close()
     super.onCleared()
+  }
+
+  companion object {
+    const val MIN_PLAYBACK_SPEED = 0.75f
+    const val MAX_PLAYBACK_SPEED = 2.0f
   }
 }

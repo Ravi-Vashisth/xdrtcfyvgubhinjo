@@ -41,6 +41,7 @@ class SherpaTtsWrapper : Closeable {
   private val nativeMutex = ReentrantLock()
   private var offlineTts: OfflineTts? = null
   private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
+  private var activeModelType: TtsModelType = TtsModelType.KOKORO
 
   val sampleRate: Int
     get() = nativeMutex.withLock { offlineTts?.sampleRate() ?: cachedSampleRate }
@@ -68,6 +69,7 @@ class SherpaTtsWrapper : Closeable {
       try {
         val instance = OfflineTts(assetManager = assetManager, config = ttsConfig)
         offlineTts = instance
+        activeModelType = config.modelType
         cachedSampleRate = instance.sampleRate().takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
         true
       } catch (_: Throwable) {
@@ -84,11 +86,12 @@ class SherpaTtsWrapper : Closeable {
   ): ShortArray? {
     if (text.isBlank()) return null
 
-    val safeSpeed = speed.coerceIn(0.5f, 2.5f)
-    val safeSpeakerId = speakerId.coerceAtLeast(0)
-
     return nativeMutex.withLock {
       val engine = offlineTts ?: return@withLock null
+      // Keep Kokoro OfflineTts locked at 1.0x for int8 stability; ExoPlayer applies 0.75x–2.0x speed.
+      val safeSpeed = if (activeModelType == TtsModelType.KOKORO) 1.0f else speed.coerceIn(0.5f, 2.5f)
+      val maxSpeakerIdx = (engine.numSpeakers() - 1).coerceAtLeast(0)
+      val safeSpeakerId = speakerId.coerceIn(0, maxSpeakerIdx)
       val generated =
         try {
           engine.generate(text = text, sid = safeSpeakerId, speed = safeSpeed)
@@ -99,10 +102,24 @@ class SherpaTtsWrapper : Closeable {
       val floatSamples = generated.samples
       if (floatSamples.isEmpty()) return@withLock null
 
+      var badSampleCount = 0
+      var nonZeroCount = 0
       val pcm = ShortArray(floatSamples.size)
       for (i in floatSamples.indices) {
-        val clamped = floatSamples[i].coerceIn(-1.0f, 1.0f)
-        pcm[i] = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
+        val raw = floatSamples[i]
+        if (raw.isNaN() || !raw.isFinite()) {
+          badSampleCount++
+          pcm[i] = 0
+        } else {
+          val clamped = raw.coerceIn(-1.0f, 1.0f)
+          val sampleShort = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
+          if (sampleShort != 0.toShort()) nonZeroCount++
+          pcm[i] = sampleShort
+        }
+      }
+      // Reject corrupted or completely silent generations so router can fall back gracefully.
+      if (nonZeroCount == 0 || badSampleCount > floatSamples.size / 20) {
+        return@withLock null
       }
       pcm
     }

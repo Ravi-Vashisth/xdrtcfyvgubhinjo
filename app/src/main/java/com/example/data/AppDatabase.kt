@@ -35,6 +35,9 @@ data class DocumentEntity(
   val lastReadTimestamp: Long = System.currentTimeMillis(),
   val topCropFraction: Float = 0.08f,
   val bottomCropFraction: Float = 0.08f,
+  val readingStyle: String = "AUTO",
+  val speakerId: Int? = null,
+  val playbackSpeed: Float = 1.0f,
 )
 
 @Entity(
@@ -106,6 +109,16 @@ interface DocumentDao {
     bottomFraction: Float,
   )
 
+  @Query(
+    "UPDATE documents SET readingStyle = :readingStyle, speakerId = :speakerId, playbackSpeed = :playbackSpeed WHERE id = :documentId",
+  )
+  suspend fun updateVoicePreferences(
+    documentId: Long,
+    readingStyle: String,
+    speakerId: Int?,
+    playbackSpeed: Float,
+  )
+
   @Query("DELETE FROM documents WHERE id = :documentId")
   suspend fun deleteDocumentById(documentId: Long)
 }
@@ -136,7 +149,7 @@ interface PronunciationRuleDao {
 
 @Database(
   entities = [DocumentEntity::class, AudioBookmarkEntity::class, PronunciationRuleEntity::class],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 @TypeConverters(DocumentTypeConverters::class)
@@ -156,6 +169,15 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_2_3 =
+      object : androidx.room.migration.Migration(2, 3) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE documents ADD COLUMN readingStyle TEXT NOT NULL DEFAULT 'AUTO'")
+          db.execSQL("ALTER TABLE documents ADD COLUMN speakerId INTEGER")
+          db.execSQL("ALTER TABLE documents ADD COLUMN playbackSpeed REAL NOT NULL DEFAULT 1.0")
+        }
+      }
+
     @Volatile
     private var instance: AppDatabase? = null
 
@@ -168,7 +190,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME,
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
               .build()
               .also { instance = it }
         }

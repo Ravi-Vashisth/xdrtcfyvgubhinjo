@@ -22,7 +22,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -167,13 +166,16 @@ fun LibraryScreen(
 
   FolioVoiceTheme(
     dynamicColor = false,
-    highContrast = uiState.isSimpleMode,
+    highContrast = currentThemeState.isSimpleMode,
     themeState = currentThemeState,
   ) {
     LibraryContent(
-      uiState = uiState,
+      uiState = uiState.copy(isSimpleMode = currentThemeState.isSimpleMode),
       miniPlayerState = miniPlayerState,
-      onToggleSimpleMode = viewModel::onToggleSimpleMode,
+      onToggleSimpleMode = {
+        currentThemeState.toggleSimpleMode()
+        viewModel.setSimpleMode(currentThemeState.isSimpleMode)
+      },
       onOpenDocument = { doc ->
         viewModel.onOpenDocument(doc.id)
         onOpenDocument(doc)
@@ -290,6 +292,8 @@ private fun LibraryContent(
                 else MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
               maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f, fill = false),
             )
             Surface(
               shape = RoundedCornerShape(999.dp),
@@ -303,6 +307,7 @@ private fun LibraryContent(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
@@ -599,40 +604,36 @@ private fun BookshelfGridView(
   bottomPadding: androidx.compose.ui.unit.Dp,
   onOpenDocument: (DocumentEntity) -> Unit,
 ) {
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-    val columns = if (maxWidth >= 600.dp) 3 else 2
-
-    LazyVerticalGrid(
-      columns = GridCells.Fixed(columns),
-      modifier = Modifier.fillMaxSize().testTag("library_bookshelf_grid"),
-      contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding),
-      horizontalArrangement = Arrangement.spacedBy(0.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-      if (heroDocument != null) {
-        item(
-          key = "shelf_hero_${heroDocument.id}",
-          span = { GridItemSpan(maxLineSpan) },
-        ) {
-          Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            HeroContinueCard(
-              document = heroDocument,
-              onResume = { onOpenDocument(heroDocument) },
-            )
-          }
+  LazyVerticalGrid(
+    columns = GridCells.Adaptive(minSize = 140.dp),
+    modifier = Modifier.fillMaxSize().testTag("library_bookshelf_grid"),
+    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 8.dp, bottom = bottomPadding),
+    horizontalArrangement = Arrangement.spacedBy(0.dp),
+    verticalArrangement = Arrangement.spacedBy(20.dp),
+  ) {
+    if (heroDocument != null) {
+      item(
+        key = "shelf_hero_${heroDocument.id}",
+        span = { GridItemSpan(maxLineSpan) },
+      ) {
+        Box(modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+          HeroContinueCard(
+            document = heroDocument,
+            onResume = { onOpenDocument(heroDocument) },
+          )
         }
       }
+    }
 
-      items(
-        items = documents,
-        key = { "shelf_${it.id}" },
-      ) { doc ->
-        BookshelfBookCell(
-          document = doc,
-          themeMode = themeMode,
-          onOpen = { onOpenDocument(doc) },
-        )
-      }
+    items(
+      items = documents,
+      key = { "shelf_${it.id}" },
+    ) { doc ->
+      BookshelfBookCell(
+        document = doc,
+        themeMode = themeMode,
+        onOpen = { onOpenDocument(doc) },
+      )
     }
   }
 }
@@ -845,10 +846,10 @@ private fun ProgressBookmarkRibbon(
   modifier: Modifier = Modifier,
 ) {
   Box(
-    modifier = modifier.width(34.dp).height(30.dp),
+    modifier = modifier.widthIn(min = 34.dp).heightIn(min = 30.dp),
     contentAlignment = Alignment.TopCenter,
   ) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
+    Canvas(modifier = Modifier.matchParentSize()) {
       val notchDepth = 7.dp.toPx()
       val path =
         Path().apply {
@@ -877,8 +878,9 @@ private fun ProgressBookmarkRibbon(
           fontWeight = FontWeight.Bold,
         ),
       fontSize = 10.sp,
+      maxLines = 1,
       color = Color(0xFFFFF8EE),
-      modifier = Modifier.padding(top = 4.dp),
+      modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 9.dp),
     )
   }
 }

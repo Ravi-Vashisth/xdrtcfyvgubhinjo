@@ -133,4 +133,14 @@
     <string name="engine_badge_ai">Studio AI</string>
     <string name="engine_badge_loading">Loading AI…</string>
     <string name="engine_badge_system">System Voice</string>
+
+    <string name="reading_style_label">Reading Style</string>
+    <string name="reading_style_auto_detected">Auto • %1$s</string>
+    <string name="voice_override_label">Narration Voice</string>
+    <string name="voice_override_auto">Auto Voice</string>
+    <string name="return_to_audio">Return to audio</string>
+    <string name="default_reading_style_title">Default Reading Style</string>
+    <string name="default_reading_style_subtitle">Applied to newly opened books until you pick a book-specific style.</string>
+    <string name="simple_large_mode_title">Simple Large Mode</string>
+    <string name="simple_large_mode_subtitle">Higher contrast and larger reading surfaces across the app.</string>
 </resources>

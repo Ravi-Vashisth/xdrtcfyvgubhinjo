@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
+import com.example.engine.text.ReadingStyle
+import com.example.engine.text.ReadingStyleEngine
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,9 +22,9 @@ enum class ActiveTtsEngine {
 }
 
 /**
- * Dual-engine TTS coordinator managing instant fallback to Android native [android.speech.tts.TextToSpeech]
- * and automatic background initialization / hot-swapping to Kokoro-82M via sherpa-onnx v2.0+
- * as soon as [VoicePackState.Ready] is emitted.
+ * Dual-engine TTS coordinator managing instant fallback to Android native [android.speech.tts.TextToSpeech],
+ * automatic background initialization / hot-swapping to Kokoro-82M via sherpa-onnx v2.0+,
+ * and document-aware [ReadingStyle] speaker and pause cadence resolution.
  */
 class TtsEngineManager(
   context: Context,
@@ -32,7 +34,36 @@ class TtsEngineManager(
 
   val ttsWrapper = SherpaTtsWrapper()
   val voiceRouter = VoiceEngineRouter(context.applicationContext, ttsWrapper)
-  val synthesisQueue = AudioSynthesisQueue(context.applicationContext, voiceRouter, scope)
+
+  private val _selectedStyle = MutableStateFlow(ReadingStyle.AUTO)
+  val selectedStyle: StateFlow<ReadingStyle> = _selectedStyle.asStateFlow()
+
+  private val _effectiveStyle = MutableStateFlow(ReadingStyle.NARRATOR)
+  val effectiveStyle: StateFlow<ReadingStyle> = _effectiveStyle.asStateFlow()
+
+  private val _manualSpeakerId = MutableStateFlow<Int?>(null)
+  val manualSpeakerId: StateFlow<Int?> = _manualSpeakerId.asStateFlow()
+
+  private val _numSpeakers = MutableStateFlow(0)
+  val numSpeakers: StateFlow<Int> = _numSpeakers.asStateFlow()
+
+  val synthesisQueue =
+    AudioSynthesisQueue(
+      context = context.applicationContext,
+      voiceRouter = voiceRouter,
+      parentScope = scope,
+      speakerIdForChunk = { chunk ->
+        ReadingStyleEngine.resolveSpeakerId(
+          style = _effectiveStyle.value,
+          manualSpeakerId = _manualSpeakerId.value,
+          numSpeakers = ttsWrapper.numSpeakers.coerceAtLeast(1),
+          voiceRole = chunk.voiceRole,
+        )
+      },
+      pauseMsForChunk = { chunk ->
+        ReadingStyleEngine.resolvePostPauseMs(_effectiveStyle.value, chunk)
+      },
+    )
 
   private val _activeEngine = MutableStateFlow(ActiveTtsEngine.SYSTEM_TTS)
   val activeEngine: StateFlow<ActiveTtsEngine> = _activeEngine.asStateFlow()
@@ -41,6 +72,25 @@ class TtsEngineManager(
 
   init {
     observeVoicePackState()
+  }
+
+  fun configureStyleAndVoice(
+    selected: ReadingStyle,
+    documentOpeningText: String,
+    speakerId: Int?,
+    invalidateQueued: Boolean = true,
+  ) {
+    val resolved = ReadingStyleEngine.resolveEffectiveStyle(selected, documentOpeningText)
+    val changed =
+      _selectedStyle.value != selected ||
+        _effectiveStyle.value != resolved ||
+        _manualSpeakerId.value != speakerId
+    _selectedStyle.value = selected
+    _effectiveStyle.value = resolved
+    _manualSpeakerId.value = speakerId
+    if (changed && invalidateQueued) {
+      synthesisQueue.invalidateAheadFromNext()
+    }
   }
 
   private fun observeVoicePackState() {
@@ -60,10 +110,11 @@ class TtsEngineManager(
 
   private fun ensureKokoroInitialized() {
     if (ttsWrapper.isInitialized) {
+      _numSpeakers.value = ttsWrapper.numSpeakers
       _activeEngine.value = ActiveTtsEngine.KOKORO_AI
       return
     }
-    val config = voicePackManager.buildKokoroConfig(numThreads = VoicePackManager.DEFAULT_NUM_THREADS)
+    val config = voicePackManager.buildKokoroConfig(numThreads = VoicePackManager.optimalKokoroThreads())
     if (config == null) {
       _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
       return
@@ -72,7 +123,11 @@ class TtsEngineManager(
     _activeEngine.value = ActiveTtsEngine.LOADING_KOKORO
     val ok = ttsWrapper.initialize(config)
     if (ok) {
-      Log.i(TAG, "Kokoro-82M initialized (${config.numThreads} threads, lexicon=${config.lexiconPath.isNotEmpty()})")
+      _numSpeakers.value = ttsWrapper.numSpeakers
+      Log.i(
+        TAG,
+        "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
+      )
       _activeEngine.value = ActiveTtsEngine.KOKORO_AI
       // Hot-swap next queued sentence to Studio AI Voice without cutting off active playback
       synthesisQueue.invalidateAheadFromNext()
@@ -85,6 +140,7 @@ class TtsEngineManager(
   private fun unloadKokoroIfLoaded() {
     if (ttsWrapper.isInitialized || _activeEngine.value != ActiveTtsEngine.SYSTEM_TTS) {
       ttsWrapper.release()
+      _numSpeakers.value = 0
       _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
       synthesisQueue.invalidateAheadFromNext()
     }

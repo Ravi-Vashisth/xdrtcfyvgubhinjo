@@ -32,6 +32,13 @@ class LibraryRepository(
   suspend fun updateCropFractions(documentId: Long, topFraction: Float, bottomFraction: Float) =
     documentDao.updateCropFractions(documentId, topFraction, bottomFraction)
 
+  suspend fun updateVoicePreferences(
+    documentId: Long,
+    readingStyle: String,
+    speakerId: Int?,
+    playbackSpeed: Float,
+  ) = documentDao.updateVoicePreferences(documentId, readingStyle, speakerId, playbackSpeed)
+
   suspend fun deleteDocument(documentId: Long) = documentDao.deleteDocumentById(documentId)
 
   suspend fun addBookmark(bookmark: AudioBookmarkEntity): Long = bookmarkDao.insertBookmark(bookmark)

@@ -13,6 +13,7 @@ import kotlin.math.roundToLong
  */
 object SpokenTextNormalizer {
 
+  const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
   private const val TABLE_SPOKEN_CUE = "There is a data table here. Tap screen to inspect."
 
   private val spelloutCache = ConcurrentHashMap<String, MessageFormat>()
@@ -47,9 +48,32 @@ object SpokenTextNormalizer {
   private val numberRegex =
     Regex("""(^|[\s(\[=:,;>])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
 
+  private val hyphenLineBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
+  private val standalonePageNumberRegex =
+    Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
+  private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
+  private val sceneDividerLineRegex =
+    Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
+  private val structuredLineStartRegex =
+    Regex("""^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|\[\[SCENE_BREAK]]|There is a data table here\.)""")
+  private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
+  private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
+  private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
+  private val romanChapterRegex =
+    Regex("""\b(Chapter|Part|Act|Book|Ch\.?)\s+([IVXLCDM]+)\b(?!\s+[a-z])""")
+  private val timeRegex =
+    Regex("""(?i)\b(0?\d|1\d|2[0-3]):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?\b""")
+  private val decadeRegex = Regex("""\b(1[89]\d0|20\d0)s\b""")
+  private val indianUnitCurrencyRegex =
+    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+  private val standaloneIndianUnitRegex =
+    Regex("""(?<![A-Za-z0-9.])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""")
+  private val saintAbbrevRegex = Regex("""(?<!\w)St\.(?=\s+[A-Z])""")
   private val trailingUrlPunctuationRegex = Regex("""[.,;:!?]+$""")
   private val multiHorizontalSpaceRegex = Regex("""[ \t]{2,}""")
   private val spaceBeforePunctRegex = Regex("""\s+([.,;:!?])""")
+  private val duplicateCommaRegex = Regex(""",\s*,+""")
+  private val commaBeforePeriodRegex = Regex(""",\s*([.!?])""")
 
   private val abbreviationRules: List<Pair<Regex, String>> =
     listOf(
@@ -70,6 +94,7 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)vol\.(?!\w)""") to "Volume",
       Regex("""(?i)(?<!\w)approx\.(?!\w)""") to "approximately",
       Regex("""(?i)(?<!\w)dept\.(?!\w)""") to "Department",
+      Regex("""(?i)(?<!\w)ch\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Chapter",
       Regex("""(?i)(?<!\w)no\.(?=\s*\d)""") to "Number",
       Regex("""(?i)(?<!\w)pp\.(?=\s*\d)""") to "pages",
       Regex("""(?i)(?<!\w)p\.(?=\s*\d)""") to "page",
@@ -94,11 +119,18 @@ object SpokenTextNormalizer {
     if (rawText.isBlank()) return ""
 
     var text = replaceTableBlocks(rawText)
+    text = dehyphenateAndStripClutter(text)
+    text = unwrapSoftNewlines(text)
     text = stripUrlsAndCitations(text)
     text = applyCustomPronunciations(text, customPronunciations)
+    text = expandRomanChapters(text, locale)
     text = expandAbbreviations(text)
+    text = saintAbbrevRegex.replace(text, "Saint")
+    text = expandIndianShorthand(text, locale)
     text = expandCurrencies(text, locale)
     text = expandPercentages(text, locale)
+    text = expandTimes(text, locale)
+    text = expandDecades(text, locale)
     text = expandIsoDates(text, locale)
     text = expandVersionNumbers(text, locale)
     text = expandOrdinals(text, locale)
@@ -106,7 +138,207 @@ object SpokenTextNormalizer {
     text = wordHyphenDigitRegex.replace(text, "$1 $2")
     text = expandCuedYears(text, locale)
     text = expandNumbers(text, locale)
+    text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
+  }
+
+  private fun dehyphenateAndStripClutter(input: String): String {
+    var text = hyphenLineBreakRegex.replace(input, "$1$2")
+    val cleanedLines =
+      text.lines().mapNotNull { rawLine ->
+        val trimmed = rawLine.trim()
+        when {
+          standalonePageNumberRegex.matches(trimmed) -> null
+          sceneDividerLineRegex.matches(trimmed) -> SCENE_BREAK_MARKER
+          else -> tocDotLeaderRegex.replace(rawLine, "")
+        }
+      }
+    text = cleanedLines.joinToString("\n")
+    return text
+  }
+
+  private fun unwrapSoftNewlines(input: String): String {
+    val lines = input.lines()
+    if (lines.size <= 1) return input
+
+    val paragraphs = mutableListOf<String>()
+    val current = StringBuilder()
+
+    fun flushCurrent() {
+      if (current.isNotEmpty()) {
+        paragraphs.add(current.toString().trim())
+        current.clear()
+      }
+    }
+
+    for (rawLine in lines) {
+      val line = rawLine.trim()
+      if (line.isEmpty()) {
+        flushCurrent()
+        continue
+      }
+      if (line == SCENE_BREAK_MARKER) {
+        flushCurrent()
+        paragraphs.add(SCENE_BREAK_MARKER)
+        continue
+      }
+      if (structuredLineStartRegex.containsMatchIn(line)) {
+        flushCurrent()
+        current.append(line)
+        flushCurrent()
+        continue
+      }
+
+      if (current.isEmpty()) {
+        current.append(line)
+      } else {
+        val lastChar = current[current.length - 1]
+        if (lastChar == '-' && line.first().isLetter()) {
+          current.deleteCharAt(current.length - 1)
+          current.append(line)
+        } else {
+          current.append(' ').append(line)
+        }
+      }
+    }
+    flushCurrent()
+    return paragraphs.joinToString("\n\n")
+  }
+
+  private fun normalizeDialoguePauses(input: String): String {
+    var text = emDashRegex.replace(input, ", ")
+    text = ellipsisEndRegex.replace(text, ".")
+    text = ellipsisMidRegex.replace(text, ", ")
+    text = duplicateCommaRegex.replace(text, ",")
+    text = commaBeforePeriodRegex.replace(text, "$1")
+    return text
+  }
+
+  private fun expandIndianShorthand(input: String, locale: Locale): String {
+    var text =
+      indianUnitCurrencyRegex.replace(input) { match ->
+        val isNegative = match.groupValues[1].isNotEmpty()
+        val symbol = match.groupValues[2]
+        val wholeRaw = match.groupValues[3].replace(",", "")
+        val fracRaw = match.groupValues[4]
+        val unitToken = match.groupValues[5].lowercase(Locale.ROOT).trimEnd('.')
+        val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
+        val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
+        val numericText =
+          if (fracRaw.isNotEmpty()) formatDecimalDigits(wholeValue, fracRaw, locale)
+          else spellCardinal(wholeValue, locale)
+        val scaleWord = indianScaleWord(unitToken, locale)
+        val currencyPlural = currencyUnit(symbol, count = 2, locale = locale)
+        "$negativePrefix$numericText $scaleWord $currencyPlural"
+      }
+
+    text =
+      standaloneIndianUnitRegex.replace(text) { match ->
+        val isNegative = match.groupValues[1].isNotEmpty()
+        val wholeRaw = match.groupValues[2].replace(",", "")
+        val fracRaw = match.groupValues[3]
+        val unitToken = match.groupValues[4].lowercase(Locale.ROOT).trimEnd('.')
+        val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
+        val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
+        val numericText =
+          if (fracRaw.isNotEmpty()) formatDecimalDigits(wholeValue, fracRaw, locale)
+          else spellCardinal(wholeValue, locale)
+        val scaleWord = indianScaleWord(unitToken, locale)
+        "$negativePrefix$numericText $scaleWord"
+      }
+    return text
+  }
+
+  private fun indianScaleWord(unitToken: String, locale: Locale): String {
+    val isCrore = unitToken.startsWith("cr")
+    return if (locale.language == "hi") {
+      if (isCrore) "करोड़" else "लाख"
+    } else {
+      if (isCrore) "crore" else "lakh"
+    }
+  }
+
+  private fun expandRomanChapters(input: String, locale: Locale): String {
+    return romanChapterRegex.replace(input) { match ->
+      val labelRaw = match.groupValues[1]
+      val label = if (labelRaw.equals("Ch.", true) || labelRaw.equals("Ch", true)) "Chapter" else labelRaw
+      val roman = match.groupValues[2]
+      val number = parseRomanNumeral(roman) ?: return@replace match.value
+      "$label ${spellCardinal(number.toLong(), locale)}"
+    }
+  }
+
+  private fun parseRomanNumeral(roman: String): Int? {
+    if (roman.isEmpty()) return null
+    val values =
+      mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
+    var total = 0
+    var prev = 0
+    for (i in roman.length - 1 downTo 0) {
+      val v = values[roman[i]] ?: return null
+      total = if (v < prev) total - v else total + v
+      prev = v
+    }
+    return total.takeIf { it in 1..2000 }
+  }
+
+  private fun expandTimes(input: String, locale: Locale): String {
+    return timeRegex.replace(input) { match ->
+      val hour = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+      val minuteRaw = match.groupValues[2]
+      val minute = minuteRaw.toLongOrNull() ?: return@replace match.value
+      val meridiemRaw = match.groupValues[3]
+      val hasMeridiem = meridiemRaw.isNotBlank()
+      if (!hasMeridiem && hour !in 0..23) return@replace match.value
+
+      val hourSpoken = spellCardinal(hour, locale)
+      val minuteSpoken =
+        when {
+          minute == 0L -> ""
+          minute < 10L -> " oh ${spellCardinal(minute, locale)}"
+          else -> " ${spellCardinal(minute, locale)}"
+        }
+      val meridiemSpoken =
+        when {
+          meridiemRaw.contains('a', ignoreCase = true) -> " A M"
+          meridiemRaw.contains('p', ignoreCase = true) -> " P M"
+          else -> if (minute == 0L) " o'clock" else ""
+        }
+      "$hourSpoken$minuteSpoken$meridiemSpoken"
+    }
+  }
+
+  private fun expandDecades(input: String, locale: Locale): String {
+    return decadeRegex.replace(input) { match ->
+      val yearStart = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+      if (locale.language != "en") {
+        return@replace spellCardinal(yearStart.toLong(), locale)
+      }
+      val century = yearStart / 100
+      val rem = yearStart % 100
+      val centurySpoken =
+        when (century) {
+          18 -> "eighteen"
+          19 -> "nineteen"
+          20 -> if (rem == 0) "two" else "twenty"
+          else -> spellCardinal(century.toLong(), locale)
+        }
+      val decadeSpoken =
+        when (rem) {
+          0 -> if (century == 20) "thousands" else "hundreds"
+          10 -> "tens"
+          20 -> "twenties"
+          30 -> "thirties"
+          40 -> "forties"
+          50 -> "fifties"
+          60 -> "sixties"
+          70 -> "seventies"
+          80 -> "eighties"
+          90 -> "nineties"
+          else -> return@replace match.value
+        }
+      "$centurySpoken $decadeSpoken"
+    }
   }
 
   private fun replaceTableBlocks(input: String): String {

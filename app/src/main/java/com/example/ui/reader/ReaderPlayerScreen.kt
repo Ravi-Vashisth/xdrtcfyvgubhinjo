@@ -1,6 +1,11 @@
 package com.example.ui.reader
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -31,22 +36,30 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -81,8 +94,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -101,6 +116,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -115,10 +131,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.VoicePackState
 import com.example.engine.audio.ActiveTtsEngine
+import com.example.engine.text.ReadingStyle
+import com.example.engine.text.ReadingStyleEngine
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.VoiceRole
 import com.example.ui.common.bouncyClickable
@@ -130,16 +149,25 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
-private val SPEED_PRESETS = listOf(0.8f, 1.0f, 1.2f, 1.5f, 1.8f, 2.0f)
+private val SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val SLEEP_TIMER_PRESETS_MIN = listOf(15, 30, 45)
+private const val AUTO_SCROLL_PAUSE_MS = 5_000L
 
 enum class ReaderLineHeight(val label: String, val multiplier: Float) {
   COMPACT("Compact", 1.2f),
   NORMAL("Normal", 1.45f),
   RELAXED("Relaxed", 1.75f),
+  ;
+
+  companion object {
+    fun fromNameOrNormal(raw: String?): ReaderLineHeight =
+      entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: NORMAL
+  }
 }
 
 data class ReadingAppearance(
@@ -161,6 +189,8 @@ fun ReaderPlayerScreen(
   val onRewind10s = remember(viewModel) { viewModel::onRewind10SecondsClicked }
   val onSentenceClick = remember(viewModel) { viewModel::onSentenceClicked }
   val onSpeedChange = remember(viewModel) { viewModel::onSpeedChange }
+  val onReadingStyleSelected = remember(viewModel) { viewModel::onReadingStyleSelected }
+  val onSpeakerOverrideSelected = remember(viewModel) { viewModel::onSpeakerOverrideSelected }
   val onSetSleepTimer = remember(viewModel) { viewModel::onSetSleepTimer }
   val onSetSleepEndOfChapter = remember(viewModel) { viewModel::onSetSleepEndOfChapter }
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
@@ -178,6 +208,8 @@ fun ReaderPlayerScreen(
     onRewind10SecondsClicked = onRewind10s,
     onSentenceClicked = onSentenceClick,
     onSpeedChange = onSpeedChange,
+    onReadingStyleSelected = onReadingStyleSelected,
+    onSpeakerOverrideSelected = onSpeakerOverrideSelected,
     onSetSleepTimer = onSetSleepTimer,
     onSetSleepEndOfChapter = onSetSleepEndOfChapter,
     onBookmarkQuote = onBookmarkQuote,
@@ -205,6 +237,8 @@ fun ReaderPlayerContent(
   onCropFractionsChanged: (Float, Float) -> Unit,
   onClearStatusMessage: () -> Unit,
   modifier: Modifier = Modifier,
+  onReadingStyleSelected: (ReadingStyle) -> Unit = {},
+  onSpeakerOverrideSelected: (Int?) -> Unit = {},
   voicePackState: VoicePackState = VoicePackState.Ready,
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
@@ -221,6 +255,10 @@ fun ReaderPlayerContent(
       LazyListState(firstVisibleItemIndex = uiState.currentSentenceIndex.coerceAtLeast(0))
     }
   var initialSnappedDocKey by remember(docKey) { mutableStateOf<Any?>(null) }
+  var isAutoScrollPaused by remember(docKey) { mutableStateOf(false) }
+  var lastManualScrollTimeMs by remember(docKey) { mutableLongStateOf(0L) }
+  val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+  val uiScope = rememberCoroutineScope()
   val snackbarHostState = remember { SnackbarHostState() }
   val themeState = LocalAppTheme.current
 
@@ -228,7 +266,11 @@ fun ReaderPlayerContent(
   var showSpeedSheet by remember { mutableStateOf(false) }
   var showSleepSheet by remember { mutableStateOf(false) }
   var showAppearanceSheet by remember { mutableStateOf(false) }
-  var appearance by remember { mutableStateOf(ReadingAppearance()) }
+  val appearance =
+    ReadingAppearance(
+      fontScale = themeState.fontScale,
+      lineHeight = ReaderLineHeight.fromNameOrNormal(themeState.lineSpacing),
+    )
 
   val toggleCropOverlay = remember { { showCropOverlay = !showCropOverlay } }
   val openSpeedSheet = remember { { showSpeedSheet = true } }
@@ -247,8 +289,25 @@ fun ReaderPlayerContent(
     }
   }
 
-  val onPlayPauseWithHaptic = remember(onPlayPauseClicked, haptic) {
+  val context = LocalContext.current
+  val notificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+      // Non-blocking: playback proceeds regardless of notification permission outcome.
+    }
+  var requestedNotificationOnce by remember { mutableStateOf(false) }
+
+  val onPlayPauseWithHaptic = remember(onPlayPauseClicked, haptic, context, uiState.isPlaying, notificationPermissionLauncher) {
     {
+      if (
+        !requestedNotificationOnce &&
+          !uiState.isPlaying &&
+          Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+          ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+      ) {
+        requestedNotificationOnce = true
+        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+      }
       haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
       onPlayPauseClicked()
     }
@@ -293,8 +352,25 @@ fun ReaderPlayerContent(
     onClearStatusMessage()
   }
 
-  LaunchedEffect(docKey, uiState.currentSentenceIndex, uiState.sentencesList.size) {
+  LaunchedEffect(isUserDragging) {
+    if (isUserDragging) {
+      isAutoScrollPaused = true
+      lastManualScrollTimeMs = System.currentTimeMillis()
+    }
+  }
+
+  LaunchedEffect(lastManualScrollTimeMs, isUserDragging) {
+    if (isAutoScrollPaused && !isUserDragging && lastManualScrollTimeMs > 0L) {
+      delay(AUTO_SCROLL_PAUSE_MS)
+      isAutoScrollPaused = false
+    }
+  }
+
+  LaunchedEffect(docKey, uiState.currentSentenceIndex, uiState.sentencesList.size, isAutoScrollPaused) {
     if (uiState.sentencesList.isNotEmpty() && uiState.currentSentenceIndex in uiState.sentencesList.indices) {
+      if (isAutoScrollPaused && initialSnappedDocKey == docKey) {
+        return@LaunchedEffect
+      }
       if (listState.layoutInfo.viewportSize.height == 0) {
         snapshotFlow { listState.layoutInfo.viewportSize.height }
           .filter { it > 0 }
@@ -354,8 +430,10 @@ fun ReaderPlayerContent(
                     ActiveTtsEngine.SYSTEM_TTS -> R.string.engine_badge_system
                   },
                 )
+              val styleTag = uiState.effectiveReadingStyle.label
               val subtitleText =
-                if (commuteTime.isNotEmpty()) "$engineLabel • $commuteTime" else engineLabel
+                if (commuteTime.isNotEmpty()) "$engineLabel • $styleTag • $commuteTime"
+                else "$engineLabel • $styleTag"
               Text(
                 text = subtitleText,
                 style =
@@ -450,7 +528,7 @@ fun ReaderPlayerContent(
         contentColor = themeState.mode.textColor,
         accentColor = themeState.mode.accentColor,
         accentContentColor = themeState.mode.backgroundColor,
-        modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
       )
 
       Box(
@@ -466,7 +544,7 @@ fun ReaderPlayerContent(
         } else {
           LazyColumn(
             state = listState,
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("reader_sentence_list"),
+            modifier = Modifier.widthIn(max = 680.dp).fillMaxSize().testTag("reader_sentence_list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 48.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
@@ -492,13 +570,59 @@ fun ReaderPlayerContent(
         visible = showCropOverlay,
         enter = fadeIn(),
         exit = fadeOut(),
-        modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxSize(),
       ) {
         ManualCropOverlay(
           topCropFraction = uiState.topCropFraction,
           bottomCropFraction = uiState.bottomCropFraction,
           onCropFractionsChanged = onCropFractionsChanged,
         )
+      }
+
+      androidx.compose.animation.AnimatedVisibility(
+        visible = isAutoScrollPaused && uiState.sentencesList.isNotEmpty(),
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = themeState.mode.accentColor,
+          shadowElevation = 6.dp,
+          modifier =
+            Modifier.heightIn(min = 48.dp)
+              .clip(RoundedCornerShape(999.dp))
+              .bouncyClickable(
+                role = Role.Button,
+                onClick = {
+                  isAutoScrollPaused = false
+                  lastManualScrollTimeMs = 0L
+                  uiScope.launch {
+                    centerActiveSentence(listState, uiState.currentSentenceIndex, animate = true)
+                  }
+                },
+              )
+              .testTag("return_to_audio_pill"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PlayArrow,
+              contentDescription = null,
+              tint = themeState.mode.backgroundColor,
+              modifier = Modifier.size(18.dp),
+            )
+            Text(
+              text = stringResource(R.string.return_to_audio),
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = themeState.mode.backgroundColor,
+            )
+          }
+        }
       }
     }
   }
@@ -508,7 +632,23 @@ fun ReaderPlayerContent(
     AppearanceBottomSheet(
       themeState = themeState,
       appearance = appearance,
-      onAppearanceChange = { appearance = it },
+      selectedReadingStyle = uiState.selectedReadingStyle,
+      effectiveReadingStyle = uiState.effectiveReadingStyle,
+      manualSpeakerId = uiState.manualSpeakerId,
+      availableSpeakersCount = uiState.availableSpeakersCount,
+      onAppearanceChange = { updated ->
+        themeState.updateFontScale(updated.fontScale)
+        themeState.updateLineSpacing(updated.lineHeight.name)
+      },
+      onReadingStyleSelected = { style ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onReadingStyleSelected(style)
+        themeState.updateDefaultReadingStyle(style.name)
+      },
+      onSpeakerOverrideSelected = { speakerId ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onSpeakerOverrideSelected(speakerId)
+      },
       onDismiss = closeAppearanceSheet,
     )
   }
@@ -1125,7 +1265,10 @@ private fun BottomPlayerBar(
               ),
           )
         }
-        .padding(start = 16.dp, end = 16.dp, bottom = 24.dp, top = 6.dp),
+        .windowInsetsPadding(
+          WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+        )
+        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 6.dp),
     contentAlignment = Alignment.Center,
   ) {
     Surface(
@@ -1347,7 +1490,13 @@ private fun EmptyReaderState(
 private fun AppearanceBottomSheet(
   themeState: com.example.ui.theme.ThemeState,
   appearance: ReadingAppearance,
+  selectedReadingStyle: ReadingStyle,
+  effectiveReadingStyle: ReadingStyle,
+  manualSpeakerId: Int?,
+  availableSpeakersCount: Int,
   onAppearanceChange: (ReadingAppearance) -> Unit,
+  onReadingStyleSelected: (ReadingStyle) -> Unit,
+  onSpeakerOverrideSelected: (Int?) -> Unit,
   onDismiss: () -> Unit,
 ) {
   ModalBottomSheet(
@@ -1357,8 +1506,9 @@ private fun AppearanceBottomSheet(
     Column(
       modifier =
         Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
           .padding(horizontal = 24.dp, vertical = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(20.dp),
+      verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
       Text(
         text = stringResource(R.string.reading_appearance_title),
@@ -1367,7 +1517,75 @@ private fun AppearanceBottomSheet(
         color = themeState.mode.textColor,
       )
 
-      // 1. Color Theme Swatches (Updates Global ThemeState)
+      // 0. 1-Tap Reading Style & Voice Selector (Persisted per book in Room)
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val styleHeader =
+          if (selectedReadingStyle == ReadingStyle.AUTO) {
+            stringResource(R.string.reading_style_auto_detected, effectiveReadingStyle.label)
+          } else {
+            selectedReadingStyle.label
+          }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            text = stringResource(R.string.reading_style_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = themeState.mode.textColor.copy(alpha = 0.7f),
+          )
+          Text(
+            text = styleHeader,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = themeState.mode.accentColor,
+          )
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(ReadingStyle.entries, key = { it.name }) { style ->
+            val selected = selectedReadingStyle == style
+            FilterChip(
+              selected = selected,
+              onClick = { onReadingStyleSelected(style) },
+              label = { Text(style.label, maxLines = 1) },
+              modifier =
+                Modifier.heightIn(min = 48.dp)
+                  .testTag("reading_style_chip_${style.name.lowercase()}"),
+            )
+          }
+        }
+
+        Text(
+          text = stringResource(R.string.voice_override_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = themeState.mode.textColor.copy(alpha = 0.7f),
+          modifier = Modifier.padding(top = 4.dp),
+        )
+        val effectiveSpeakerCount = availableSpeakersCount.takeIf { it > 0 } ?: 53
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          item(key = "voice_auto") {
+            FilterChip(
+              selected = manualSpeakerId == null,
+              onClick = { onSpeakerOverrideSelected(null) },
+              label = { Text(stringResource(R.string.voice_override_auto), maxLines = 1) },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("voice_chip_auto"),
+            )
+          }
+          items(ReadingStyleEngine.VOICE_OPTIONS, key = { it.key }) { option ->
+            val targetId = option.speakerIdFor(effectiveSpeakerCount)
+            val selected = manualSpeakerId == targetId
+            FilterChip(
+              selected = selected,
+              onClick = { onSpeakerOverrideSelected(targetId) },
+              label = { Text(option.label, maxLines = 1) },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("voice_chip_${option.key}"),
+            )
+          }
+        }
+      }
+
+      // 1. Color Theme Swatches (Updates Global ThemeState + DataStore immediately)
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
           text = stringResource(R.string.theme_palette_label),
@@ -1390,7 +1608,7 @@ private fun AppearanceBottomSheet(
                 ),
               modifier =
                 Modifier.weight(1f)
-                  .height(52.dp)
+                  .heightIn(min = 52.dp)
                   .clip(RoundedCornerShape(12.dp))
                   .clickable { themeState.setThemeMode(appTheme) }
                   .testTag("theme_swatch_${appTheme.name.lowercase()}"),
@@ -1542,10 +1760,10 @@ private fun SpeedPickerBottomSheet(
       }
 
       Slider(
-        value = currentSpeed.coerceIn(0.8f, 2.0f),
+        value = currentSpeed.coerceIn(0.75f, 2.0f),
         onValueChange = onSpeedChange,
-        valueRange = 0.8f..2.0f,
-        steps = 11,
+        valueRange = 0.75f..2.0f,
+        steps = 9,
         modifier = Modifier.fillMaxWidth().testTag("speed_slider"),
       )
 

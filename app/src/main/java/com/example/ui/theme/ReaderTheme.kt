@@ -11,6 +11,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +80,14 @@ enum class AppThemeMode(
 class ThemeState(
   initialMode: AppThemeMode = AppThemeMode.OBSIDIAN,
   initialSimpleMode: Boolean = false,
+  initialFontScale: Float = 1.0f,
+  initialLineSpacing: String = "NORMAL",
+  initialDefaultReadingStyle: String = "AUTO",
+  private val onPersistThemeMode: ((AppThemeMode) -> Unit)? = null,
+  private val onPersistSimpleMode: ((Boolean) -> Unit)? = null,
+  private val onPersistFontScale: ((Float) -> Unit)? = null,
+  private val onPersistLineSpacing: ((String) -> Unit)? = null,
+  private val onPersistDefaultReadingStyle: ((String) -> Unit)? = null,
 ) {
   var mode by mutableStateOf(initialMode)
     private set
@@ -86,17 +95,60 @@ class ThemeState(
   var isSimpleMode by mutableStateOf(initialSimpleMode)
     private set
 
+  var fontScale by mutableFloatStateOf(initialFontScale.coerceIn(0.85f, 1.35f))
+    private set
+
+  var lineSpacing by mutableStateOf(initialLineSpacing)
+    private set
+
+  var defaultReadingStyle by mutableStateOf(initialDefaultReadingStyle)
+    private set
+
+  fun applyPersisted(
+    newMode: AppThemeMode,
+    newSimpleMode: Boolean,
+    newFontScale: Float,
+    newLineSpacing: String,
+    newDefaultReadingStyle: String,
+  ) {
+    mode = newMode
+    isSimpleMode = newSimpleMode
+    fontScale = newFontScale.coerceIn(0.85f, 1.35f)
+    lineSpacing = newLineSpacing
+    defaultReadingStyle = newDefaultReadingStyle
+  }
+
   fun setThemeMode(newMode: AppThemeMode) {
     mode = newMode
+    onPersistThemeMode?.invoke(newMode)
   }
 
   fun toggleSimpleMode() {
-    isSimpleMode = !isSimpleMode
+    val next = !isSimpleMode
+    isSimpleMode = next
+    onPersistSimpleMode?.invoke(next)
   }
 
   @JvmName("updateSimpleMode")
   fun setSimpleMode(enabled: Boolean) {
     isSimpleMode = enabled
+    onPersistSimpleMode?.invoke(enabled)
+  }
+
+  fun updateFontScale(scale: Float) {
+    val clamped = scale.coerceIn(0.85f, 1.35f)
+    fontScale = clamped
+    onPersistFontScale?.invoke(clamped)
+  }
+
+  fun updateLineSpacing(spacing: String) {
+    lineSpacing = spacing
+    onPersistLineSpacing?.invoke(spacing)
+  }
+
+  fun updateDefaultReadingStyle(styleName: String) {
+    defaultReadingStyle = styleName
+    onPersistDefaultReadingStyle?.invoke(styleName)
   }
 }
 

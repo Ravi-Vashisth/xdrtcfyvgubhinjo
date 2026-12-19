@@ -14,15 +14,15 @@ android {
 
   defaultConfig {
     applicationId = "com.aistudio.audioreader.kxzmpq"
-    minSdk = 26
-    targetSdk = 35
+    minSdk = 28
+    targetSdk = 36
     versionCode = 1
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
-      abiFilters += listOf("arm64-v8a")
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
     }
   }
 
@@ -70,7 +70,7 @@ android {
   }
   packaging {
     jniLibs {
-      useLegacyPackaging = true
+      useLegacyPackaging = false
     }
     resources {
       excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
@@ -110,7 +110,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
-  // implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)

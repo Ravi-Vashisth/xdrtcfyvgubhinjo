@@ -81,6 +81,9 @@ import com.example.data.VoicePackManager
 import com.example.security.EntitlementUiState
 import com.example.security.IntegrityAndBillingManager
 import com.example.security.IntegrityStatus
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material3.Switch
+import com.example.engine.text.ReadingStyle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemeState
@@ -188,6 +191,14 @@ fun SettingsPaywallScreen(
 
         item(key = "app_theme_card") {
           AppThemeSelectorCard(themeState = themeState)
+        }
+
+        item(key = "default_reading_style_card") {
+          DefaultReadingStyleCard(themeState = themeState)
+        }
+
+        item(key = "simple_large_mode_card") {
+          SimpleLargeModeCard(themeState = themeState)
         }
 
         item(key = "paywall_card") {
@@ -360,6 +371,77 @@ private fun AppThemeSelectorCard(themeState: ThemeState) {
           }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun DefaultReadingStyleCard(themeState: ThemeState) {
+  val selected = ReadingStyle.fromNameOrAuto(themeState.defaultReadingStyle)
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("settings_default_style_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Text(
+        text = stringResource(R.string.default_reading_style_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+      )
+      Text(
+        text = stringResource(R.string.default_reading_style_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(ReadingStyle.entries, key = { it.name }) { style ->
+          FilterChip(
+            selected = selected == style,
+            onClick = { themeState.updateDefaultReadingStyle(style.name) },
+            label = { Text(style.label, maxLines = 1) },
+            modifier =
+              Modifier.heightIn(min = 48.dp)
+                .testTag("settings_style_chip_${style.name.lowercase()}"),
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun SimpleLargeModeCard(themeState: ThemeState) {
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("settings_simple_mode_card"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+        Text(
+          text = stringResource(R.string.simple_large_mode_title),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+          text = stringResource(R.string.simple_large_mode_subtitle),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+      Switch(
+        checked = themeState.isSimpleMode,
+        onCheckedChange = { themeState.setSimpleMode(it) },
+        modifier = Modifier.testTag("settings_simple_mode_switch"),
+      )
     }
   }
 }

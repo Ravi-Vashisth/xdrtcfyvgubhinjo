@@ -13,6 +13,7 @@ import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -59,6 +60,8 @@ class PlaybackForegroundService : MediaSessionService() {
   private var isForegroundActive = false
   private var activeSentenceIndex: Int = 0
   private var nextSleepEventId: Long = 1L
+  private var onSkipNextSentence: (() -> Unit)? = null
+  private var onSkipPreviousSentence: (() -> Unit)? = null
 
   private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
   val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
@@ -101,8 +104,45 @@ class PlaybackForegroundService : MediaSessionService() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
+    val sessionPlayer =
+      object : ForwardingPlayer(player) {
+        override fun getAvailableCommands(): Player.Commands =
+          super.getAvailableCommands()
+            .buildUpon()
+            .add(Player.COMMAND_SEEK_TO_NEXT)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            .build()
+
+        override fun isCommandAvailable(command: Int): Boolean =
+          when (command) {
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+            else -> super.isCommandAvailable(command)
+          }
+
+        override fun seekToNext() {
+          onSkipNextSentence?.invoke() ?: super.seekToNext()
+        }
+
+        override fun seekToNextMediaItem() {
+          onSkipNextSentence?.invoke() ?: super.seekToNextMediaItem()
+        }
+
+        override fun seekToPrevious() {
+          onSkipPreviousSentence?.invoke() ?: super.seekToPrevious()
+        }
+
+        override fun seekToPreviousMediaItem() {
+          onSkipPreviousSentence?.invoke() ?: super.seekToPreviousMediaItem()
+        }
+      }
+
     val session =
-      MediaSession.Builder(this, player)
+      MediaSession.Builder(this, sessionPlayer)
         .setSessionActivity(sessionIntent)
         .build()
     mediaSession = session
@@ -162,7 +202,7 @@ class PlaybackForegroundService : MediaSessionService() {
     manager.setUsePreviousActionInCompactView(true)
     manager.setUseFastForwardAction(false)
     manager.setUseRewindAction(false)
-    manager.setPlayer(player)
+    manager.setPlayer(sessionPlayer)
     notificationManager = manager
   }
 
@@ -203,6 +243,14 @@ class PlaybackForegroundService : MediaSessionService() {
 
   fun updateActiveSentenceIndex(index: Int) {
     activeSentenceIndex = index.coerceAtLeast(0)
+  }
+
+  fun setSentenceNavigationCallbacks(
+    onNext: (() -> Unit)?,
+    onPrevious: (() -> Unit)?,
+  ) {
+    onSkipNextSentence = onNext
+    onSkipPreviousSentence = onPrevious
   }
 
   fun clearSleepCompletionEvent() {
@@ -337,6 +385,9 @@ class PlaybackForegroundService : MediaSessionService() {
     } catch (_: IllegalStateException) {
       // Covers ForegroundServiceStartNotAllowedException on Android 12+ (API 31+)
       isForegroundActive = false
+    } catch (_: SecurityException) {
+      // Guards against restrictive OEM ROM foreground service policy exceptions
+      isForegroundActive = false
     }
   }
 
@@ -366,8 +417,8 @@ class PlaybackForegroundService : MediaSessionService() {
     const val NOTIFICATION_ID = 1001
     const val NOTIFICATION_CHANNEL_ID = "folio_voice_playback"
 
-    private const val MIN_SPEED = 0.8f
-    private const val MAX_SPEED = 2.2f
+    private const val MIN_SPEED = 0.75f
+    private const val MAX_SPEED = 2.0f
     private const val TIMER_TICK_MS = 1000L
     private const val SLEEP_FADE_DURATION_MS = 12_000L
     private const val SLEEP_FADE_STEPS = 24

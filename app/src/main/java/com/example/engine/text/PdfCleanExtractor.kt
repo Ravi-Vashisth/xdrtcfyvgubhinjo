@@ -33,7 +33,6 @@ object PdfCleanExtractor {
   const val DEFAULT_TOP_CROP_FRACTION = 0.08f
   const val DEFAULT_BOTTOM_CROP_FRACTION = 0.08f
   private const val MIN_PRINTABLE_CHARS = 10
-  private const val MAX_MAIN_MEMORY_BYTES = 8L * 1024L * 1024L
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
 
   private val initLock = Any()
@@ -132,7 +131,7 @@ object PdfCleanExtractor {
 
   private fun createMemoryUsageSetting(appContext: Context): MemoryUsageSetting {
     val scratchDir = File(appContext.cacheDir, SCRATCH_DIR_NAME).apply { mkdirs() }
-    return MemoryUsageSetting.setupMixed(MAX_MAIN_MEMORY_BYTES).setTempDir(scratchDir)
+    return MemoryUsageSetting.setupTempFileOnly().setTempDir(scratchDir)
   }
 
   private suspend fun extractFromDocument(
@@ -333,21 +332,57 @@ object PdfCleanExtractor {
     return sb.toString()
   }
 
+  private const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
+  private val pdfHyphenBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
+  private val standalonePageNumberRegex =
+    Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
+  private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
+  private val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
+  private val bulletOrHeadingLineRegex =
+    Regex("""^\s*(?:#{1,6}\s+|[-*•]\s+|\d+[.)]\s+|Chapter\b|Part\b|Act\b|Book\b)""", RegexOption.IGNORE_CASE)
+  private val sentenceEndCharSet = charArrayOf('.', '!', '?', '।', '॥', ':', '"', '\u201D', '\'')
+
   private fun joinLines(lines: List<String>): String {
     if (lines.isEmpty()) return ""
     val sb = StringBuilder()
-    for (line in lines) {
+    for (rawLine in lines) {
+      val line = rawLine.trim()
+      if (line.isEmpty()) continue
+      if (standalonePageNumberRegex.matches(line)) continue
+
+      val cleanedLine =
+        when {
+          sceneDividerRegex.matches(line) -> SCENE_BREAK_MARKER
+          else -> tocDotLeaderRegex.replace(line, "").trim()
+        }
+      if (cleanedLine.isEmpty()) continue
+
       if (sb.isEmpty()) {
-        sb.append(line)
-      } else if (sb.endsWith("-") && line.firstOrNull()?.isLowerCase() == true) {
+        sb.append(cleanedLine)
+      } else if (cleanedLine == SCENE_BREAK_MARKER || sb.endsWith(SCENE_BREAK_MARKER)) {
+        sb.append("\n\n").append(cleanedLine)
+      } else if (sb.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
         // Rejoin hyphenated words split across PDF line wraps
         sb.deleteCharAt(sb.length - 1)
-        sb.append(line)
+        sb.append(cleanedLine)
+      } else if (shouldStartNewParagraph(sb, cleanedLine)) {
+        sb.append("\n\n").append(cleanedLine)
       } else {
-        sb.append('\n').append(line)
+        sb.append(' ').append(cleanedLine)
       }
     }
-    return sb.toString().trim()
+    return pdfHyphenBreakRegex.replace(sb.toString(), "$1$2").trim()
+  }
+
+  private fun shouldStartNewParagraph(accumulated: StringBuilder, nextLine: String): Boolean {
+    if (bulletOrHeadingLineRegex.containsMatchIn(nextLine)) return true
+    val lastLineStart = accumulated.lastIndexOf('\n').let { if (it < 0) 0 else it + 1 }
+    val prevLine = accumulated.substring(lastLineStart).trim()
+    if (prevLine.isEmpty()) return false
+    val prevEndsSentence = prevLine.last() in sentenceEndCharSet
+    val nextStartsUpper = nextLine.first().isUpperCase()
+    val prevWasShortLine = prevLine.length < 58
+    return prevEndsSentence && nextStartsUpper && prevWasShortLine
   }
 
   private data class TextSegment(
