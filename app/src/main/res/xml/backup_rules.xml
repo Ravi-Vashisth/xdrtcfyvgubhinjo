@@ -1,13 +1,12 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
--->
+<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Back up Room database and DataStore reader preferences -->
+    <include domain="database" path="." />
+    <include domain="file" path="datastore/reader_prefs.preferences_pb" />
+
+    <!-- Exclude large downloaded ONNX weights, ephemeral TTS cache, and Keystore-bound prefs -->
+    <exclude domain="file" path="kokoro/" />
+    <exclude domain="file" path="voices/" />
+    <exclude domain="root" path="cache/tts_cache/" />
+    <exclude domain="sharedpref" path="folio_voice_entitlements.xml" />
 </full-backup-content>

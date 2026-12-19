@@ -1,5 +1,6 @@
 package com.example.engine.text
 
+import com.example.engine.audio.KokoroVoiceCatalog
 import java.util.Locale
 
 enum class CastRole(val label: String) {
@@ -12,15 +13,20 @@ enum class CastRole(val label: String) {
 
 data class CastVoicePreset(
   val key: String,
-  val label: String,
-  val gender: String,
-  val speakerIdV1: Int,
-  val speakerIdV019: Int,
+  private val fallbackV019Key: String = key,
 ) {
+  val label: String
+    get() =
+      KokoroVoiceCatalog.voiceByKey(key, KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT)?.shortLabel
+        ?: key
+
   fun speakerIdFor(numSpeakers: Int): Int {
     val maxIdx = (numSpeakers - 1).coerceAtLeast(0)
-    val raw = if (numSpeakers >= 50) speakerIdV1 else speakerIdV019
-    return raw.coerceIn(0, maxIdx)
+    val meta =
+      KokoroVoiceCatalog.voiceByKey(key, numSpeakers)
+        ?: KokoroVoiceCatalog.voiceByKey(fallbackV019Key, numSpeakers)
+        ?: KokoroVoiceCatalog.voiceByKey(key, KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT)
+    return (meta?.speakerId ?: 0).coerceIn(0, maxIdx)
   }
 }
 
@@ -545,16 +551,16 @@ class CharacterCastEngine {
 
     val CAST_VOICE_PRESETS: List<CastVoicePreset> =
       listOf(
-        CastVoicePreset("af_heart", "Heart (US F)", "Female", speakerIdV1 = 3, speakerIdV019 = 0),
-        CastVoicePreset("af_bella", "Bella (US F)", "Female", speakerIdV1 = 2, speakerIdV019 = 1),
-        CastVoicePreset("af_nova", "Nova (US F)", "Female", speakerIdV1 = 7, speakerIdV019 = 4),
-        CastVoicePreset("bf_emma", "Emma (UK F)", "Female", speakerIdV1 = 21, speakerIdV019 = 7),
-        CastVoicePreset("bf_lily", "Lily (UK F)", "Female", speakerIdV1 = 23, speakerIdV019 = 8),
-        CastVoicePreset("am_adam", "Adam (US M)", "Male", speakerIdV1 = 11, speakerIdV019 = 5),
-        CastVoicePreset("am_michael", "Michael (US M)", "Male", speakerIdV1 = 16, speakerIdV019 = 6),
-        CastVoicePreset("am_onyx", "Onyx (US M)", "Male", speakerIdV1 = 17, speakerIdV019 = 5),
-        CastVoicePreset("bm_george", "George (UK M)", "Male", speakerIdV1 = 26, speakerIdV019 = 9),
-        CastVoicePreset("bm_lewis", "Lewis (UK M)", "Male", speakerIdV1 = 27, speakerIdV019 = 10),
+        CastVoicePreset("af_heart"),
+        CastVoicePreset("af_bella"),
+        CastVoicePreset("af_nova", fallbackV019Key = "af_sarah"),
+        CastVoicePreset("bf_emma"),
+        CastVoicePreset("bf_lily", fallbackV019Key = "bf_isabella"),
+        CastVoicePreset("am_adam"),
+        CastVoicePreset("am_michael"),
+        CastVoicePreset("am_onyx", fallbackV019Key = "am_adam"),
+        CastVoicePreset("bm_george"),
+        CastVoicePreset("bm_lewis"),
       )
 
     fun isFullCastSuggested(readingStyle: ReadingStyle): Boolean =
@@ -608,9 +614,9 @@ class CharacterCastEngine {
     }
 
     fun labelForSpeakerId(speakerId: Int, numSpeakers: Int): String {
-      val safeCount = numSpeakers.takeIf { it > 0 } ?: 53
+      val safeCount = numSpeakers.takeIf { it > 0 } ?: KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT
       val clamped = clampSpeakerId(speakerId, safeCount)
-      return com.example.engine.audio.KokoroVoiceCatalog.displayLabelFor(clamped, safeCount)
+      return KokoroVoiceCatalog.displayLabelFor(clamped, safeCount)
     }
   }
 }

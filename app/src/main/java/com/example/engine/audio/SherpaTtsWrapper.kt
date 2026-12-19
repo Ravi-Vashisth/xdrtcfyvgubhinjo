@@ -384,6 +384,19 @@ object KokoroVoiceCatalog {
       KokoroVoiceMeta(10, "bm_lewis", "Lewis", "UK", "Male", KokoroVoiceGroup.UK_MALE),
     )
 
+  const val DEFAULT_SPEAKER_COUNT: Int = 53
+
+  private val V1_BY_KEY: Map<String, KokoroVoiceMeta> by lazy { V1_VOICES.associateBy { it.key } }
+  private val V019_BY_KEY: Map<String, KokoroVoiceMeta> by lazy { V019_VOICES.associateBy { it.key } }
+
+  fun voiceByKey(key: String, numSpeakers: Int): KokoroVoiceMeta? =
+    if (numSpeakers in 1..V019_VOICES.size) {
+      V019_BY_KEY[key]?.takeIf { it.speakerId < numSpeakers }
+    } else {
+      val limit = if (numSpeakers > 0) numSpeakers else V1_VOICES.size
+      V1_BY_KEY[key]?.takeIf { it.speakerId < limit }
+    }
+
   fun voicesForSpeakerCount(numSpeakers: Int): List<KokoroVoiceMeta> {
     if (numSpeakers <= 0) return V1_VOICES
     if (numSpeakers <= V019_VOICES.size) {

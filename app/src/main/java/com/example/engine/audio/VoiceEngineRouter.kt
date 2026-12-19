@@ -56,13 +56,18 @@ class VoiceEngineRouter(
 
   private val isTtsReady = AtomicBoolean(false)
   private val isTtsFailed = AtomicBoolean(false)
+  private val isTtsInitializing = AtomicBoolean(false)
   private val pendingUtterances = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
   private val systemTtsMutex = Mutex()
+  private val ttsCacheDir = File(context.applicationContext.cacheDir, "tts_cache").apply { mkdirs() }
   private var textToSpeech: TextToSpeech? = null
   private val mainHandler = Handler(Looper.getMainLooper())
 
   @Volatile
   var hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN
+
+  @Volatile
+  var customPronunciationRules: List<SpokenTextNormalizer.PronunciationRule> = emptyList()
 
   @Volatile
   private var offlineHindiVoices: List<Voice> = emptyList()
@@ -74,13 +79,50 @@ class VoiceEngineRouter(
     initializeAndroidTts()
   }
 
+  /**
+   * Eagerly initializes Android `TextToSpeech` and scans `hi-IN` voices once so switching between
+   * English and Hindi pays zero cold-init delay.
+   */
+  fun prewarmAndroidTts() {
+    if (isTtsReady.get()) {
+      refreshSystemHindiVoices()
+      return
+    }
+    initializeAndroidTts()
+  }
+
+  /**
+   * Immediately halts any active Android `TextToSpeech` utterance and fails all awaiting
+   * `synthesizeToFile` waiters so book switches, seeks, and voice switches never bleed audio.
+   */
+  fun stopActiveSynthesis() {
+    val iterator = pendingUtterances.entries.iterator()
+    while (iterator.hasNext()) {
+      val entry = iterator.next()
+      entry.value.complete(false)
+      iterator.remove()
+    }
+    mainHandler.post {
+      runCatching { textToSpeech?.stop() }
+    }
+  }
+
   private fun initializeAndroidTts() {
+    if (isTtsReady.get() || !isTtsInitializing.compareAndSet(false, true)) return
+    isTtsFailed.set(false)
     mainHandler.post {
       try {
         val tts = TextToSpeech(context.applicationContext) { status ->
+          isTtsInitializing.set(false)
           if (status == TextToSpeech.SUCCESS) {
             setupTtsProgressListener()
             isTtsReady.set(true)
+            runCatching {
+              val avail = textToSpeech?.isLanguageAvailable(HINDI_INDIA_LOCALE) ?: TextToSpeech.LANG_MISSING_DATA
+              if (avail >= TextToSpeech.LANG_AVAILABLE) {
+                textToSpeech?.setSpeechRate(1.0f)
+              }
+            }
             refreshSystemHindiVoices()
           } else {
             isTtsFailed.set(true)
@@ -89,6 +131,7 @@ class VoiceEngineRouter(
         }
         textToSpeech = tts
       } catch (_: Throwable) {
+        isTtsInitializing.set(false)
         isTtsFailed.set(true)
         _systemHindiVoiceStatus.value = SystemHindiVoiceStatus(isChecked = true)
       }
@@ -186,7 +229,10 @@ class VoiceEngineRouter(
     speakerId: Int = 0,
     postPauseMsOverride: Long? = null,
     genderHint: CastGenderHint = CastGenderHint.NEUTRAL,
+    sessionId: Long = 0L,
+    isSessionActive: (Long) -> Boolean = { true },
   ): File = withContext(Dispatchers.IO) {
+    if (!isSessionActive(sessionId)) return@withContext targetFile
     val preparedText = prepareForSynthesis(chunk.text)
     if (preparedText.isEmpty()) {
       return@withContext generateFallbackSentenceWav(chunk, targetFile, postPauseMsOverride = postPauseMsOverride)
@@ -209,25 +255,43 @@ class VoiceEngineRouter(
           genderHint = genderHint,
           postPauseMsOverride = postPauseMsOverride,
           forceKokoroHindi = false,
+          sessionId = sessionId,
+          isSessionActive = isSessionActive,
         )
+      if (!isSessionActive(sessionId)) {
+        runCatching { tmpFile.delete() }
+        runCatching { targetFile.delete() }
+        return@withContext targetFile
+      }
       if (file != null && file.isFile && file.length() > 44L) {
         return@withContext file
       }
     }
 
+    if (!isSessionActive(sessionId)) return@withContext targetFile
+
     // 2. Android OS built-in TextToSpeech fallback (also primary path for pure Hindi when SYSTEM_HI_IN is selected)
+    val systemText =
+      if (hasDevanagari) SpokenTextNormalizer.cleanForSystemTts(preparedText) else preparedText
     val voiceOverride = if (useSystemHindi || hasDevanagari) pickSystemHindiVoice(speakerId, genderHint) else null
     val ttsFile =
       synthesizeViaAndroidTts(
         chunk = chunk,
-        preparedText = preparedText,
+        preparedText = systemText.ifEmpty { preparedText },
         index = index,
         targetFile = targetFile,
         tmpFile = tmpFile,
         postPauseMsOverride = postPauseMsOverride,
         localeOverride = if (hasDevanagari) HINDI_INDIA_LOCALE else null,
         voiceOverride = voiceOverride,
+        sessionId = sessionId,
+        isSessionActive = isSessionActive,
       )
+    if (!isSessionActive(sessionId)) {
+      runCatching { tmpFile.delete() }
+      runCatching { targetFile.delete() }
+      return@withContext targetFile
+    }
     if (ttsFile != null && ttsFile.isFile && ttsFile.length() > 44L) {
       return@withContext ttsFile
     }
@@ -249,9 +313,20 @@ class VoiceEngineRouter(
     targetFile: File,
     tmpFile: File,
     postPauseMsOverride: Long? = null,
+    sessionId: Long = 0L,
+    isSessionActive: (Long) -> Boolean = { true },
   ): File = withContext(Dispatchers.IO) {
+    if (!isSessionActive(sessionId)) return@withContext targetFile
     if (segments.isEmpty()) {
-      return@withContext synthesizeChunk(chunk, index, targetFile, tmpFile, postPauseMsOverride = postPauseMsOverride)
+      return@withContext synthesizeChunk(
+        chunk = chunk,
+        index = index,
+        targetFile = targetFile,
+        tmpFile = tmpFile,
+        postPauseMsOverride = postPauseMsOverride,
+        sessionId = sessionId,
+        isSessionActive = isSessionActive,
+      )
     }
     if (segments.size == 1) {
       val single = segments[0]
@@ -263,6 +338,8 @@ class VoiceEngineRouter(
         speakerId = single.speakerId,
         postPauseMsOverride = postPauseMsOverride,
         genderHint = single.genderHint,
+        sessionId = sessionId,
+        isSessionActive = isSessionActive,
       )
     }
 
@@ -271,6 +348,10 @@ class VoiceEngineRouter(
       try {
         val pcmSegments = mutableListOf<AudioDspProcessor.PcmSegment>()
         for ((segIdx, segment) in segments.withIndex()) {
+          if (!isSessionActive(sessionId)) {
+            runCatching { tmpFile.delete() }
+            return@withContext targetFile
+          }
           val prepared = prepareForSynthesis(segment.text)
           if (prepared.isEmpty()) continue
           val hasDevanagari = HindiDevanagariG2p.containsDevanagari(prepared)
@@ -284,17 +365,23 @@ class VoiceEngineRouter(
                   sampleRate = targetSampleRate,
                   index = index * 100 + segIdx,
                   forceKokoroHindi = false,
+                  sessionId = sessionId,
+                  isSessionActive = isSessionActive,
                 )
               else -> {
+                val systemText =
+                  if (hasDevanagari) SpokenTextNormalizer.cleanForSystemTts(prepared).ifEmpty { prepared } else prepared
                 val voiceOverride =
                   if (hasDevanagari) pickSystemHindiVoice(segment.speakerId, segment.genderHint) else null
                 val pcm =
                   synthesizeAndroidTtsPcm(
-                    text = prepared,
+                    text = systemText,
                     locale = if (hasDevanagari) HINDI_INDIA_LOCALE else Locale.US,
                     voiceOverride = voiceOverride,
                     index = index * 100 + segIdx,
                     targetSampleRate = targetSampleRate,
+                    sessionId = sessionId,
+                    isSessionActive = isSessionActive,
                   )
                 if (pcm != null) {
                   listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
@@ -322,6 +409,11 @@ class VoiceEngineRouter(
           }
         }
 
+        if (!isSessionActive(sessionId)) {
+          runCatching { tmpFile.delete() }
+          return@withContext targetFile
+        }
+
         if (pcmSegments.isNotEmpty()) {
           AudioDspProcessor.writeMultiSegmentWav(
             target = tmpFile,
@@ -329,6 +421,7 @@ class VoiceEngineRouter(
             sampleRate = targetSampleRate,
             prePauseMs = chunk.prePauseMs,
             postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
+            applyInlineDsp = true,
           )
           if (tmpFile.renameTo(targetFile) ||
             tmpFile.copyTo(targetFile, overwrite = true).also { tmpFile.delete() }.exists()
@@ -349,6 +442,8 @@ class VoiceEngineRouter(
       return@withContext multiFile
     }
 
+    if (!isSessionActive(sessionId)) return@withContext targetFile
+
     // Fallback: synthesize entire parent chunk via single path so playback never breaks.
     synthesizeChunk(
       chunk = chunk,
@@ -358,6 +453,8 @@ class VoiceEngineRouter(
       speakerId = segments.first().speakerId,
       postPauseMsOverride = postPauseMsOverride,
       genderHint = segments.first().genderHint,
+      sessionId = sessionId,
+      isSessionActive = isSessionActive,
     )
   }
 
@@ -397,37 +494,50 @@ class VoiceEngineRouter(
           genderHint = CastGenderHint.NEUTRAL,
           postPauseMsOverride = 120L,
           forceKokoroHindi = forceKokoro,
+          sessionId = 0L,
+          isSessionActive = { true },
         )
       if (onnxFile != null && onnxFile.isFile && onnxFile.length() > 44L) {
         return@withContext onnxFile
       }
     }
+    val systemText = if (hasDevanagari) SpokenTextNormalizer.cleanForSystemTts(prepared).ifEmpty { prepared } else prepared
     synthesizeViaAndroidTts(
       chunk = chunk,
-      preparedText = prepared,
+      preparedText = systemText,
       index = -1,
       targetFile = targetFile,
       tmpFile = tmpFile,
       postPauseMsOverride = 120L,
       localeOverride = if (hasDevanagari) HINDI_INDIA_LOCALE else null,
       voiceOverride = if (hasDevanagari) pickSystemHindiVoice(speakerId, CastGenderHint.NEUTRAL) else null,
+      sessionId = 0L,
+      isSessionActive = { true },
     )
   }
 
   private fun prepareForSynthesis(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return ""
+    val pronounced =
+      if (customPronunciationRules.isEmpty()) {
+        trimmed
+      } else {
+        SpokenTextNormalizer.applyPronunciationRules(trimmed, customPronunciationRules).trim()
+      }
+    if (pronounced.isEmpty()) return ""
     // Skip pure symbol fragments that cause int8 ONNX NaN artifacts.
-    if (trimmed.none { it.isLetterOrDigit() }) return ""
+    if (pronounced.none { it.isLetterOrDigit() }) return ""
     // Add trailing period to tiny 1–2 word headings/bullets so neural TTS terminates cleanly.
-    val wordCount = trimmed.split(Regex("""\s+""")).count { it.isNotEmpty() }
-    val endsPunct = trimmed.last() in charArrayOf('.', '!', '?', '।', '॥', ',', ';', ':')
-    return if (wordCount <= 3 && !endsPunct) "$trimmed." else trimmed
+    val wordCount = pronounced.split(Regex("""\s+""")).count { it.isNotEmpty() }
+    val endsPunct = pronounced.last() in charArrayOf('.', '!', '?', '।', '॥', ',', ';', ':')
+    return if (wordCount <= 3 && !endsPunct) "$pronounced." else pronounced
   }
 
   /**
    * Splits mixed Hinglish text into Devanagari and English runs so English always renders via
-   * Kokoro Studio AI while Devanagari renders via Indian System Hindi (default) or Kokoro Beta.
+   * Kokoro Studio AI while Devanagari renders via Indian System Hindi (default, raw Devanagari
+   * numbers/₹/punctuation) or Kokoro Beta (with `MessageFormat` Hindi spellout).
    */
   private suspend fun synthesizeTextRuns(
     text: String,
@@ -436,11 +546,12 @@ class VoiceEngineRouter(
     sampleRate: Int,
     index: Int,
     forceKokoroHindi: Boolean,
+    sessionId: Long,
+    isSessionActive: (Long) -> Boolean,
   ): List<AudioDspProcessor.PcmSegment> {
+    if (!isSessionActive(sessionId)) return emptyList()
     if (!HindiDevanagariG2p.containsDevanagari(text)) {
       val pcm = ttsWrapper.synthesize(text, speed = 1.0f, speakerId = speakerId) ?: return emptyList()
-      AudioDspProcessor.normalizeLoudness(pcm)
-      AudioDspProcessor.applyBoundaryFade(pcm, sampleRate = sampleRate, fadeDurationMs = 5)
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
 
@@ -459,17 +570,21 @@ class VoiceEngineRouter(
     var prevWasDevanagari: Boolean? = null
 
     for ((runIdx, run) in runs.withIndex()) {
+      if (!isSessionActive(sessionId)) return emptyList()
       if (run.isDevanagari) {
         if (useSystemHindi) {
-          val normalizedRun = SpokenTextNormalizer.normalize(run.text)
+          // Pass clean Devanagari punctuation/numbers directly to Google/Android hi-IN TTS.
+          val cleanRun = SpokenTextNormalizer.cleanForSystemTts(run.text)
           val voiceOverride = pickSystemHindiVoice(speakerId, genderHint)
           val pcm =
             synthesizeAndroidTtsPcm(
-              text = normalizedRun,
+              text = cleanRun.ifEmpty { run.text },
               locale = HINDI_INDIA_LOCALE,
               voiceOverride = voiceOverride,
               index = index * 10 + runIdx,
               targetSampleRate = sampleRate,
+              sessionId = sessionId,
+              isSessionActive = isSessionActive,
             ) ?: continue
           val pauseBefore =
             when {
@@ -480,6 +595,7 @@ class VoiceEngineRouter(
           segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
           prevWasDevanagari = true
         } else {
+          // Reserve ICU MessageFormat Hindi spellout strictly for Kokoro Hindi Beta (no espeak-ng).
           val normalizedRun = SpokenTextNormalizer.normalize(run.text)
           val phonemeChunks =
             HindiDevanagariG2p.phonemizeToChunks(
@@ -487,14 +603,13 @@ class VoiceEngineRouter(
               supportedCodepoints = supported,
             )
           for (chunkPoints in phonemeChunks) {
+            if (!isSessionActive(sessionId)) return emptyList()
             val pcm =
               ttsWrapper.synthesizePhonemes(
                 codepoints = chunkPoints,
                 speakerId = hindiSid,
                 speed = 1.0f,
               ) ?: continue
-            AudioDspProcessor.normalizeLoudness(pcm)
-            AudioDspProcessor.applyBoundaryFade(pcm, sampleRate = sampleRate, fadeDurationMs = 5)
             val pauseBefore =
               when {
                 segments.isEmpty() -> 0L
@@ -510,8 +625,6 @@ class VoiceEngineRouter(
         if (preparedEnglish.isEmpty()) continue
         val pcm =
           ttsWrapper.synthesize(preparedEnglish, speed = 1.0f, speakerId = speakerId) ?: continue
-        AudioDspProcessor.normalizeLoudness(pcm)
-        AudioDspProcessor.applyBoundaryFade(pcm, sampleRate = sampleRate, fadeDurationMs = 5)
         val pauseBefore = if (segments.isEmpty()) 0L else 40L
         segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
         prevWasDevanagari = false
@@ -530,6 +643,8 @@ class VoiceEngineRouter(
     genderHint: CastGenderHint,
     postPauseMsOverride: Long?,
     forceKokoroHindi: Boolean,
+    sessionId: Long,
+    isSessionActive: (Long) -> Boolean,
   ): File? {
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(preparedText)
     val useSystemHindi = hasDevanagari && !forceKokoroHindi && hindiVoiceEngine == HindiVoiceEngine.SYSTEM_HI_IN
@@ -546,11 +661,13 @@ class VoiceEngineRouter(
           sampleRate = sampleRate,
           index = index,
           forceKokoroHindi = forceKokoroHindi,
+          sessionId = sessionId,
+          isSessionActive = isSessionActive,
         )
-      if (segments.isEmpty()) return null
+      if (!isSessionActive(sessionId) || segments.isEmpty()) return null
 
       if (segments.size == 1) {
-        AudioDspProcessor.writeWavWithPauses(
+        AudioDspProcessor.writeNormalizedFadedWav(
           target = tmpFile,
           pcm = segments[0].pcm,
           sampleRate = sampleRate,
@@ -564,9 +681,14 @@ class VoiceEngineRouter(
           sampleRate = sampleRate,
           prePauseMs = chunk.prePauseMs,
           postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
+          applyInlineDsp = true,
         )
       }
 
+      if (!isSessionActive(sessionId)) {
+        runCatching { tmpFile.delete() }
+        return null
+      }
       if (tmpFile.renameTo(targetFile) || tmpFile.copyTo(targetFile, overwrite = true).also { tmpFile.delete() }.exists()) {
         targetFile
       } else {
@@ -584,10 +706,14 @@ class VoiceEngineRouter(
     voiceOverride: Voice?,
     index: Int,
     targetSampleRate: Int,
+    sessionId: Long,
+    isSessionActive: (Long) -> Boolean,
   ): ShortArray? {
+    if (!isSessionActive(sessionId)) return null
     val prepared = prepareForSynthesis(text)
     if (prepared.isEmpty()) return null
-    val rawTtsFile = File(context.cacheDir, "raw_tts_${System.nanoTime()}_$index.wav")
+    ttsCacheDir.mkdirs()
+    val rawTtsFile = File(ttsCacheDir, "raw_${sessionId}_${System.nanoTime()}_$index.wav")
     return try {
       val ok =
         synthesizeToRawAndroidWav(
@@ -596,27 +722,21 @@ class VoiceEngineRouter(
           voiceOverride = voiceOverride,
           rawTtsFile = rawTtsFile,
           index = index,
+          sessionId = sessionId,
+          isSessionActive = isSessionActive,
         )
-      if (!ok) {
+      if (!ok || !isSessionActive(sessionId)) {
         runCatching { rawTtsFile.delete() }
         return null
       }
       val pcmData = AudioDspProcessor.readPcmFromWav(rawTtsFile)
       runCatching { rawTtsFile.delete() }
       if (pcmData == null || pcmData.pcm.isEmpty()) return null
-      val alignedPcm =
-        AudioDspProcessor.resamplePcm(
-          pcmData = pcmData.pcm,
-          sourceSampleRate = pcmData.sampleRate,
-          targetSampleRate = targetSampleRate,
-        )
-      AudioDspProcessor.normalizeLoudness(alignedPcm)
-      AudioDspProcessor.applyBoundaryFade(
-        alignedPcm,
-        sampleRate = targetSampleRate,
-        fadeDurationMs = 5,
+      AudioDspProcessor.resamplePcm(
+        pcmData = pcmData.pcm,
+        sourceSampleRate = pcmData.sampleRate,
+        targetSampleRate = targetSampleRate,
       )
-      alignedPcm
     } catch (_: Throwable) {
       runCatching { rawTtsFile.delete() }
       null
@@ -632,8 +752,12 @@ class VoiceEngineRouter(
     postPauseMsOverride: Long?,
     localeOverride: Locale? = null,
     voiceOverride: Voice? = null,
+    sessionId: Long = 0L,
+    isSessionActive: (Long) -> Boolean = { true },
   ): File? {
-    val rawTtsFile = File(context.cacheDir, "raw_tts_${System.nanoTime()}_$index.wav")
+    if (!isSessionActive(sessionId)) return null
+    ttsCacheDir.mkdirs()
+    val rawTtsFile = File(ttsCacheDir, "raw_${sessionId}_${System.nanoTime()}_$index.wav")
     val locale =
       localeOverride
         ?: when (chunk.script) {
@@ -649,23 +773,19 @@ class VoiceEngineRouter(
           voiceOverride = voiceOverride,
           rawTtsFile = rawTtsFile,
           index = index,
+          sessionId = sessionId,
+          isSessionActive = isSessionActive,
         )
-      if (!ok) {
+      if (!ok || !isSessionActive(sessionId)) {
         runCatching { rawTtsFile.delete() }
         return null
       }
 
-      // Read PCM from Android TTS WAV, apply loudness normalization and 5ms boundary fade
+      // Stream PCM from Android TTS WAV, then write normalized + 5ms-faded WAV in a single buffered pass.
       val pcmData = AudioDspProcessor.readPcmFromWav(rawTtsFile)
+      runCatching { rawTtsFile.delete() }
       if (pcmData != null && pcmData.pcm.isNotEmpty()) {
-        AudioDspProcessor.normalizeLoudness(pcmData.pcm)
-        AudioDspProcessor.applyBoundaryFade(
-          pcmData.pcm,
-          sampleRate = pcmData.sampleRate,
-          fadeDurationMs = 5,
-        )
-
-        AudioDspProcessor.writeWavWithPauses(
+        AudioDspProcessor.writeNormalizedFadedWav(
           target = tmpFile,
           pcm = pcmData.pcm,
           sampleRate = pcmData.sampleRate,
@@ -673,7 +793,10 @@ class VoiceEngineRouter(
           postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
         )
 
-        runCatching { rawTtsFile.delete() }
+        if (!isSessionActive(sessionId)) {
+          runCatching { tmpFile.delete() }
+          return null
+        }
 
         if (tmpFile.renameTo(targetFile) || tmpFile.copyTo(targetFile, overwrite = true).also { tmpFile.delete() }.exists()) {
           targetFile
@@ -681,13 +804,7 @@ class VoiceEngineRouter(
           null
         }
       } else {
-        // Fallback: apply boundary fade in-place on raw WAV file
-        AudioDspProcessor.applyBoundaryFadeToWavFile(rawTtsFile, fadeDurationMs = 5)
-        if (rawTtsFile.renameTo(targetFile) || rawTtsFile.copyTo(targetFile, overwrite = true).also { rawTtsFile.delete() }.exists()) {
-          targetFile
-        } else {
-          null
-        }
+        null
       }
     } catch (_: Throwable) {
       runCatching { rawTtsFile.delete() }
@@ -702,18 +819,22 @@ class VoiceEngineRouter(
     voiceOverride: Voice?,
     rawTtsFile: File,
     index: Int,
+    sessionId: Long,
+    isSessionActive: (Long) -> Boolean,
   ): Boolean {
     // Wait briefly (up to 1200ms) if TTS is still initializing on app start
     var waitedMs = 0
     while (!isTtsReady.get() && !isTtsFailed.get() && waitedMs < 1200) {
+      if (!isSessionActive(sessionId)) return false
       delay(50)
       waitedMs += 50
     }
-    if (!isTtsReady.get()) return false
+    if (!isTtsReady.get() || !isSessionActive(sessionId)) return false
     val tts = textToSpeech ?: return false
 
     return systemTtsMutex.withLock {
-      val utteranceId = "tts_${UUID.randomUUID()}_$index"
+      if (!isSessionActive(sessionId)) return@withLock false
+      val utteranceId = "tts_${sessionId}_${UUID.randomUUID()}_$index"
       val deferred = CompletableDeferred<Boolean>()
       pendingUtterances[utteranceId] = deferred
 
@@ -745,7 +866,7 @@ class VoiceEngineRouter(
           deferred.await()
         } ?: false
         pendingUtterances.remove(utteranceId)
-        completed && rawTtsFile.isFile && rawTtsFile.length() > 44L
+        completed && isSessionActive(sessionId) && rawTtsFile.isFile && rawTtsFile.length() > 44L
       } catch (_: Throwable) {
         pendingUtterances.remove(utteranceId)
         false

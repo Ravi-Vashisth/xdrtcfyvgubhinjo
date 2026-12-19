@@ -45,6 +45,13 @@ class LibraryRepository(
     castVoiceConfig: String?,
   ) = documentDao.updateFullCastPreferences(documentId, isFullCastEnabled, castVoiceConfig)
 
+  suspend fun updateCleanedContent(
+    documentId: Long,
+    cachedText: String?,
+    cleanedSentences: String?,
+    totalSentences: Int,
+  ) = documentDao.updateCleanedContent(documentId, cachedText, cleanedSentences, totalSentences)
+
   suspend fun deleteDocument(documentId: Long) = documentDao.deleteDocumentById(documentId)
 
   suspend fun addBookmark(bookmark: AudioBookmarkEntity): Long = bookmarkDao.insertBookmark(bookmark)

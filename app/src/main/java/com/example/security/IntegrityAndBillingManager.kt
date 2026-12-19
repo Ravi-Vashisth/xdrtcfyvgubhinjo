@@ -4,15 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
-import android.util.Base64
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.BuildConfig
-import com.google.android.play.core.integrity.IntegrityManagerFactory
-import com.google.android.play.core.integrity.IntegrityServiceException
-import com.google.android.play.core.integrity.IntegrityTokenRequest
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PackageType
@@ -23,20 +19,11 @@ import com.revenuecat.purchases.getOfferingsWith
 import com.revenuecat.purchases.interfaces.Callback
 import com.revenuecat.purchases.purchaseWith
 import com.revenuecat.purchases.restorePurchasesWith
-import java.security.SecureRandom
-import kotlin.coroutines.resume
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.suspendCancellableCoroutine
-
-enum class IntegrityStatus {
-  UNKNOWN,
-  VERIFIED,
-  OFFLINE_GRACE,
-  UNVERIFIED_GRACE,
-}
 
 @Immutable
 data class EntitlementUiState(
@@ -48,25 +35,27 @@ data class EntitlementUiState(
   val isBusy: Boolean = false,
   val lifetimePackage: Package? = null,
   val annualPackage: Package? = null,
-  val integrityStatus: IntegrityStatus = IntegrityStatus.UNKNOWN,
   val statusMessage: String? = null,
 ) {
   val lifetimePriceLabel: String
-    get() = lifetimePackage?.product?.price?.formatted ?: "$29.99"
+    get() =
+      lifetimePackage?.product?.price?.formatted
+        ?: IntegrityAndBillingManager.fallbackLifetimePriceLabel()
 
   val annualPriceLabel: String
-    get() = annualPackage?.product?.price?.formatted ?: "$14.99 / yr"
+    get() =
+      annualPackage?.product?.price?.formatted
+        ?: IntegrityAndBillingManager.fallbackAnnualPriceLabel()
 }
 
 /**
  * Manages RevenueCat Pro entitlements backed by EncryptedSharedPreferences for 100% offline
- * commutes/flights, plus graceful Play Integrity verification that never blocks basic reading.
+ * commutes/flights. Keeps all features unlocked during preview until billing activates at launch.
  */
 class IntegrityAndBillingManager(context: Context) {
 
   private val appContext = context.applicationContext
   private val encryptedPrefs: SharedPreferences = createEncryptedPrefs(appContext)
-  private val integrityManager by lazy { IntegrityManagerFactory.create(appContext) }
 
   private val _state = MutableStateFlow(loadCachedState())
   val state: StateFlow<EntitlementUiState> = _state.asStateFlow()
@@ -162,7 +151,7 @@ class IntegrityAndBillingManager(context: Context) {
             if (it.isBillingConfigured) {
               "Store pricing unavailable offline. Reconnect briefly to complete purchase."
             } else {
-              "Billing key not configured yet. Add REVENUECAT_ANDROID_API_KEY in AI Studio Secrets."
+              PREVIEW_BILLING_MESSAGE
             },
         )
       }
@@ -180,7 +169,7 @@ class IntegrityAndBillingManager(context: Context) {
             if (it.isBillingConfigured) {
               "Store pricing unavailable offline. Reconnect briefly to complete purchase."
             } else {
-              "Billing key not configured yet. Add REVENUECAT_ANDROID_API_KEY in AI Studio Secrets."
+              PREVIEW_BILLING_MESSAGE
             },
         )
       }
@@ -214,7 +203,12 @@ class IntegrityAndBillingManager(context: Context) {
     if (!Purchases.isConfigured) {
       _state.update {
         it.copy(
-          statusMessage = "Offline cache active. Reconnect with Play Store to restore receipts.",
+          statusMessage =
+            if (it.isBillingConfigured) {
+              "Offline cache active. Reconnect with Play Store to restore receipts."
+            } else {
+              PREVIEW_BILLING_MESSAGE
+            },
         )
       }
       return
@@ -237,39 +231,6 @@ class IntegrityAndBillingManager(context: Context) {
         )
       },
     )
-  }
-
-  /**
-   * Requests a Play Integrity attestation token with strict offline-safe fallback:
-   * basic local reading is NEVER blocked when offline or when Play Services are unavailable.
-   */
-  suspend fun verifyIntegrityGracefully(): IntegrityStatus {
-    val nonce = generateNonce()
-    return suspendCancellableCoroutine { continuation ->
-      val request = IntegrityTokenRequest.builder().setNonce(nonce).build()
-      integrityManager
-        .requestIntegrityToken(request)
-        .addOnSuccessListener { response ->
-          val status =
-            if (response.token().isNotBlank()) {
-              IntegrityStatus.VERIFIED
-            } else {
-              IntegrityStatus.UNVERIFIED_GRACE
-            }
-          _state.update { it.copy(integrityStatus = status) }
-          if (continuation.isActive) continuation.resume(status)
-        }
-        .addOnFailureListener { exception ->
-          val status =
-            if (exception is IntegrityServiceException) {
-              IntegrityStatus.OFFLINE_GRACE
-            } else {
-              IntegrityStatus.UNVERIFIED_GRACE
-            }
-          _state.update { it.copy(integrityStatus = status) }
-          if (continuation.isActive) continuation.resume(status)
-        }
-    }
   }
 
   fun clearStatusMessage() {
@@ -338,12 +299,6 @@ class IntegrityAndBillingManager(context: Context) {
     )
   }
 
-  private fun generateNonce(): String {
-    val bytes = ByteArray(32)
-    SecureRandom().nextBytes(bytes)
-    return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-  }
-
   companion object {
     const val PRO_ENTITLEMENT_ID = "pro"
     private const val TAG = "IntegrityBilling"
@@ -353,9 +308,17 @@ class IntegrityAndBillingManager(context: Context) {
     private const val KEY_LAST_VERIFIED_MS = "last_verified_ms"
     private const val PLAY_STORE_PACKAGE = "com.android.vending"
     private const val PLAY_BILLING_ACTION = "com.android.vending.billing.InAppBillingService.BIND"
+    private const val PREVIEW_BILLING_MESSAGE =
+      "Pro features unlocked during preview • Billing activates at launch"
 
     fun hasConfiguredApiKey(): Boolean =
       isValidRevenueCatGoogleKey(BuildConfig.REVENUECAT_ANDROID_API_KEY.trim())
+
+    fun fallbackLifetimePriceLabel(locale: Locale = Locale.getDefault()): String =
+      if (locale.country.equals("IN", ignoreCase = true)) "₹699 Lifetime" else "$29.99 Lifetime"
+
+    fun fallbackAnnualPriceLabel(locale: Locale = Locale.getDefault()): String =
+      if (locale.country.equals("IN", ignoreCase = true)) "₹399 / yr" else "$19.99 / yr"
 
     internal fun isValidRevenueCatGoogleKey(apiKey: String): Boolean =
       apiKey.startsWith("goog_") && apiKey.length >= 16

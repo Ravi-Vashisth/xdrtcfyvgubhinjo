@@ -82,7 +82,6 @@ import com.example.data.VoicePackManager
 import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.security.EntitlementUiState
 import com.example.security.IntegrityAndBillingManager
-import com.example.security.IntegrityStatus
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material3.Switch
 import com.example.engine.text.ReadingStyle
@@ -137,7 +136,6 @@ fun SettingsPaywallScreen(
 
   LaunchedEffect(manager) {
     manager.fetchOfferings()
-    manager.verifyIntegrityGracefully()
   }
 
   LaunchedEffect(entitlementState.statusMessage) {
@@ -531,7 +529,7 @@ private fun PaywallCard(
         ) {
           Button(
             onClick = onBuyLifetime,
-            enabled = !state.isBusy,
+            enabled = state.isBillingConfigured && !state.isBusy,
             shape = RoundedCornerShape(14.dp),
             modifier =
               Modifier.weight(1f).heightIn(min = 54.dp).testTag("buy_lifetime_button"),
@@ -550,7 +548,7 @@ private fun PaywallCard(
 
           OutlinedButton(
             onClick = onBuyAnnual,
-            enabled = !state.isBusy,
+            enabled = state.isBillingConfigured && !state.isBusy,
             shape = RoundedCornerShape(14.dp),
             modifier =
               Modifier.weight(1f).heightIn(min = 54.dp).testTag("buy_annual_button"),
@@ -575,6 +573,7 @@ private fun PaywallCard(
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
+          modifier = Modifier.weight(1f).padding(end = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -586,29 +585,32 @@ private fun PaywallCard(
           )
           Text(
             text =
-              when (state.integrityStatus) {
-                IntegrityStatus.VERIFIED -> stringResource(R.string.integrity_verified)
-                IntegrityStatus.OFFLINE_GRACE,
-                IntegrityStatus.UNVERIFIED_GRACE,
-                IntegrityStatus.UNKNOWN -> stringResource(R.string.integrity_offline_grace)
-              },
+              stringResource(
+                if (!state.isBillingConfigured && !state.isPro) {
+                  R.string.pro_preview_unlocked_status
+                } else {
+                  R.string.pro_offline_verified
+                },
+              ),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
         }
 
-        TextButton(
-          onClick = onRestore,
-          enabled = !state.isBusy,
-          modifier = Modifier.heightIn(min = 48.dp).testTag("restore_purchases_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Restore,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Text(text = stringResource(R.string.pro_restore_purchases))
+        if (state.isBillingConfigured || state.isPro) {
+          TextButton(
+            onClick = onRestore,
+            enabled = !state.isBusy,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("restore_purchases_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Restore,
+              contentDescription = null,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(text = stringResource(R.string.pro_restore_purchases))
+          }
         }
       }
     }

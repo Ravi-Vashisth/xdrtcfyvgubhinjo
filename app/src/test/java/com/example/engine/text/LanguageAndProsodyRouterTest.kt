@@ -135,4 +135,37 @@ class LanguageAndProsodyRouterTest {
     assertEquals("Emma", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(7, 11)?.name)
     assertEquals("Lewis", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(10, 11)?.name)
   }
+
+  @Test
+  fun `SpeechChunkCodec round-trips special characters Devanagari and metadata losslessly`() {
+    val chunks =
+      listOf(
+        SpeechChunk(
+          text = "Chapter One\tOverview\nLine two",
+          speedFactor = 0.93f,
+          prePauseMs = 700L,
+          postPauseMs = 450L,
+          voiceRole = VoiceRole.HEADING,
+          script = ScriptType.LATIN,
+          isParagraphEnd = true,
+          isHeading = true,
+          isSceneOrChapterBreak = true,
+        ),
+        SpeechChunk(
+          text = "“यह ₹500 की किताब है।”",
+          speedFactor = 1.0f,
+          prePauseMs = 120L,
+          postPauseMs = 300L,
+          voiceRole = VoiceRole.DIALOGUE,
+          script = ScriptType.DEVANAGARI,
+          isParagraphEnd = false,
+          isHeading = false,
+          isSceneOrChapterBreak = false,
+        ),
+      )
+
+    val encoded = SpeechChunkCodec.encode(chunks)
+    val decoded = SpeechChunkCodec.decode(encoded)
+    assertEquals(chunks, decoded)
+  }
 }

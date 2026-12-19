@@ -44,6 +44,22 @@ object AudioDspProcessor {
   ): ShortArray {
     if (pcmData.isEmpty() || targetRmsRatio <= 0f) return pcmData
 
+    val gain = computeNormalizationGain(pcmData, targetRmsRatio)
+    if (abs(gain - 1.0) < 0.02) return pcmData
+
+    for (i in pcmData.indices) {
+      val scaled = (pcmData[i] * gain).roundToInt()
+      pcmData[i] = scaled.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    }
+    return pcmData
+  }
+
+  private fun computeNormalizationGain(
+    pcmData: ShortArray,
+    targetRmsRatio: Float = 0.2f,
+  ): Double {
+    if (pcmData.isEmpty() || targetRmsRatio <= 0f) return 1.0
+
     var sumSquares = 0.0
     var peakAbs = 0
 
@@ -55,22 +71,14 @@ object AudioDspProcessor {
       if (mag > peakAbs) peakAbs = mag
     }
 
-    if (peakAbs == 0) return pcmData
-
+    if (peakAbs == 0) return 1.0
     val rms = sqrt(sumSquares / pcmData.size)
-    if (rms < 1e-4) return pcmData
+    if (rms < 1e-4) return 1.0
 
     val desiredGain = targetRmsRatio.toDouble() / rms
     val maxSafeGain = 32767.0 / peakAbs.toDouble()
     val gain = minOf(desiredGain, maxSafeGain, MAX_UPWARD_GAIN)
-
-    if (abs(gain - 1.0) < 0.02) return pcmData
-
-    for (i in pcmData.indices) {
-      val scaled = (pcmData[i] * gain).roundToInt()
-      pcmData[i] = scaled.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-    }
-    return pcmData
+    return if (abs(gain - 1.0) < 0.02) 1.0 else gain
   }
 
   fun generateSilenceWav(
@@ -129,74 +137,160 @@ object AudioDspProcessor {
   )
 
   fun readPcmFromWav(wavFile: java.io.File): WavPcmData? {
-    if (!wavFile.isFile || wavFile.length() < WAV_HEADER_BYTES) return null
+    val fileLen = wavFile.length()
+    if (!wavFile.isFile || fileLen < WAV_HEADER_BYTES) return null
 
     return try {
-      val bytes = wavFile.readBytes()
-      if (bytes.size < WAV_HEADER_BYTES) return null
-      if (bytes[0] != 'R'.code.toByte() || bytes[1] != 'I'.code.toByte() ||
-        bytes[2] != 'F'.code.toByte() || bytes[3] != 'F'.code.toByte() ||
-        bytes[8] != 'W'.code.toByte() || bytes[9] != 'A'.code.toByte() ||
-        bytes[10] != 'V'.code.toByte() || bytes[11] != 'E'.code.toByte()
-      ) {
-        return null
-      }
-
-      var pos = 12
-      var sampleRate = 24000
-      var numChannels = 1
-      var bitsPerSample = 16
-      var dataOffset = -1
-      var dataSize = 0
-
-      while (pos + 8 <= bytes.size) {
-        val chunkId = String(bytes, pos, 4, Charsets.US_ASCII)
-        val chunkSize = readIntLE(bytes, pos + 4)
-        pos += 8
-
-        if (chunkId == "fmt ") {
-          if (chunkSize >= 16) {
-            val formatCode = readShortLE(bytes, pos)
-            if (formatCode.toInt() != 1) return null // Only PCM supported
-            numChannels = readShortLE(bytes, pos + 2).toInt()
-            sampleRate = readIntLE(bytes, pos + 4)
-            bitsPerSample = readShortLE(bytes, pos + 14).toInt()
-          }
-          pos += chunkSize
-        } else if (chunkId == "data") {
-          dataOffset = pos
-          dataSize = minOf(chunkSize, bytes.size - pos)
-          break
-        } else {
-          pos += chunkSize
+      java.io.BufferedInputStream(java.io.FileInputStream(wavFile), 8192).use { input ->
+        val riffHeader = ByteArray(12)
+        if (!readFully(input, riffHeader, 12)) return null
+        if (riffHeader[0] != 'R'.code.toByte() || riffHeader[1] != 'I'.code.toByte() ||
+          riffHeader[2] != 'F'.code.toByte() || riffHeader[3] != 'F'.code.toByte() ||
+          riffHeader[8] != 'W'.code.toByte() || riffHeader[9] != 'A'.code.toByte() ||
+          riffHeader[10] != 'V'.code.toByte() || riffHeader[11] != 'E'.code.toByte()
+        ) {
+          return null
         }
-      }
 
-      if (dataOffset < 0 || dataSize <= 0 || bitsPerSample != 16) return null
-      val bytesPerFrame = numChannels * 2
-      val frameCount = dataSize / bytesPerFrame
-      if (frameCount <= 0) return null
+        val chunkHeader = ByteArray(8)
+        var sampleRate = 24000
+        var numChannels = 1
+        var bitsPerSample = 16
+        var dataSize = -1
+        var bytesRead = 12L
 
-      val pcm = ShortArray(frameCount)
-      val buf = java.nio.ByteBuffer.wrap(bytes, dataOffset, frameCount * bytesPerFrame)
-        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        while (bytesRead + 8L <= fileLen && readFully(input, chunkHeader, 8)) {
+          bytesRead += 8L
+          val chunkId0 = chunkHeader[0].toInt().toChar()
+          val chunkId1 = chunkHeader[1].toInt().toChar()
+          val chunkId2 = chunkHeader[2].toInt().toChar()
+          val chunkId3 = chunkHeader[3].toInt().toChar()
+          val chunkSize = readIntLE(chunkHeader, 4).coerceAtLeast(0)
 
-      if (numChannels == 1) {
-        buf.asShortBuffer().get(pcm)
-      } else {
-        for (i in 0 until frameCount) {
-          val left = buf.short.toInt()
-          var sum = left
-          for (c in 1 until numChannels) {
-            sum += buf.short.toInt()
+          if (chunkId0 == 'f' && chunkId1 == 'm' && chunkId2 == 't' && chunkId3 == ' ') {
+            if (chunkSize >= 16) {
+              val fmtBytes = ByteArray(chunkSize)
+              if (!readFully(input, fmtBytes, chunkSize)) return null
+              bytesRead += chunkSize.toLong()
+              val formatCode = readShortLE(fmtBytes, 0)
+              if (formatCode.toInt() != 1) return null
+              numChannels = readShortLE(fmtBytes, 2).toInt().coerceAtLeast(1)
+              sampleRate = readIntLE(fmtBytes, 4).coerceAtLeast(8000)
+              bitsPerSample = readShortLE(fmtBytes, 14).toInt()
+            } else {
+              skipFully(input, chunkSize.toLong())
+              bytesRead += chunkSize.toLong()
+            }
+          } else if (chunkId0 == 'd' && chunkId1 == 'a' && chunkId2 == 't' && chunkId3 == 'a') {
+            dataSize = minOf(chunkSize.toLong(), (fileLen - bytesRead).coerceAtLeast(0L)).toInt()
+            break
+          } else {
+            skipFully(input, chunkSize.toLong())
+            bytesRead += chunkSize.toLong()
           }
-          pcm[i] = (sum / numChannels).toShort()
         }
-      }
 
-      WavPcmData(pcm = pcm, sampleRate = sampleRate, numChannels = 1)
+        if (dataSize <= 0 || bitsPerSample != 16) return null
+        val bytesPerFrame = numChannels * 2
+        val frameCount = dataSize / bytesPerFrame
+        if (frameCount <= 0) return null
+
+        val pcm = ShortArray(frameCount)
+        val scratch = ByteArray(minOf(dataSize, 8192) / bytesPerFrame * bytesPerFrame)
+        var outIdx = 0
+        var remainingFrames = frameCount
+        while (remainingFrames > 0) {
+          val framesToRead = minOf(remainingFrames, scratch.size / bytesPerFrame)
+          val bytesToRead = framesToRead * bytesPerFrame
+          if (!readFully(input, scratch, bytesToRead)) break
+          var offset = 0
+          if (numChannels == 1) {
+            repeat(framesToRead) {
+              val lo = scratch[offset].toInt() and 0xFF
+              val hi = scratch[offset + 1].toInt()
+              pcm[outIdx++] = ((hi shl 8) or lo).toShort()
+              offset += 2
+            }
+          } else {
+            repeat(framesToRead) {
+              var sum = 0
+              repeat(numChannels) {
+                val lo = scratch[offset].toInt() and 0xFF
+                val hi = scratch[offset + 1].toInt()
+                sum += ((hi shl 8) or lo).toShort().toInt()
+                offset += 2
+              }
+              pcm[outIdx++] = (sum / numChannels).toShort()
+            }
+          }
+          remainingFrames -= framesToRead
+        }
+
+        val finalPcm = if (outIdx == frameCount) pcm else pcm.copyOf(outIdx)
+        if (finalPcm.isEmpty()) null else WavPcmData(pcm = finalPcm, sampleRate = sampleRate, numChannels = 1)
+      }
     } catch (_: Throwable) {
       null
+    }
+  }
+
+  private fun readFully(input: java.io.InputStream, buf: ByteArray, length: Int): Boolean {
+    var total = 0
+    while (total < length) {
+      val read = input.read(buf, total, length - total)
+      if (read < 0) return false
+      total += read
+    }
+    return true
+  }
+
+  private fun skipFully(input: java.io.InputStream, count: Long) {
+    var remaining = count
+    while (remaining > 0L) {
+      val skipped = input.skip(remaining)
+      if (skipped > 0L) {
+        remaining -= skipped
+      } else {
+        if (input.read() < 0) break
+        remaining -= 1L
+      }
+    }
+  }
+
+  /**
+   * Single-buffered-pass WAV writer that applies peak-safety loudness normalization and 5ms
+   * boundary fades inline while encoding 16-bit LE PCM, without mutating [pcm] or allocating
+   * intermediate audio arrays.
+   */
+  fun writeNormalizedFadedWav(
+    target: java.io.File,
+    pcm: ShortArray,
+    sampleRate: Int,
+    prePauseMs: Long = 0L,
+    postPauseMs: Long = 0L,
+    targetRmsRatio: Float = 0.2f,
+    fadeDurationMs: Int = 5,
+  ) {
+    val safeRate = sampleRate.coerceAtLeast(8000)
+    val preBytes = silenceByteCount(prePauseMs, safeRate)
+    val postBytes = silenceByteCount(postPauseMs, safeRate)
+    val totalDataBytes = preBytes + pcm.size * 2 + postBytes
+    val header = buildWavHeader(safeRate, totalDataBytes)
+    val gain = computeNormalizationGain(pcm, targetRmsRatio)
+
+    java.io.BufferedOutputStream(java.io.FileOutputStream(target), 8192).use { out ->
+      out.write(header)
+      writeZeroBytes(out, preBytes)
+      writeEncodedPcm(
+        out = out,
+        pcm = pcm,
+        buffer = ByteArray(minOf(maxOf(pcm.size * 2, 2), 8192)),
+        sampleRate = safeRate,
+        gain = gain,
+        fadeDurationMs = fadeDurationMs,
+      )
+      writeZeroBytes(out, postBytes)
+      out.flush()
     }
   }
 
@@ -210,32 +304,20 @@ object AudioDspProcessor {
     val safeRate = sampleRate.coerceAtLeast(8000)
     val preBytes = silenceByteCount(prePauseMs, safeRate)
     val postBytes = silenceByteCount(postPauseMs, safeRate)
-    val pcmBytes = pcm.size * 2
-    val totalDataBytes = preBytes + pcmBytes + postBytes
-
-    val header = generateSilenceWav(0L, safeRate)
-    writeIntLE(header, 4, 36 + totalDataBytes)
-    writeIntLE(header, 40, totalDataBytes)
+    val totalDataBytes = preBytes + pcm.size * 2 + postBytes
+    val header = buildWavHeader(safeRate, totalDataBytes)
 
     java.io.BufferedOutputStream(java.io.FileOutputStream(target), 8192).use { out ->
       out.write(header)
       writeZeroBytes(out, preBytes)
-
-      val pcmBuffer = ByteArray(minOf(pcmBytes, 8192))
-      var bufPos = 0
-      for (sample in pcm) {
-        val v = sample.toInt()
-        pcmBuffer[bufPos++] = (v and 0xFF).toByte()
-        pcmBuffer[bufPos++] = ((v ushr 8) and 0xFF).toByte()
-        if (bufPos == pcmBuffer.size) {
-          out.write(pcmBuffer, 0, bufPos)
-          bufPos = 0
-        }
-      }
-      if (bufPos > 0) {
-        out.write(pcmBuffer, 0, bufPos)
-      }
-
+      writeEncodedPcm(
+        out = out,
+        pcm = pcm,
+        buffer = ByteArray(minOf(maxOf(pcm.size * 2, 2), 8192)),
+        sampleRate = safeRate,
+        gain = 1.0,
+        fadeDurationMs = 0,
+      )
       writeZeroBytes(out, postBytes)
       out.flush()
     }
@@ -252,6 +334,9 @@ object AudioDspProcessor {
     sampleRate: Int,
     prePauseMs: Long = 0L,
     postPauseMs: Long = 0L,
+    applyInlineDsp: Boolean = false,
+    targetRmsRatio: Float = 0.2f,
+    fadeDurationMs: Int = 5,
   ) {
     val safeRate = sampleRate.coerceAtLeast(8000)
     val preBytes = silenceByteCount(prePauseMs, safeRate)
@@ -261,9 +346,7 @@ object AudioDspProcessor {
       totalDataBytes += silenceByteCount(seg.pauseBeforeMs, safeRate) + seg.pcm.size * 2
     }
 
-    val header = generateSilenceWav(0L, safeRate)
-    writeIntLE(header, 4, 36 + totalDataBytes)
-    writeIntLE(header, 40, totalDataBytes)
+    val header = buildWavHeader(safeRate, totalDataBytes)
 
     java.io.BufferedOutputStream(java.io.FileOutputStream(target), 8192).use { out ->
       out.write(header)
@@ -272,23 +355,72 @@ object AudioDspProcessor {
       val pcmBuffer = ByteArray(8192)
       for (seg in segments) {
         writeZeroBytes(out, silenceByteCount(seg.pauseBeforeMs, safeRate))
-        var bufPos = 0
-        for (sample in seg.pcm) {
-          val v = sample.toInt()
-          pcmBuffer[bufPos++] = (v and 0xFF).toByte()
-          pcmBuffer[bufPos++] = ((v ushr 8) and 0xFF).toByte()
-          if (bufPos == pcmBuffer.size) {
-            out.write(pcmBuffer, 0, bufPos)
-            bufPos = 0
-          }
-        }
-        if (bufPos > 0) {
-          out.write(pcmBuffer, 0, bufPos)
-        }
+        val gain = if (applyInlineDsp) computeNormalizationGain(seg.pcm, targetRmsRatio) else 1.0
+        val fadeMs = if (applyInlineDsp) fadeDurationMs else 0
+        writeEncodedPcm(
+          out = out,
+          pcm = seg.pcm,
+          buffer = pcmBuffer,
+          sampleRate = safeRate,
+          gain = gain,
+          fadeDurationMs = fadeMs,
+        )
       }
 
       writeZeroBytes(out, postBytes)
       out.flush()
+    }
+  }
+
+  private fun buildWavHeader(sampleRate: Int, totalDataBytes: Int): ByteArray {
+    val header = generateSilenceWav(0L, sampleRate)
+    writeIntLE(header, 4, 36 + totalDataBytes)
+    writeIntLE(header, 40, totalDataBytes)
+    return header
+  }
+
+  private fun writeEncodedPcm(
+    out: java.io.OutputStream,
+    pcm: ShortArray,
+    buffer: ByteArray,
+    sampleRate: Int,
+    gain: Double,
+    fadeDurationMs: Int,
+  ) {
+    if (pcm.isEmpty()) return
+    val size = pcm.size
+    val fadeSamples =
+      if (size >= 2 && sampleRate > 0 && fadeDurationMs > 0) {
+        minOf(((sampleRate.toLong() * fadeDurationMs) / 1000L).toInt(), size / 2)
+      } else {
+        0
+      }
+    val fadeDenom = if (fadeSamples > 0) fadeSamples.toDouble() else 1.0
+    val applyGain = abs(gain - 1.0) >= 0.02
+    val lastIdx = size - 1
+    var bufPos = 0
+
+    for (i in 0 until size) {
+      var sample = pcm[i].toDouble()
+      if (applyGain) {
+        sample = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toDouble()
+      }
+      if (fadeSamples > 0) {
+        val distFromEdge = minOf(i, lastIdx - i)
+        if (distFromEdge < fadeSamples) {
+          sample = (sample * (distFromEdge / fadeDenom)).roundToInt().toDouble()
+        }
+      }
+      val v = sample.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+      buffer[bufPos++] = (v and 0xFF).toByte()
+      buffer[bufPos++] = ((v ushr 8) and 0xFF).toByte()
+      if (bufPos >= buffer.size - 1) {
+        out.write(buffer, 0, bufPos)
+        bufPos = 0
+      }
+    }
+    if (bufPos > 0) {
+      out.write(buffer, 0, bufPos)
     }
   }
 

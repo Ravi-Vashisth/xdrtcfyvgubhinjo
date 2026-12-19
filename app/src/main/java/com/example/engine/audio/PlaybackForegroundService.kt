@@ -23,6 +23,7 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.ui.PlayerNotificationManager
 import com.example.MainActivity
 import com.example.R
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -59,6 +60,8 @@ class PlaybackForegroundService : MediaSessionService() {
   private var sleepTimerJob: Job? = null
   private var isForegroundActive = false
   private var activeSentenceIndex: Int = 0
+  private var activeDocumentId: Long = NO_DOCUMENT_ID
+  private val activeSessionId = AtomicLong(0L)
   private var nextSleepEventId: Long = 1L
   private var onSkipNextSentence: (() -> Unit)? = null
   private var onSkipPreviousSentence: (() -> Unit)? = null
@@ -243,8 +246,32 @@ class PlaybackForegroundService : MediaSessionService() {
     exoPlayer?.playbackParameters = PlaybackParameters(clamped, /* pitch= */ 1.0f)
   }
 
-  fun updateActiveSentenceIndex(index: Int) {
+  fun setActiveSessionId(sessionId: Long) {
+    activeSessionId.set(sessionId)
+  }
+
+  fun shouldAcceptSession(sessionId: Long): Boolean = sessionId == activeSessionId.get()
+
+  /**
+   * Immediately stops active playback and clears queued media items while advancing the service's
+   * active [sessionId] so any late callbacks from the previous book/seek are ignored.
+   */
+  fun stopAndClearSession(newSessionId: Long) {
+    activeSessionId.set(newSessionId)
+    exoPlayer?.stop()
+    exoPlayer?.clearMediaItems()
+  }
+
+  fun updateActiveSentenceIndex(
+    index: Int,
+    sessionId: Long? = null,
+    documentId: Long? = null,
+  ) {
+    if (sessionId != null && sessionId != activeSessionId.get()) return
     activeSentenceIndex = index.coerceAtLeast(0)
+    if (documentId != null) {
+      activeDocumentId = documentId
+    }
   }
 
   fun setSentenceNavigationCallbacks(
@@ -272,7 +299,8 @@ class PlaybackForegroundService : MediaSessionService() {
     exoPlayer?.volume = 1.0f
   }
 
-  fun triggerEndOfChapterFade() {
+  fun triggerEndOfChapterFade(sessionId: Long? = null) {
+    if (sessionId != null && sessionId != activeSessionId.get()) return
     if (!_sleepTimerEndOfChapter.value) return
     if (sleepTimerJob?.isActive == true) return
     sleepTimerJob =
@@ -315,12 +343,25 @@ class PlaybackForegroundService : MediaSessionService() {
     exoPlayer?.volume = 1.0f
   }
 
-  fun getSavedWakePosition(): Pair<Int, Long>? {
+  fun getSavedWakePosition(documentId: Long? = null): Pair<Int, Long>? {
     val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     if (!prefs.contains(KEY_WAKE_MEDIA_INDEX)) return null
+    val savedDocId = prefs.getLong(KEY_WAKE_DOCUMENT_ID, NO_DOCUMENT_ID)
+    if (documentId != null && savedDocId != NO_DOCUMENT_ID && savedDocId != documentId) {
+      return null
+    }
     val index = prefs.getInt(KEY_WAKE_MEDIA_INDEX, 0)
     val posMs = prefs.getLong(KEY_WAKE_POSITION_MS, 0L)
     return index to posMs
+  }
+
+  fun clearSavedWakePosition() {
+    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+      .edit()
+      .remove(KEY_WAKE_DOCUMENT_ID)
+      .remove(KEY_WAKE_MEDIA_INDEX)
+      .remove(KEY_WAKE_POSITION_MS)
+      .apply()
   }
 
   private suspend fun executeSleepFadeAndStop() {
@@ -365,6 +406,7 @@ class PlaybackForegroundService : MediaSessionService() {
   private fun saveWakePosition(mediaIndex: Int, positionMs: Long) {
     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
       .edit()
+      .putLong(KEY_WAKE_DOCUMENT_ID, activeDocumentId)
       .putInt(KEY_WAKE_MEDIA_INDEX, mediaIndex)
       .putLong(KEY_WAKE_POSITION_MS, positionMs)
       .apply()
@@ -428,7 +470,9 @@ class PlaybackForegroundService : MediaSessionService() {
     private const val SLEEP_REWIND_SENTENCES = 3
 
     private const val PREFS_NAME = "folio_playback_prefs"
+    private const val KEY_WAKE_DOCUMENT_ID = "wake_document_id"
     private const val KEY_WAKE_MEDIA_INDEX = "wake_media_index"
     private const val KEY_WAKE_POSITION_MS = "wake_position_ms"
+    private const val NO_DOCUMENT_ID = -1L
   }
 }

@@ -1,5 +1,7 @@
 package com.example.engine.text
 
+import com.example.engine.audio.KokoroVoiceCatalog
+
 /**
  * Document-aware narration profiles mapping detected or user-chosen genres
  * to natural cadence timings and Kokoro-82M speaker IDs across v1.0 (53 speakers)
@@ -69,20 +71,24 @@ enum class ReadingStyle(
 }
 
 /**
- * Curated Kokoro-82M speaker options supporting both 53-speaker v1.0 and 11-speaker v0.19 layouts.
+ * Curated Kokoro-82M speaker option backed by [KokoroVoiceCatalog] as single source of truth.
  */
 data class KokoroVoiceOption(
   val key: String,
-  val label: String,
-  val accent: String,
-  val gender: String,
-  val speakerIdV1: Int,
-  val speakerIdV019: Int,
+  private val fallbackV019Key: String = key,
 ) {
+  val label: String
+    get() =
+      KokoroVoiceCatalog.voiceByKey(key, KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT)?.shortLabel
+        ?: key
+
   fun speakerIdFor(numSpeakers: Int): Int {
     val maxIdx = (numSpeakers - 1).coerceAtLeast(0)
-    val raw = if (numSpeakers >= 50) speakerIdV1 else speakerIdV019
-    return raw.coerceIn(0, maxIdx)
+    val meta =
+      KokoroVoiceCatalog.voiceByKey(key, numSpeakers)
+        ?: KokoroVoiceCatalog.voiceByKey(fallbackV019Key, numSpeakers)
+        ?: KokoroVoiceCatalog.voiceByKey(key, KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT)
+    return (meta?.speakerId ?: 0).coerceIn(0, maxIdx)
   }
 }
 
@@ -103,14 +109,14 @@ object ReadingStyleEngine {
 
   val VOICE_OPTIONS: List<KokoroVoiceOption> =
     listOf(
-      KokoroVoiceOption("af_heart", "Heart (US F)", "US", "Female", speakerIdV1 = 3, speakerIdV019 = 0),
-      KokoroVoiceOption("af_bella", "Bella (US F)", "US", "Female", speakerIdV1 = 2, speakerIdV019 = 1),
-      KokoroVoiceOption("af_sarah", "Sarah (US F)", "US", "Female", speakerIdV1 = 9, speakerIdV019 = 3),
-      KokoroVoiceOption("am_michael", "Michael (US M)", "US", "Male", speakerIdV1 = 16, speakerIdV019 = 6),
-      KokoroVoiceOption("am_adam", "Adam (US M)", "US", "Male", speakerIdV1 = 11, speakerIdV019 = 5),
-      KokoroVoiceOption("bf_emma", "Emma (UK F)", "UK", "Female", speakerIdV1 = 21, speakerIdV019 = 7),
-      KokoroVoiceOption("bm_george", "George (UK M)", "UK", "Male", speakerIdV1 = 26, speakerIdV019 = 9),
-    )
+      "af_heart",
+      "af_bella",
+      "af_sarah",
+      "am_michael",
+      "am_adam",
+      "bf_emma",
+      "bm_george",
+    ).map { KokoroVoiceOption(it) }
 
   /**
    * Fast 0ms heuristic classifying the opening ~1,500 chars into the best narration style.

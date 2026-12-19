@@ -20,6 +20,7 @@ enum class DocumentFileType {
   EPUB,
   WEB,
   OCR,
+  NOTE,
 }
 
 @Entity(tableName = "documents")
@@ -40,6 +41,7 @@ data class DocumentEntity(
   val playbackSpeed: Float = 1.0f,
   val isFullCastEnabled: Boolean = false,
   val castVoiceConfig: String? = null,
+  val cleanedSentences: String? = null,
 )
 
 @Entity(
@@ -130,6 +132,16 @@ interface DocumentDao {
     castVoiceConfig: String?,
   )
 
+  @Query(
+    "UPDATE documents SET cachedText = :cachedText, cleanedSentences = :cleanedSentences, totalSentences = :totalSentences WHERE id = :documentId",
+  )
+  suspend fun updateCleanedContent(
+    documentId: Long,
+    cachedText: String?,
+    cleanedSentences: String?,
+    totalSentences: Int,
+  )
+
   @Query("DELETE FROM documents WHERE id = :documentId")
   suspend fun deleteDocumentById(documentId: Long)
 }
@@ -160,7 +172,7 @@ interface PronunciationRuleDao {
 
 @Database(
   entities = [DocumentEntity::class, AudioBookmarkEntity::class, PronunciationRuleEntity::class],
-  version = 4,
+  version = 5,
   exportSchema = false,
 )
 @TypeConverters(DocumentTypeConverters::class)
@@ -197,6 +209,13 @@ abstract class AppDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_4_5 =
+      object : androidx.room.migration.Migration(4, 5) {
+        override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE documents ADD COLUMN cleanedSentences TEXT")
+        }
+      }
+
     @Volatile
     private var instance: AppDatabase? = null
 
@@ -209,7 +228,7 @@ abstract class AppDatabase : RoomDatabase() {
                 AppDatabase::class.java,
                 DATABASE_NAME,
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
               .build()
               .also { instance = it }
         }

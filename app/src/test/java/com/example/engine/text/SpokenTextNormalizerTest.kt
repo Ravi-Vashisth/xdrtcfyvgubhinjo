@@ -122,4 +122,25 @@ class SpokenTextNormalizerTest {
     assertTrue(normalized, normalized.contains("- First bullet item that wraps onto a second line here."))
     assertTrue(normalized, normalized.contains("CHAPTER ONE\n\nDoctor Smith"))
   }
+
+  @Test
+  fun `applies literal and regex pronunciation rules and ignores invalid regex safely`() {
+    val rules =
+      listOf(
+        SpokenTextNormalizer.PronunciationRule(pattern = "Folio", replacement = "FOH-lee-oh", isRegex = false),
+        SpokenTextNormalizer.PronunciationRule(pattern = "v(\\d+)\\.(\\d+)", replacement = "version $1 point $2", isRegex = true),
+        SpokenTextNormalizer.PronunciationRule(pattern = "[unclosed(", replacement = "boom", isRegex = true),
+      )
+
+    val normalized = SpokenTextNormalizer.normalize("Folio v2.1 reads cleanly.", Locale.US, customRules = rules)
+    assertTrue(normalized, normalized.contains("FOH-lee-oh"))
+    assertTrue(normalized, normalized.contains("version two point one"))
+    assertFalse(normalized, normalized.contains("boom"))
+
+    val systemTtsText =
+      SpokenTextNormalizer.cleanForSystemTts("Folio v2.1 costs ₹500.", customRules = rules)
+    assertTrue(systemTtsText, systemTtsText.contains("FOH-lee-oh"))
+    assertTrue(systemTtsText, systemTtsText.contains("version 2 point 1"))
+    assertTrue(systemTtsText, systemTtsText.contains("₹500"))
+  }
 }

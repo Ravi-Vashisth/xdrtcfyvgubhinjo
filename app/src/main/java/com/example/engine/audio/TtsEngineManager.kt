@@ -9,6 +9,7 @@ import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
+import com.example.engine.text.SpokenTextNormalizer
 import java.io.Closeable
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -113,15 +114,26 @@ class TtsEngineManager(
   }
 
   /**
-   * Silently pre-warms Kokoro `OfflineTts` on `Dispatchers.IO` as soon as the Reader loads a book
-   * (if the voice pack is installed) so tapping Play does not pay model-loading delay.
+   * Silently pre-warms BOTH Kokoro `OfflineTts` (when installed) on `Dispatchers.IO` and Android
+   * `TextToSpeech` (`hi-IN`) once on app/reader startup so switching languages pays zero cold-init delay.
    */
-  fun prewarmIfInstalled() {
+  fun prewarmEngines() {
+    voiceRouter.prewarmAndroidTts()
     if (ttsWrapper.isInitialized) return
     if (!voicePackManager.isKokoroInstalled()) return
     scope.launch(Dispatchers.IO) {
       ensureKokoroInitialized()
     }
+  }
+
+  fun prewarmIfInstalled() = prewarmEngines()
+
+  fun startNewSession(bookId: String? = null, requestedSessionId: Long? = null): Long =
+    synthesisQueue.startNewSession(bookId = bookId, requestedSessionId = requestedSessionId)
+
+  fun stopAndReleaseSession() {
+    voiceRouter.stopActiveSynthesis()
+    synthesisQueue.clear()
   }
 
   fun configureStyleAndVoice(
@@ -132,6 +144,7 @@ class TtsEngineManager(
     castConfig: CastVoiceConfig = _castConfig.value,
     resetCastMemory: Boolean = false,
     invalidateQueued: Boolean = true,
+    sessionId: Long? = null,
   ) {
     val resolved = ReadingStyleEngine.resolveEffectiveStyle(selected, documentOpeningText)
     val castChanged =
@@ -150,14 +163,29 @@ class TtsEngineManager(
       castEngine.reset()
     }
     if (changed && invalidateQueued) {
-      synthesisQueue.invalidateAheadFromNext()
+      synthesisQueue.invalidateAheadFromNext(requestedSessionId = sessionId)
     }
   }
 
-  fun setHindiVoiceEngine(engine: HindiVoiceEngine, invalidateQueued: Boolean = true) {
+  fun setHindiVoiceEngine(
+    engine: HindiVoiceEngine,
+    invalidateQueued: Boolean = true,
+    sessionId: Long? = null,
+  ) {
     val changed = _hindiVoiceEngine.value != engine || voiceRouter.hindiVoiceEngine != engine
     _hindiVoiceEngine.value = engine
     voiceRouter.hindiVoiceEngine = engine
+    if (changed && invalidateQueued) {
+      synthesisQueue.invalidateAheadFromNext(requestedSessionId = sessionId)
+    }
+  }
+
+  fun setPronunciationRules(
+    rules: List<SpokenTextNormalizer.PronunciationRule>,
+    invalidateQueued: Boolean = true,
+  ) {
+    val changed = voiceRouter.customPronunciationRules != rules
+    voiceRouter.customPronunciationRules = rules
     if (changed && invalidateQueued) {
       synthesisQueue.invalidateAheadFromNext()
     }

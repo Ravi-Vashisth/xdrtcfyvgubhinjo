@@ -23,6 +23,7 @@
     <string name="sleep_timer_end_of_chapter">End of Chapter</string>
     <string name="sleep_timer_end_of_chapter_short">Chapter</string>
     <string name="sleep_timer_paused_recap">Sleep timer paused • Rewound for context</string>
+    <string name="recalled_60s_back">Recalled 60s back</string>
     <string name="speed_sheet_title">Narration Speed</string>
     <string name="empty_reader_message">Load a PDF or web article to start offline listening.</string>
     <string name="quote_bookmarked">Quote bookmarked</string>
@@ -78,8 +79,7 @@
     <string name="pro_buy_annual">Annual Pro</string>
     <string name="pro_restore_purchases">Restore Purchases</string>
     <string name="pro_offline_verified">Offline Entitlement Cache Ready</string>
-    <string name="integrity_verified">Device integrity verified</string>
-    <string name="integrity_offline_grace">Offline grace active — basic reading unrestricted</string>
+    <string name="pro_preview_unlocked_status">Pro features unlocked during preview • Billing activates at launch</string>
     <string name="dictionary_section_title">Pronunciation Dictionary</string>
     <string name="dictionary_section_subtitle">Override how acronyms, names, or technical terms are spoken.</string>
     <string name="dictionary_word_label">Word</string>
@@ -105,7 +105,10 @@
     <string name="filter_pdfs">PDFs</string>
     <string name="filter_epubs">EPUBs</string>
     <string name="filter_web">Web Links</string>
-    <string name="listening_streak_badge">🎧 15m today</string>
+    <string name="listening_streak_badge">🎧 %1$dm today</string>
+    <string name="listening_streak_with_days">🎧 %1$dm • %2$dd streak</string>
+    <string name="listening_streak_under_min">🎧 &lt;1m today</string>
+    <string name="listening_streak_days_idle">🔥 %1$dd streak</string>
     <string name="min_left">%1$d min left</string>
     <string name="est_duration">🎧 ~%1$d min</string>
     <string name="search_library_placeholder">Search library documents…</string>
@@ -190,4 +193,15 @@
     <string name="hindi_system_voices_missing">No offline hi-IN voice installed yet.</string>
     <string name="hindi_system_install_button">Install Offline Hindi Voice</string>
     <string name="hindi_system_install_unavailable">Voice installer unavailable. Open System Text-to-Speech settings to download Hindi.</string>
+
+    <string name="line_height_compact">Compact</string>
+    <string name="line_height_normal">Normal</string>
+    <string name="line_height_relaxed">Relaxed</string>
+    <string name="reader_finished">Finished</string>
+    <string name="reader_remaining_time_finish">%1$d min remaining • Finishes ~%2$s</string>
+    <string name="cd_stop_voice_preview">Stop voice preview</string>
+    <string name="shelf_source_classic">Folio Classic</string>
+    <string name="shelf_source_web">Web Article</string>
+    <string name="shelf_source_note">Saved Note</string>
+    <string name="shelf_source_scanned">Scanned Page</string>
 </resources>

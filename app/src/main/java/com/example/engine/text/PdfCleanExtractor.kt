@@ -1,7 +1,11 @@
 package com.example.engine.text
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -33,6 +37,7 @@ object PdfCleanExtractor {
   const val DEFAULT_TOP_CROP_FRACTION = 0.08f
   const val DEFAULT_BOTTOM_CROP_FRACTION = 0.08f
   private const val MIN_PRINTABLE_CHARS = 10
+  private const val MAX_OCR_RENDER_DIM = 2048
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
 
   private val initLock = Any()
@@ -111,6 +116,130 @@ object PdfCleanExtractor {
       }
     }
 
+  /**
+   * Extracts PDF text via PdfBox-Android and automatically runs ML Kit OCR on any pages flagged
+   * with [ExtractedPdfPage.isScannedImage] using Android's native [PdfRenderer].
+   * Keeps bitmap allocations bounded for 3–4 GB RAM devices and recycles every bitmap explicitly.
+   */
+  suspend fun extractPagesWithOcrFallback(
+    context: Context,
+    uri: Uri,
+    topCropFraction: Float = DEFAULT_TOP_CROP_FRACTION,
+    bottomCropFraction: Float = DEFAULT_BOTTOM_CROP_FRACTION,
+    onOcrProgress: ((current: Int, total: Int) -> Unit)? = null,
+  ): List<ExtractedPdfPage> =
+    withContext(Dispatchers.IO) {
+      val appContext = context.applicationContext
+      val extracted =
+        extractPages(
+          context = appContext,
+          uri = uri,
+          topCropFraction = topCropFraction,
+          bottomCropFraction = bottomCropFraction,
+        ).toMutableList()
+
+      val scannedIndices =
+        extracted.indices.filter { extracted[it].isScannedImage }
+      if (scannedIndices.isEmpty()) return@withContext extracted
+
+      var tempCopy: File? = null
+      var pfd: ParcelFileDescriptor? = null
+      var renderer: PdfRenderer? = null
+      val ocrExtractor = OcrPageExtractor()
+
+      try {
+        pfd =
+          runCatching { appContext.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
+            ?: run {
+              val copied = File.createTempFile("folio_ocr_", ".pdf", appContext.cacheDir)
+              tempCopy = copied
+              appContext.contentResolver.openInputStream(uri)?.use { input ->
+                copied.outputStream().use { output -> input.copyTo(output) }
+              } ?: return@withContext extracted
+              ParcelFileDescriptor.open(copied, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
+
+        renderer =
+          runCatching { PdfRenderer(pfd) }.getOrNull()
+            ?: run {
+              if (tempCopy == null) {
+                pfd.close()
+                pfd = null
+                val copied = File.createTempFile("folio_ocr_", ".pdf", appContext.cacheDir)
+                tempCopy = copied
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
+                  copied.outputStream().use { output -> input.copyTo(output) }
+                } ?: return@withContext extracted
+                pfd = ParcelFileDescriptor.open(copied, ParcelFileDescriptor.MODE_READ_ONLY)
+                PdfRenderer(pfd!!)
+              } else {
+                return@withContext extracted
+              }
+            }
+
+        val pageCount = renderer.pageCount
+        for ((progressIdx, listIdx) in scannedIndices.withIndex()) {
+          coroutineContext.ensureActive()
+          val pageEntry = extracted[listIdx]
+          val zeroBasedPage = pageEntry.pageNumber - 1
+          if (zeroBasedPage !in 0 until pageCount) continue
+
+          val ocrText =
+            renderAndOcrPage(
+              renderer = renderer,
+              pageIndex = zeroBasedPage,
+              ocrExtractor = ocrExtractor,
+            )
+          if (ocrText.isNotBlank()) {
+            extracted[listIdx] = pageEntry.copy(text = ocrText, isScannedImage = false)
+          }
+          onOcrProgress?.invoke(progressIdx + 1, scannedIndices.size)
+        }
+      } catch (_: Throwable) {
+        // Keep whatever PdfBox extracted if PdfRenderer or OCR fails on a malformed PDF page.
+      } finally {
+        ocrExtractor.close()
+        runCatching { renderer?.close() }
+        runCatching { pfd?.close() }
+        runCatching { tempCopy?.delete() }
+      }
+
+      extracted
+    }
+
+  private suspend fun renderAndOcrPage(
+    renderer: PdfRenderer,
+    pageIndex: Int,
+    ocrExtractor: OcrPageExtractor,
+  ): String {
+    val pdfPage = renderer.openPage(pageIndex)
+    var bitmap: Bitmap? = null
+    return try {
+      val baseW = pdfPage.width.coerceAtLeast(1)
+      val baseH = pdfPage.height.coerceAtLeast(1)
+      val desiredScale = 2.0f
+      val maxDim = maxOf(baseW, baseH) * desiredScale
+      val scale =
+        if (maxDim > MAX_OCR_RENDER_DIM) {
+          MAX_OCR_RENDER_DIM.toFloat() / maxOf(baseW, baseH).toFloat()
+        } else {
+          desiredScale
+        }
+      val targetW = (baseW * scale).toInt().coerceAtLeast(1)
+      val targetH = (baseH * scale).toInt().coerceAtLeast(1)
+
+      bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+      bitmap.eraseColor(Color.WHITE)
+      pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+      runCatching { ocrExtractor.extractTextFromBitmap(bitmap, rotationDegrees = 0) }
+        .getOrDefault("")
+    } finally {
+      bitmap?.takeIf { !it.isRecycled }?.recycle()
+      runCatching { pdfPage.close() }
+    }
+  }
+
   private fun validateCropBounds(
     topCropFraction: Float,
     bottomCropFraction: Float,
@@ -181,7 +310,7 @@ object PdfCleanExtractor {
           skipBottomLines = skipBottomLines,
         )
 
-      val pageText = joinLines(orderedLines)
+      val pageText = TextCleanupHelper.joinLines(orderedLines)
       val printableCount = pageText.count { !it.isWhitespace() && !it.isISOControl() }
 
       pages.add(
@@ -330,138 +459,6 @@ object PdfCleanExtractor {
       prev = glyph
     }
     return sb.toString()
-  }
-
-  private const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
-  private val pdfHyphenBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
-  private val standalonePageNumberRegex =
-    Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
-  private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
-  private val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
-  private val bulletOrListLineRegex =
-    Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
-  private val clearHeadingLineRegex =
-    Regex("""^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b)""", RegexOption.IGNORE_CASE)
-  private val sentenceTerminatorSet = charArrayOf('.', '?', '!', '।', '॥', ':')
-  private val trailingClosersSet = charArrayOf('"', '\u201D', '\'', '\u2019', ')', ']')
-  private val protectedAbbrevSet =
-    setOf(
-      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
-      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
-      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
-    )
-
-  private fun joinLines(lines: List<String>): String {
-    if (lines.isEmpty()) return ""
-    val paragraphs = mutableListOf<String>()
-    val current = StringBuilder()
-
-    fun flushCurrent() {
-      if (current.isNotEmpty()) {
-        paragraphs.add(current.toString().trim())
-        current.clear()
-      }
-    }
-
-    for (rawLine in lines) {
-      val line = rawLine.trim()
-      if (line.isEmpty()) {
-        flushCurrent()
-        continue
-      }
-      if (standalonePageNumberRegex.matches(line)) continue
-
-      val cleanedLine =
-        when {
-          sceneDividerRegex.matches(line) -> SCENE_BREAK_MARKER
-          else -> tocDotLeaderRegex.replace(line, "").trim()
-        }
-      if (cleanedLine.isEmpty()) continue
-
-      if (cleanedLine == SCENE_BREAK_MARKER) {
-        flushCurrent()
-        paragraphs.add(SCENE_BREAK_MARKER)
-        continue
-      }
-
-      if (isClearHeading(cleanedLine)) {
-        flushCurrent()
-        paragraphs.add(cleanedLine)
-        continue
-      }
-
-      if (bulletOrListLineRegex.containsMatchIn(cleanedLine)) {
-        flushCurrent()
-        current.append(cleanedLine)
-        continue
-      }
-
-      if (current.isEmpty()) {
-        current.append(cleanedLine)
-      } else if (current.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
-        // Rejoin hyphenated words split across PDF line wraps
-        current.deleteCharAt(current.length - 1)
-        current.append(cleanedLine)
-      } else if (shouldStartNewParagraph(current.toString(), cleanedLine)) {
-        flushCurrent()
-        current.append(cleanedLine)
-      } else {
-        current.append(' ').append(cleanedLine)
-      }
-    }
-    flushCurrent()
-    return pdfHyphenBreakRegex.replace(paragraphs.joinToString("\n\n"), "$1$2").trim()
-  }
-
-  private fun isClearHeading(line: String): Boolean {
-    if (clearHeadingLineRegex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",")) {
-      return true
-    }
-    if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {
-      var letters = 0
-      var allUpper = true
-      var i = 0
-      while (i < line.length) {
-        val cp = line.codePointAt(i)
-        i += Character.charCount(cp)
-        if (Character.isLetter(cp)) {
-          letters++
-          if (!Character.isUpperCase(cp)) {
-            allUpper = false
-            break
-          }
-        }
-      }
-      if (allUpper && letters >= 2) return true
-    }
-    return false
-  }
-
-  private fun endsWithSentenceTerminator(line: String): Boolean {
-    var idx = line.length - 1
-    while (idx >= 0 && (line[idx].isWhitespace() || line[idx] in trailingClosersSet)) {
-      idx--
-    }
-    if (idx < 0) return false
-    val last = line[idx]
-    if (last !in sentenceTerminatorSet) return false
-    if (last == '.') {
-      val token = line.substring(0, idx + 1).substringAfterLast(' ').lowercase()
-      if (token in protectedAbbrevSet || token.endsWith("e.g.") || token.endsWith("i.e.")) {
-        return false
-      }
-    }
-    return true
-  }
-
-  private fun shouldStartNewParagraph(prevLineRaw: String, nextLine: String): Boolean {
-    if (bulletOrListLineRegex.containsMatchIn(nextLine) || isClearHeading(nextLine)) return true
-    val prevLine = prevLineRaw.trim()
-    if (prevLine.isEmpty()) return false
-    if (!endsWithSentenceTerminator(prevLine)) return false
-    val nextFirst = nextLine.firstOrNull() ?: return false
-    val nextStartsParagraph = nextFirst.isUpperCase() || nextFirst in '\u0900'..'\u097F'
-    return prevLine.endsWith(':') || (nextStartsParagraph && prevLine.length < 58)
   }
 
   private data class TextSegment(

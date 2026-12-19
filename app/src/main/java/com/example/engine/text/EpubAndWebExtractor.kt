@@ -3,7 +3,13 @@ package com.example.engine.text
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.URI
+import java.net.URL
 import java.net.URLDecoder
+import java.util.Locale
 import java.util.zip.ZipFile
 import net.dankito.readability4j.Readability4J
 import org.jsoup.Jsoup
@@ -21,6 +27,96 @@ object EpubAndWebExtractor {
   private const val DEFAULT_BASE_URL = "https://localhost/"
   private const val NOISE_SELECTOR = "script, style, noscript, nav, header, footer, aside, form"
   private const val BLOCK_SELECTOR = "h1, h2, h3, h4, h5, h6, p, li, blockquote"
+  private val EXPLICIT_SCHEME_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
+
+  fun hasExplicitScheme(rawUrl: String): Boolean =
+    EXPLICIT_SCHEME_REGEX.containsMatchIn(rawUrl.trim())
+
+  /**
+   * Validates that [rawUrl] uses http/https and resolves only to public unicast IP addresses.
+   * Rejects loopback, private RFC1918, link-local, CGNAT, multicast, reserved, and IPv6 ULA targets.
+   */
+  fun validatePublicWebUrl(rawUrl: String): URL {
+    val trimmed = rawUrl.trim()
+    val uri = runCatching { URI(trimmed) }.getOrNull()
+      ?: throw IllegalArgumentException("Invalid web link URL")
+    val scheme = uri.scheme?.lowercase(Locale.US)
+    if (scheme != "http" && scheme != "https") {
+      throw IllegalArgumentException("Only http and https web links are supported")
+    }
+    val rawHost = uri.host?.trim()?.takeIf { it.isNotEmpty() }
+      ?: throw IllegalArgumentException("Web link is missing a valid host")
+    val host = rawHost.removePrefix("[").removeSuffix("]")
+    if (isBlockedHostLiteral(host)) {
+      throw IllegalArgumentException("Local and private network links are not allowed")
+    }
+    val addresses =
+      runCatching { InetAddress.getAllByName(host) }
+        .getOrElse { throw IllegalArgumentException("Unable to resolve host: $host", it) }
+    if (addresses.isEmpty() || addresses.any { isBlockedIpAddress(it) }) {
+      throw IllegalArgumentException("Local and private network links are not allowed")
+    }
+    return uri.toURL()
+  }
+
+  internal fun isBlockedHostLiteral(host: String): Boolean {
+    val normalized = host.trim().removePrefix("[").removeSuffix("]").trimEnd('.').lowercase(Locale.US)
+    if (normalized.isEmpty()) return true
+    return normalized == "localhost" ||
+      normalized.endsWith(".localhost") ||
+      normalized.endsWith(".local") ||
+      normalized == "localhost.localdomain" ||
+      normalized == "ip6-localhost" ||
+      normalized == "ip6-loopback"
+  }
+
+  internal fun isBlockedIpAddress(address: InetAddress): Boolean {
+    if (address.isAnyLocalAddress ||
+      address.isLoopbackAddress ||
+      address.isLinkLocalAddress ||
+      address.isSiteLocalAddress ||
+      address.isMulticastAddress
+    ) {
+      return true
+    }
+    return when (address) {
+      is Inet4Address -> isBlockedIpv4Bytes(address.address)
+      is Inet6Address -> {
+        val bytes = address.address
+        // IPv6 Unique Local Address (fc00::/7)
+        if ((bytes[0].toInt() and 0xFE) == 0xFC) return true
+        // IPv4-mapped IPv6 address (::ffff:a.b.c.d)
+        val isIpv4Mapped =
+          bytes.size == 16 &&
+            (0..9).all { bytes[it].toInt() == 0 } &&
+            (bytes[10].toInt() and 0xFF) == 0xFF &&
+            (bytes[11].toInt() and 0xFF) == 0xFF
+        if (isIpv4Mapped) {
+          isBlockedIpv4Bytes(bytes.copyOfRange(12, 16))
+        } else {
+          false
+        }
+      }
+      else -> false
+    }
+  }
+
+  private fun isBlockedIpv4Bytes(bytes: ByteArray): Boolean {
+    if (bytes.size != 4) return true
+    val b0 = bytes[0].toInt() and 0xFF
+    val b1 = bytes[1].toInt() and 0xFF
+    return when {
+      b0 == 0 -> true // 0.0.0.0/8 "this network"
+      b0 == 10 -> true // 10.0.0.0/8 private
+      b0 == 100 && (b1 in 64..127) -> true // 100.64.0.0/10 carrier-grade NAT
+      b0 == 127 -> true // 127.0.0.0/8 loopback
+      b0 == 169 && b1 == 254 -> true // 169.254.0.0/16 link-local / cloud metadata
+      b0 == 172 && (b1 in 16..31) -> true // 172.16.0.0/12 private
+      b0 == 192 && b1 == 168 -> true // 192.168.0.0/16 private
+      b0 >= 224 -> true // 224.0.0.0/4 multicast & 240.0.0.0/4 reserved
+      else -> false
+    }
+  }
 
   fun parseWebUrl(
     html: String,
@@ -150,9 +246,24 @@ object EpubAndWebExtractor {
         .getOrNull()
         ?.let { decoded -> zip.getEntry(decoded) }
 
-  private fun resolveRelativePath(baseDir: String, href: String): String {
-    val cleanHref = href.substringBefore('#').trimStart('/')
-    return if (baseDir.isEmpty()) cleanHref else "$baseDir/$cleanHref"
+  internal fun resolveRelativePath(baseDir: String, href: String): String {
+    val cleanHref = href.substringBefore('#').substringBefore('?').trim()
+    if (cleanHref.isEmpty()) return ""
+    val combined =
+      when {
+        cleanHref.startsWith("/") -> cleanHref.trimStart('/')
+        baseDir.isEmpty() -> cleanHref
+        else -> "${baseDir.trim('/')}/$cleanHref"
+      }
+    val segments = ArrayDeque<String>()
+    for (part in combined.split('/')) {
+      when {
+        part.isEmpty() || part == "." -> continue
+        part == ".." -> if (segments.isNotEmpty()) segments.removeLast()
+        else -> segments.addLast(part)
+      }
+    }
+    return segments.joinToString("/")
   }
 
   private fun isHtmlMediaType(mediaType: String, href: String): Boolean {

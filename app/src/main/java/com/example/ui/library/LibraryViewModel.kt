@@ -13,8 +13,10 @@ import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
 import com.example.data.LibraryRepository
 import com.example.engine.text.EpubAndWebExtractor
+import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
+import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
 import java.net.HttpURLConnection
 import java.net.URI
@@ -147,8 +149,13 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             val extractedText =
               when (resolvedType) {
                 DocumentFileType.PDF ->
-                  PdfCleanExtractor.extractPages(context = appContext, uri = uri)
-                    .joinToString("\n\n") { it.text }
+                  PdfCleanExtractor.extractPagesWithOcrFallback(
+                    context = appContext,
+                    uri = uri,
+                    onOcrProgress = { current, total ->
+                      statusMessage.value = "Running OCR on scanned page $current/$total…"
+                    },
+                  ).joinToString("\n\n") { it.text }
                 DocumentFileType.EPUB ->
                   appContext.contentResolver.openInputStream(uri)?.use { stream ->
                     EpubAndWebExtractor.parseEpub(stream).joinToString("\n\n")
@@ -156,8 +163,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 else -> ""
               }
 
-            val normalized = SpokenTextNormalizer.normalize(extractedText)
-            val chunks = LanguageAndProsodyRouter.route(normalized)
+            val preparedText =
+              if (HindiDevanagariG2p.containsDevanagari(extractedText)) {
+                SpokenTextNormalizer.cleanForSystemTts(extractedText)
+              } else {
+                SpokenTextNormalizer.normalize(extractedText)
+              }
+            val chunks = LanguageAndProsodyRouter.route(preparedText)
+            val encodedSentences = SpeechChunkCodec.encode(chunks)
             val wordCount = countWords(extractedText)
             val headingTitle = extractLeadingHeadingTitle(extractedText)
             val cleanFileTitle = cleanDocumentTitle(rawName, resolvedType)
@@ -170,6 +183,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 fileType = resolvedType,
                 totalSentences = chunks.size.coerceAtLeast(1),
                 wordCount = wordCount,
+                cachedText = extractedText,
+                cleanedSentences = encodedSentences.ifEmpty { null },
               ),
             )
 
@@ -192,9 +207,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     val normalizedUrl =
-      if (trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true)
-      ) {
+      if (EpubAndWebExtractor.hasExplicitScheme(trimmed)) {
         trimmed
       } else {
         "https://$trimmed"
@@ -204,33 +217,42 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       isImporting.value = true
       runCatching {
           withContext(Dispatchers.IO) {
-            val html = fetchWebHtml(normalizedUrl)
+            val fetched = fetchWebHtml(normalizedUrl)
+            val html = fetched.html
+            val finalUrl = fetched.finalUrl
             val extractedText =
               if (html.isNotBlank()) {
-                EpubAndWebExtractor.parseWebUrl(html = html, baseUrl = normalizedUrl)
+                EpubAndWebExtractor.parseWebUrl(html = html, baseUrl = finalUrl)
               } else {
                 ""
               }
 
-            val fallbackTitle = deriveTitleFromUrl(normalizedUrl)
+            val fallbackTitle = deriveTitleFromUrl(finalUrl)
             val articleTitle = extractLeadingHeadingTitle(extractedText) ?: fallbackTitle
             val finalText =
               extractedText.ifBlank {
-                "# $articleTitle\n\nSaved offline link from $normalizedUrl."
+                "# $articleTitle\n\nSaved offline link from $finalUrl."
               }
 
-            val normalized = SpokenTextNormalizer.normalize(finalText)
-            val chunks = LanguageAndProsodyRouter.route(normalized)
+            val preparedText =
+              if (HindiDevanagariG2p.containsDevanagari(finalText)) {
+                SpokenTextNormalizer.cleanForSystemTts(finalText)
+              } else {
+                SpokenTextNormalizer.normalize(finalText)
+              }
+            val chunks = LanguageAndProsodyRouter.route(preparedText)
+            val encodedSentences = SpeechChunkCodec.encode(chunks)
             val wordCount = countWords(finalText)
 
             repository.upsertDocument(
               DocumentEntity(
                 title = articleTitle,
-                sourceUri = normalizedUrl,
+                sourceUri = finalUrl,
                 fileType = DocumentFileType.WEB,
                 totalSentences = chunks.size.coerceAtLeast(1),
                 wordCount = wordCount,
                 cachedText = finalText,
+                cleanedSentences = encodedSentences.ifEmpty { null },
               ),
             )
 
@@ -245,34 +267,151 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
   }
 
+  fun onImportPlainText(rawText: String, suggestedTitle: String? = null) {
+    val cleaned = rawText.trim()
+    if (cleaned.isEmpty()) {
+      statusMessage.value = "Shared note is empty"
+      return
+    }
+    viewModelScope.launch {
+      isImporting.value = true
+      runCatching {
+          withContext(Dispatchers.IO) {
+            val saved =
+              persistTextDocument(
+                rawText = cleaned,
+                fileType = DocumentFileType.NOTE,
+                sourceUri = "note://${System.currentTimeMillis()}",
+                fallbackTitle = suggestedTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "Shared Note",
+                readingStyle = "AUTO",
+              )
+            val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
+            statusMessage.value = "Saved \"${saved.title}\" (~$estMin min)"
+          }
+        }
+        .onFailure { error ->
+          statusMessage.value = error.message ?: "Unable to save shared text"
+        }
+      isImporting.value = false
+    }
+  }
+
+  /**
+   * Persists camera OCR text directly into Room as a [DocumentFileType.OCR] record so scans
+   * appear in the Library, survive leaving Reader, and support persistent bookmarks.
+   */
+  suspend fun saveCameraScanDocument(
+    extractedText: String,
+    defaultReadingStyle: String = "AUTO",
+  ): DocumentEntity? =
+    withContext(Dispatchers.IO) {
+      val cleaned = extractedText.trim()
+      if (cleaned.isEmpty()) return@withContext null
+      persistTextDocument(
+        rawText = cleaned,
+        fileType = DocumentFileType.OCR,
+        sourceUri = "ocr://${System.currentTimeMillis()}",
+        fallbackTitle = "Scanned Page",
+        readingStyle = defaultReadingStyle,
+      )
+    }
+
+  private suspend fun persistTextDocument(
+    rawText: String,
+    fileType: DocumentFileType,
+    sourceUri: String,
+    fallbackTitle: String,
+    readingStyle: String,
+  ): DocumentEntity {
+    val preparedText =
+      if (HindiDevanagariG2p.containsDevanagari(rawText)) {
+        SpokenTextNormalizer.cleanForSystemTts(rawText)
+      } else {
+        SpokenTextNormalizer.normalize(rawText)
+      }
+    val chunks = LanguageAndProsodyRouter.route(preparedText)
+    val encodedSentences = SpeechChunkCodec.encode(chunks)
+    val wordCount = countWords(rawText)
+    val title =
+      extractLeadingHeadingTitle(rawText)
+        ?: deriveTitleFromFirstLine(rawText)
+        ?: fallbackTitle
+
+    val entity =
+      DocumentEntity(
+        title = title,
+        sourceUri = sourceUri,
+        fileType = fileType,
+        totalSentences = chunks.size.coerceAtLeast(1),
+        wordCount = wordCount,
+        cachedText = rawText,
+        cleanedSentences = encodedSentences.ifEmpty { null },
+        readingStyle = readingStyle,
+      )
+    val id = repository.upsertDocument(entity)
+    return entity.copy(id = id)
+  }
+
+  private fun deriveTitleFromFirstLine(text: String): String? {
+    val line =
+      text.lineSequence()
+        .map { it.trim().trimStart('#').trim() }
+        .firstOrNull { it.isNotEmpty() }
+        ?: return null
+    return if (line.length <= 48) line else line.take(48).substringBeforeLast(' ').ifBlank { line.take(48) } + "…"
+  }
+
   fun clearStatusMessage() {
     statusMessage.value = null
   }
 
-  private fun fetchWebHtml(urlString: String): String {
-    val connection = (URL(urlString).openConnection() as? HttpURLConnection) ?: return ""
-    return try {
-      connection.connectTimeout = WEB_CONNECT_TIMEOUT_MS
-      connection.readTimeout = WEB_READ_TIMEOUT_MS
-      connection.instanceFollowRedirects = true
-      connection.setRequestProperty("User-Agent", "FolioVoice/1.0 (Offline Reader)")
-      val code = connection.responseCode
-      if (code !in 200..299) {
-        throw IllegalStateException("Web page returned HTTP $code")
-      }
-      connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-        val buffer = CharArray(4096)
-        val sb = StringBuilder()
-        while (sb.length < MAX_HTML_CHARS) {
-          val read = reader.read(buffer)
-          if (read <= 0) break
-          sb.append(buffer, 0, read)
+  private data class FetchedWebPage(
+    val finalUrl: String,
+    val html: String,
+  )
+
+  private fun fetchWebHtml(urlString: String): FetchedWebPage {
+    var currentUrl = EpubAndWebExtractor.validatePublicWebUrl(urlString)
+    for (hop in 0..MAX_WEB_REDIRECTS) {
+      val connection = (currentUrl.openConnection() as? HttpURLConnection)
+        ?: return FetchedWebPage(currentUrl.toString(), "")
+      try {
+        connection.connectTimeout = WEB_CONNECT_TIMEOUT_MS
+        connection.readTimeout = WEB_READ_TIMEOUT_MS
+        connection.instanceFollowRedirects = false
+        connection.setRequestProperty("User-Agent", "FolioVoice/1.0 (Offline Reader)")
+        val code = connection.responseCode
+        if (code in REDIRECT_CODES) {
+          if (hop == MAX_WEB_REDIRECTS) {
+            throw IllegalStateException("Too many redirects while loading web link")
+          }
+          val location = connection.getHeaderField("Location")?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: throw IllegalStateException("Web redirect missing Location header")
+          val nextUrl = URL(currentUrl, location)
+          currentUrl = EpubAndWebExtractor.validatePublicWebUrl(nextUrl.toString())
+          continue
         }
-        sb.toString()
+        if (code !in 200..299) {
+          throw IllegalStateException("Web page returned HTTP $code")
+        }
+        val html =
+          connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+            val buffer = CharArray(4096)
+            val sb = StringBuilder()
+            while (sb.length < MAX_HTML_CHARS) {
+              val read = reader.read(buffer)
+              if (read <= 0) break
+              sb.append(buffer, 0, read)
+            }
+            sb.toString()
+          }
+        return FetchedWebPage(currentUrl.toString(), html)
+      } finally {
+        connection.disconnect()
       }
-    } finally {
-      connection.disconnect()
     }
+    throw IllegalStateException("Too many redirects while loading web link")
   }
 
   private fun resolveDisplayName(uri: Uri): String? {
@@ -348,6 +487,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private const val WEB_CONNECT_TIMEOUT_MS = 8_000
     private const val WEB_READ_TIMEOUT_MS = 10_000
     private const val MAX_HTML_CHARS = 1_500_000
+    private const val MAX_WEB_REDIRECTS = 5
+    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
 
     val SAMPLE_DOCUMENTS: List<DocumentEntity> =
       listOf(

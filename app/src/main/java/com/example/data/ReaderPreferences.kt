@@ -7,10 +7,13 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.AppThemeMode
 import java.io.IOException
+import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
@@ -36,6 +39,9 @@ data class ReaderPrefs(
   val simpleLargeMode: Boolean = false,
   val defaultReadingStyle: String = DEFAULT_READING_STYLE,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  val dailyListeningSeconds: Int = 0,
+  val streakDays: Int = 0,
+  val lastActiveEpochDay: Long = 0L,
 ) {
   companion object {
     const val DEFAULT_LINE_SPACING = "NORMAL"
@@ -44,7 +50,8 @@ data class ReaderPrefs(
 }
 
 /**
- * Persists user theme, typography, simple mode, default reading style, and Hindi TTS engine via Preferences DataStore.
+ * Persists user theme, typography, simple mode, default reading style, Hindi TTS engine, and
+ * daily listening streak via Preferences DataStore.
  */
 class ReaderPreferences(context: Context) {
 
@@ -70,6 +77,9 @@ class ReaderPreferences(context: Context) {
           simpleLargeMode = prefs[KEY_SIMPLE_LARGE_MODE] ?: false,
           defaultReadingStyle = prefs[KEY_DEFAULT_READING_STYLE] ?: ReaderPrefs.DEFAULT_READING_STYLE,
           hindiVoiceEngine = HindiVoiceEngine.fromStorageKey(prefs[KEY_HINDI_VOICE_ENGINE]),
+          dailyListeningSeconds = (prefs[KEY_DAILY_LISTENING_SECONDS] ?: 0).coerceAtLeast(0),
+          streakDays = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0),
+          lastActiveEpochDay = (prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
         )
       }
 
@@ -97,6 +107,29 @@ class ReaderPreferences(context: Context) {
     dataStore.edit { prefs -> prefs[KEY_HINDI_VOICE_ENGINE] = engine.storageKey }
   }
 
+  suspend fun recordListeningSeconds(
+    deltaSeconds: Int,
+    todayEpochDay: Long = LocalDate.now().toEpochDay(),
+  ) {
+    if (deltaSeconds <= 0) return
+    dataStore.edit { prefs ->
+      val lastDay = prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L
+      val prevSeconds = (prefs[KEY_DAILY_LISTENING_SECONDS] ?: 0).coerceAtLeast(0)
+      val prevStreak = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0)
+
+      val (updatedSeconds, updatedStreak) =
+        when {
+          lastDay == todayEpochDay -> (prevSeconds + deltaSeconds) to prevStreak.coerceAtLeast(1)
+          lastDay == todayEpochDay - 1L -> deltaSeconds to (prevStreak + 1)
+          else -> deltaSeconds to 1
+        }
+
+      prefs[KEY_DAILY_LISTENING_SECONDS] = updatedSeconds
+      prefs[KEY_STREAK_DAYS] = updatedStreak
+      prefs[KEY_LAST_ACTIVE_EPOCH_DAY] = todayEpochDay
+    }
+  }
+
   companion object {
     val KEY_SELECTED_THEME = stringPreferencesKey("selected_theme")
     val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
@@ -104,5 +137,21 @@ class ReaderPreferences(context: Context) {
     val KEY_SIMPLE_LARGE_MODE = booleanPreferencesKey("simple_large_mode")
     val KEY_DEFAULT_READING_STYLE = stringPreferencesKey("default_reading_style")
     val KEY_HINDI_VOICE_ENGINE = stringPreferencesKey("hindi_voice_engine")
+    val KEY_DAILY_LISTENING_SECONDS = intPreferencesKey("daily_listening_seconds")
+    val KEY_STREAK_DAYS = intPreferencesKey("streak_days")
+    val KEY_LAST_ACTIVE_EPOCH_DAY = longPreferencesKey("last_active_epoch_day")
+
+    /** Returns `(todayListeningSeconds, activeStreakDays)` adjusted for calendar day rollovers. */
+    fun resolveTodayStreak(
+      prefs: ReaderPrefs,
+      todayEpochDay: Long = LocalDate.now().toEpochDay(),
+    ): Pair<Int, Int> =
+      when {
+        prefs.lastActiveEpochDay == todayEpochDay ->
+          prefs.dailyListeningSeconds.coerceAtLeast(0) to prefs.streakDays.coerceAtLeast(0)
+        prefs.lastActiveEpochDay == todayEpochDay - 1L ->
+          0 to prefs.streakDays.coerceAtLeast(0)
+        else -> 0 to 0
+      }
   }
 }

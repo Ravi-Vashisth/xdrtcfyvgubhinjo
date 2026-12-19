@@ -448,3 +448,93 @@ object LanguageAndProsodyRouter {
     val voiceRole: VoiceRole,
   )
 }
+
+/**
+ * Zero-dependency, lossless TSV serializer for persisting cleaned [SpeechChunk] lists in Room
+ * so re-opening an imported book skips PDF extraction and full-book regex normalization.
+ */
+object SpeechChunkCodec {
+  private const val FIELD_COUNT = 9
+
+  fun encode(chunks: List<SpeechChunk>): String {
+    if (chunks.isEmpty()) return ""
+    val sb = StringBuilder(chunks.size * 96)
+    for ((idx, chunk) in chunks.withIndex()) {
+      if (idx > 0) sb.append('\n')
+      sb.append(chunk.speedFactor).append('\t')
+        .append(chunk.prePauseMs).append('\t')
+        .append(chunk.postPauseMs).append('\t')
+        .append(chunk.voiceRole.name).append('\t')
+        .append(chunk.script.name).append('\t')
+        .append(if (chunk.isParagraphEnd) '1' else '0').append('\t')
+        .append(if (chunk.isHeading) '1' else '0').append('\t')
+        .append(if (chunk.isSceneOrChapterBreak) '1' else '0').append('\t')
+        .append(escapeField(chunk.text))
+    }
+    return sb.toString()
+  }
+
+  fun decode(encoded: String): List<SpeechChunk> {
+    if (encoded.isBlank()) return emptyList()
+    val lines = encoded.split('\n')
+    val result = ArrayList<SpeechChunk>(lines.size)
+    for (line in lines) {
+      if (line.isEmpty()) continue
+      val parts = line.split('\t', limit = FIELD_COUNT)
+      if (parts.size < FIELD_COUNT) continue
+      val text = unescapeField(parts[8])
+      if (text.isEmpty()) continue
+      result.add(
+        SpeechChunk(
+          text = text,
+          speedFactor = parts[0].toFloatOrNull() ?: 1.0f,
+          prePauseMs = parts[1].toLongOrNull() ?: 0L,
+          postPauseMs = parts[2].toLongOrNull() ?: 220L,
+          voiceRole = runCatching { VoiceRole.valueOf(parts[3]) }.getOrDefault(VoiceRole.NARRATION),
+          script = runCatching { ScriptType.valueOf(parts[4]) }.getOrDefault(ScriptType.LATIN),
+          isParagraphEnd = parts[5] == "1",
+          isHeading = parts[6] == "1",
+          isSceneOrChapterBreak = parts[7] == "1",
+        ),
+      )
+    }
+    return result
+  }
+
+  private fun escapeField(value: String): String {
+    val sb = StringBuilder(value.length)
+    for (ch in value) {
+      when (ch) {
+        '\\' -> sb.append("\\\\")
+        '\n' -> sb.append("\\n")
+        '\r' -> sb.append("\\r")
+        '\t' -> sb.append("\\t")
+        else -> sb.append(ch)
+      }
+    }
+    return sb.toString()
+  }
+
+  private fun unescapeField(value: String): String {
+    if (!value.contains('\\')) return value
+    val sb = StringBuilder(value.length)
+    var i = 0
+    while (i < value.length) {
+      val ch = value[i]
+      if (ch == '\\' && i + 1 < value.length) {
+        when (value[i + 1]) {
+          'n' -> sb.append('\n')
+          'r' -> sb.append('\r')
+          't' -> sb.append('\t')
+          '\\' -> sb.append('\\')
+          else -> sb.append(value[i + 1])
+        }
+        i += 2
+      } else {
+        sb.append(ch)
+        i++
+      }
+    }
+    return sb.toString()
+  }
+}

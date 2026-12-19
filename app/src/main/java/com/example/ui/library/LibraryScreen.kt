@@ -5,8 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -15,11 +13,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -158,6 +153,8 @@ fun LibraryScreen(
   onCameraScanRequested: () -> Unit,
   modifier: Modifier = Modifier,
   miniPlayerState: MiniPlayerState? = null,
+  dailyListeningSeconds: Int = 0,
+  streakDays: Int = 0,
   onOpenVoicePacks: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
 ) {
@@ -172,6 +169,8 @@ fun LibraryScreen(
     LibraryContent(
       uiState = uiState.copy(isSimpleMode = currentThemeState.isSimpleMode),
       miniPlayerState = miniPlayerState,
+      dailyListeningSeconds = dailyListeningSeconds,
+      streakDays = streakDays,
       onToggleSimpleMode = {
         currentThemeState.toggleSimpleMode()
         viewModel.setSimpleMode(currentThemeState.isSimpleMode)
@@ -198,6 +197,8 @@ fun LibraryScreen(
 private fun LibraryContent(
   uiState: LibraryUiState,
   miniPlayerState: MiniPlayerState?,
+  dailyListeningSeconds: Int,
+  streakDays: Int,
   onToggleSimpleMode: () -> Unit,
   onOpenDocument: (DocumentEntity) -> Unit,
   onDeleteDocument: (Long) -> Unit,
@@ -295,6 +296,19 @@ private fun LibraryContent(
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false),
             )
+            val streakLabel =
+              when {
+                dailyListeningSeconds >= 60 && streakDays > 1 ->
+                  stringResource(R.string.listening_streak_with_days, dailyListeningSeconds / 60, streakDays)
+                dailyListeningSeconds >= 60 ->
+                  stringResource(R.string.listening_streak_badge, dailyListeningSeconds / 60)
+                dailyListeningSeconds in 1..59 ->
+                  stringResource(R.string.listening_streak_under_min)
+                streakDays > 0 ->
+                  stringResource(R.string.listening_streak_days_idle, streakDays)
+                else ->
+                  stringResource(R.string.listening_streak_badge, 0)
+              }
             Surface(
               shape = RoundedCornerShape(999.dp),
               color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
@@ -302,7 +316,7 @@ private fun LibraryContent(
               modifier = Modifier.testTag("listening_streak_pill"),
             ) {
               Text(
-                text = stringResource(R.string.listening_streak_badge),
+                text = streakLabel,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -644,21 +658,11 @@ private fun BookshelfBookCell(
   themeMode: AppThemeMode,
   onOpen: () -> Unit,
 ) {
-  val haptic = LocalHapticFeedback.current
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isPressed) 0.95f else 1f,
-      animationSpec = spring(dampingRatio = 0.7f, stiffness = 420f),
-      label = "shelf_book_tap_scale",
-    )
-
   val progressFraction = computeProgressFraction(document)
   val progressPercent = (progressFraction * 100).roundToInt().coerceIn(0, 100)
   val estMinutes = estimateTotalMinutes(document)
   val coverColor = remember(document.id, document.fileType) { bookCoverColor(document) }
-  val sourceSubtitle = remember(document) { formatShelfAuthorOrSource(document) }
+  val sourceSubtitle = formatShelfAuthorOrSource(document)
 
   Column(
     modifier = Modifier.fillMaxWidth().testTag("shelf_book_card_${document.id}"),
@@ -1028,11 +1032,6 @@ private fun HeroContinueCard(
           shape = RoundedCornerShape(14.dp),
           modifier =
             Modifier.heightIn(min = 48.dp)
-              .bouncyClickable(
-                pressedScale = 0.94f,
-                role = Role.Button,
-                onClick = onResume,
-              )
               .testTag("hero_resume_button"),
         ) {
           Icon(
@@ -1306,13 +1305,7 @@ private fun ImportExpandableFab(
 
     FloatingActionButton(
       onClick = onToggle,
-      modifier =
-        Modifier.bouncyClickable(
-          pressedScale = 0.90f,
-          role = Role.Button,
-          onClick = onToggle,
-        )
-        .testTag("library_import_fab"),
+      modifier = Modifier.testTag("library_import_fab"),
     ) {
       Icon(
         imageVector = if (expanded) Icons.Rounded.Close else Icons.Rounded.Add,
@@ -1394,6 +1387,7 @@ private fun fileTypeIcon(type: DocumentFileType) =
     DocumentFileType.EPUB -> Icons.AutoMirrored.Rounded.MenuBook
     DocumentFileType.WEB -> Icons.Rounded.Language
     DocumentFileType.OCR -> Icons.Rounded.CameraAlt
+    DocumentFileType.NOTE -> Icons.Rounded.AutoStories
   }
 
 private fun computeProgressFraction(doc: DocumentEntity): Float =
@@ -1422,14 +1416,21 @@ private fun estimateRemainingMinutes(doc: DocumentEntity): Int {
   return (total * remainingFraction).roundToInt().coerceAtLeast(1)
 }
 
+@Composable
 private fun formatShelfAuthorOrSource(doc: DocumentEntity): String {
-  if (doc.sourceUri.startsWith("sample://")) return "Folio Classic"
+  if (doc.sourceUri.startsWith("sample://")) return stringResource(R.string.shelf_source_classic)
+  if (doc.fileType == DocumentFileType.NOTE) return stringResource(R.string.shelf_source_note)
+  if (doc.fileType == DocumentFileType.OCR) return stringResource(R.string.shelf_source_scanned)
   if (doc.fileType == DocumentFileType.WEB) {
-    return runCatching {
-      URI(doc.sourceUri).host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
-    }.getOrNull() ?: "Web Article"
+    val host =
+      remember(doc.sourceUri) {
+        runCatching {
+          URI(doc.sourceUri).host?.removePrefix("www.")?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+      }
+    return host ?: stringResource(R.string.shelf_source_web)
   }
-  return formatDate(doc.lastReadTimestamp)
+  return remember(doc.lastReadTimestamp) { formatDate(doc.lastReadTimestamp) }
 }
 
 private fun bookCoverColor(doc: DocumentEntity): Color {

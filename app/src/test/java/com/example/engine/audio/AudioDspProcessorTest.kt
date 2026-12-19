@@ -121,4 +121,75 @@ class AudioDspProcessorTest {
     assertEquals(source.first(), upsampled.first())
     assertEquals(source.last(), upsampled.last())
   }
+
+  @Test
+  fun `writeNormalizedFadedWav writes valid WAV with inline normalization and fade without mutating input`() {
+    val tempFile = java.io.File.createTempFile("test_single_pass", ".wav")
+    try {
+      val source = ShortArray(2400) { idx -> if (idx % 2 == 0) 1500 else -1500 }
+      val snapshot = source.copyOf()
+
+      AudioDspProcessor.writeNormalizedFadedWav(
+        target = tempFile,
+        pcm = source,
+        sampleRate = 24000,
+        prePauseMs = 10L,
+        postPauseMs = 10L,
+        targetRmsRatio = 0.2f,
+        fadeDurationMs = 5,
+      )
+
+      // Source array must remain untouched (zero in-place mutation)
+      assertTrue("Source PCM array should not be mutated", source.contentEquals(snapshot))
+
+      val parsed = AudioDspProcessor.readPcmFromWav(tempFile)
+      org.junit.Assert.assertNotNull(parsed)
+      assertEquals(24000, parsed!!.sampleRate)
+      // 240 pre-pause + 2400 audio + 240 post-pause
+      assertEquals(2880, parsed.pcm.size)
+      // Faded endpoints at audio boundaries must be zero
+      assertEquals(0.toShort(), parsed.pcm[240])
+      assertEquals(0.toShort(), parsed.pcm[240 + 2399])
+      // Middle sample should be boosted without clipping
+      val peak = parsed.pcm.maxOf { abs(it.toInt()) }
+      assertTrue("Expected normalized peak in 6000..32767, got $peak", peak in 6000..32767)
+    } finally {
+      tempFile.delete()
+    }
+  }
+
+  @Test
+  fun `writeMultiSegmentWav with applyInlineDsp normalizes and fades each segment without mutation`() {
+    val tempFile = java.io.File.createTempFile("test_multi_inline", ".wav")
+    try {
+      val seg1 = ShortArray(1200) { idx -> if (idx % 2 == 0) 2000 else -2000 }
+      val seg2 = ShortArray(1200) { idx -> if (idx % 2 == 0) 1200 else -1200 }
+      val seg1Copy = seg1.copyOf()
+      val seg2Copy = seg2.copyOf()
+
+      AudioDspProcessor.writeMultiSegmentWav(
+        target = tempFile,
+        segments =
+          listOf(
+            AudioDspProcessor.PcmSegment(pcm = seg1),
+            AudioDspProcessor.PcmSegment(pcm = seg2, pauseBeforeMs = 10L),
+          ),
+        sampleRate = 24000,
+        applyInlineDsp = true,
+      )
+
+      assertTrue(seg1.contentEquals(seg1Copy))
+      assertTrue(seg2.contentEquals(seg2Copy))
+
+      val parsed = AudioDspProcessor.readPcmFromWav(tempFile)
+      org.junit.Assert.assertNotNull(parsed)
+      assertEquals(2640, parsed!!.pcm.size)
+      assertEquals(0.toShort(), parsed.pcm[0])
+      assertEquals(0.toShort(), parsed.pcm[1199])
+      assertEquals(0.toShort(), parsed.pcm[1440])
+      assertEquals(0.toShort(), parsed.pcm[2639])
+    } finally {
+      tempFile.delete()
+    }
+  }
 }

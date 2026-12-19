@@ -13,8 +13,15 @@ import kotlin.math.roundToLong
  */
 object SpokenTextNormalizer {
 
-  const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
-  private const val TABLE_SPOKEN_CUE = "There is a data table here. Tap screen to inspect."
+  /** User-defined pronunciation override supporting both literal word boundaries and regex patterns. */
+  data class PronunciationRule(
+    val pattern: String,
+    val replacement: String,
+    val isRegex: Boolean = false,
+  )
+
+  const val SCENE_BREAK_MARKER = TextCleanupHelper.SCENE_BREAK_MARKER
+  private const val TABLE_SPOKEN_CUE = TextCleanupHelper.TABLE_SPOKEN_CUE
 
   private val spelloutCache = ConcurrentHashMap<String, MessageFormat>()
   private val hindiIndiaLocale: Locale = Locale.Builder().setLanguage("hi").setRegion("IN").build()
@@ -49,24 +56,6 @@ object SpokenTextNormalizer {
   private val numberRegex =
     Regex("""(^|[\s(\[=:,;>])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
 
-  private val hyphenLineBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
-  private val standalonePageNumberRegex =
-    Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
-  private val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
-  private val sceneDividerLineRegex =
-    Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
-  private val bulletOrListLineStartRegex =
-    Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
-  private val headingOrMarkerLineRegex =
-    Regex("""^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b|\[\[SCENE_BREAK]]|There is a data table here\.)""", RegexOption.IGNORE_CASE)
-  private val sentenceTerminatorSet = charArrayOf('.', '?', '!', '।', '॥', ':')
-  private val trailingQuoteClosersSet = charArrayOf('"', '\u201D', '\'', '\u2019', ')', ']')
-  private val reflowProtectedAbbrevs =
-    setOf(
-      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
-      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
-      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
-    )
   private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
   private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
   private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
@@ -126,6 +115,7 @@ object SpokenTextNormalizer {
     rawText: String,
     locale: Locale = Locale.US,
     customPronunciations: Map<String, String> = emptyMap(),
+    customRules: List<PronunciationRule> = emptyList(),
   ): String {
     if (rawText.isBlank()) return ""
 
@@ -138,6 +128,7 @@ object SpokenTextNormalizer {
     text = unwrapSoftNewlines(text)
     text = stripUrlsAndCitations(text)
     text = applyCustomPronunciations(text, customPronunciations)
+    text = applyPronunciationRules(text, customRules)
     text = expandRomanChapters(text, effectiveLocale)
     text = expandAbbreviations(text)
     text = saintAbbrevRegex.replace(text, "Saint")
@@ -153,6 +144,25 @@ object SpokenTextNormalizer {
     text = wordHyphenDigitRegex.replace(text, "$1 $2")
     text = expandCuedYears(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
+    text = normalizeDialoguePauses(text)
+    return cleanWhitespace(text)
+  }
+
+  /**
+   * Lightweight cleanup for Android system TTS (`hi-IN`), preserving native numbers, currencies
+   * (`₹`), dates, and Devanagari punctuation so Google TTS pronounces them naturally without
+   * running Kokoro's `MessageFormat` spellout rules.
+   */
+  fun cleanForSystemTts(
+    rawText: String,
+    customRules: List<PronunciationRule> = emptyList(),
+  ): String {
+    if (rawText.isBlank()) return ""
+    var text = replaceTableBlocks(rawText)
+    text = dehyphenateAndStripClutter(text)
+    text = unwrapSoftNewlines(text)
+    text = stripUrlsAndCitations(text)
+    text = applyPronunciationRules(text, customRules)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
   }
@@ -175,118 +185,28 @@ object SpokenTextNormalizer {
   }
 
   private fun dehyphenateAndStripClutter(input: String): String {
-    var text = hyphenLineBreakRegex.replace(input, "$1$2")
-    val cleanedLines =
-      text.lines().mapNotNull { rawLine ->
+    val text = TextCleanupHelper.hyphenBreakRegex.replace(input, "$1$2")
+    return text.lines()
+      .mapNotNull { rawLine ->
         val trimmed = rawLine.trim()
         when {
-          standalonePageNumberRegex.matches(trimmed) -> null
-          sceneDividerLineRegex.matches(trimmed) -> SCENE_BREAK_MARKER
-          else -> tocDotLeaderRegex.replace(rawLine, "")
+          TextCleanupHelper.standalonePageNumberRegex.matches(trimmed) -> null
+          TextCleanupHelper.sceneDividerRegex.matches(trimmed) -> SCENE_BREAK_MARKER
+          else -> TextCleanupHelper.tocDotLeaderRegex.replace(rawLine, "")
         }
       }
-    text = cleanedLines.joinToString("\n")
-    return text
+      .joinToString("\n")
   }
 
   private fun unwrapSoftNewlines(input: String): String {
     val lines = input.lines()
     if (lines.size <= 1) return input
-
-    val paragraphs = mutableListOf<String>()
-    val current = StringBuilder()
-
-    fun flushCurrent() {
-      if (current.isNotEmpty()) {
-        paragraphs.add(current.toString().trim())
-        current.clear()
-      }
-    }
-
-    for (rawLine in lines) {
-      val line = rawLine.trim()
-      if (line.isEmpty()) {
-        flushCurrent()
-        continue
-      }
-      if (line == SCENE_BREAK_MARKER) {
-        flushCurrent()
-        paragraphs.add(SCENE_BREAK_MARKER)
-        continue
-      }
-      if (isClearHeadingOrMarker(line)) {
-        flushCurrent()
-        paragraphs.add(line)
-        continue
-      }
-      if (bulletOrListLineStartRegex.containsMatchIn(line)) {
-        // Start a new paragraph for the list item, but keep it open so wrapped continuation lines join cleanly.
-        flushCurrent()
-        current.append(line)
-        continue
-      }
-
-      if (current.isEmpty()) {
-        current.append(line)
-      } else {
-        val lastChar = current[current.length - 1]
-        if (lastChar == '-' && line.first().isLetter()) {
-          current.deleteCharAt(current.length - 1)
-          current.append(line)
-        } else if (endsWithParagraphColon(current.toString())) {
-          flushCurrent()
-          current.append(line)
-        } else {
-          // Join wrapped lines with a single space whenever previous line is not a sentence terminator
-          // (or when continuing inside the same paragraph, protecting abbreviations like Dr. / Mr. / e.g.).
-          current.append(' ').append(line)
-        }
-      }
-    }
-    flushCurrent()
-    return paragraphs.joinToString("\n\n")
-  }
-
-  private fun isClearHeadingOrMarker(line: String): Boolean {
-    if (line.startsWith(TABLE_SPOKEN_CUE)) return true
-    if (headingOrMarkerLineRegex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",")) {
-      return true
-    }
-    if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {
-      var letters = 0
-      var allUpper = true
-      var i = 0
-      while (i < line.length) {
-        val cp = line.codePointAt(i)
-        i += Character.charCount(cp)
-        if (Character.isLetter(cp)) {
-          letters++
-          if (!Character.isUpperCase(cp)) {
-            allUpper = false
-            break
-          }
-        }
-      }
-      if (allUpper && letters >= 2) return true
-    }
-    return false
-  }
-
-  private fun endsWithParagraphColon(text: String): Boolean {
-    val trimmed = text.trimEnd()
-    if (trimmed.isEmpty()) return false
-    var idx = trimmed.length - 1
-    while (idx >= 0 && trimmed[idx] in trailingQuoteClosersSet) idx--
-    if (idx < 0) return false
-    val ch = trimmed[idx]
-    if (ch !in sentenceTerminatorSet) return false
-    if (ch == '.') {
-      val token = trimmed.substring(0, idx + 1).substringAfterLast(' ').lowercase(Locale.ROOT)
-      if (token in reflowProtectedAbbrevs || token.endsWith("e.g.") || token.endsWith("i.e.")) {
-        return false
-      }
-    }
-    return ch == ':' && trimmed.length < 60
+    return TextCleanupHelper.joinLines(
+      lines = lines,
+      stripClutter = false,
+      includeMarkers = true,
+      splitOnShortSentence = false,
+    )
   }
 
   private fun normalizeDialoguePauses(input: String): String {
@@ -502,21 +422,45 @@ object SpokenTextNormalizer {
     customPronunciations: Map<String, String>,
   ): String {
     if (customPronunciations.isEmpty()) return input
-    var text = input
-    // Longest keys first so multi-word or longer symbols take precedence
-    val sortedEntries =
+    val rules =
       customPronunciations.entries
         .filter { it.key.isNotBlank() }
-        .sortedByDescending { it.key.length }
+        .map { PronunciationRule(pattern = it.key, replacement = it.value, isRegex = false) }
+    return applyPronunciationRules(input, rules)
+  }
 
-    for ((term, pronunciation) in sortedEntries) {
+  /**
+   * Applies user-defined literal and regex pronunciation overrides safely.
+   * Literal rules are sorted longest-first with word boundaries; invalid user regexes are ignored.
+   */
+  fun applyPronunciationRules(
+    input: String,
+    rules: List<PronunciationRule>,
+  ): String {
+    if (input.isEmpty() || rules.isEmpty()) return input
+    var text = input
+
+    val literalRules =
+      rules.filter { !it.isRegex && it.pattern.isNotBlank() }
+        .sortedByDescending { it.pattern.length }
+    for (rule in literalRules) {
+      val term = rule.pattern
       val startBoundary =
         if (term.first().isLetterOrDigit() || term.first() == '_') """(?<!\w)""" else """(?<!\S)"""
       val endBoundary =
         if (term.last().isLetterOrDigit() || term.last() == '_') """(?!\w)""" else """(?!\S)"""
       val pattern = Regex(startBoundary + Regex.escape(term) + endBoundary)
-      text = pattern.replace(text) { Regex.escapeReplacement(pronunciation) }
+      text = pattern.replace(text) { Regex.escapeReplacement(rule.replacement) }
     }
+
+    for (rule in rules) {
+      if (!rule.isRegex || rule.pattern.isBlank()) continue
+      text =
+        runCatching {
+          Regex(rule.pattern).replace(text, rule.replacement)
+        }.getOrDefault(text)
+    }
+
     return text
   }
 

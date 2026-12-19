@@ -8,4 +8,5 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
     <color name="paper_background">#FFFAF6EE</color>
+    <color name="obsidian_background">#FF0E0E12</color>
 </resources>

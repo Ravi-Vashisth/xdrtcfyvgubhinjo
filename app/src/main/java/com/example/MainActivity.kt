@@ -26,13 +26,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
+import com.example.data.ReaderPreferences
 import com.example.data.ReaderPrefs
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.EpubAndWebExtractor
+import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.SpeechChunk
+import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
 import com.example.ui.library.LibraryScreen
@@ -55,6 +58,26 @@ import kotlinx.coroutines.withContext
 sealed interface IncomingSource {
   data class PdfUri(val uri: Uri) : IncomingSource
   data class WebLink(val url: String) : IncomingSource
+  data class PlainText(val text: String, val subject: String? = null) : IncomingSource
+}
+
+internal fun classifySharedText(rawText: String, subject: String? = null): IncomingSource? {
+  val trimmed = rawText.trim()
+  if (trimmed.isEmpty()) return null
+  val httpUrl = extractFirstHttpUrl(trimmed)
+  return if (httpUrl != null && (trimmed.equals(httpUrl, ignoreCase = true) || trimmed.length <= 240)) {
+    IncomingSource.WebLink(httpUrl)
+  } else {
+    IncomingSource.PlainText(text = trimmed, subject = subject?.trim()?.takeIf { it.isNotEmpty() })
+  }
+}
+
+private val sharedHttpUrlRegex = Regex("""https?://[^\s<>()\[\]"']+""", RegexOption.IGNORE_CASE)
+private val trailingUrlPunctRegex = Regex("""[.,;:!?]+$""")
+
+internal fun extractFirstHttpUrl(text: String): String? {
+  val match = sharedHttpUrlRegex.find(text) ?: return null
+  return match.value.replace(trailingUrlPunctRegex, "").takeIf { it.length > "http://x".length }
 }
 
 private sealed interface AppScreen {
@@ -172,8 +195,11 @@ class MainActivity : ComponentActivity() {
         when (intent.type) {
           "application/pdf" -> extractStreamUri(intent)?.let { IncomingSource.PdfUri(it) }
           "text/plain" ->
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }?.let {
-              IncomingSource.WebLink(it)
+            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared ->
+              classifySharedText(
+                rawText = shared,
+                subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
+              )
             }
           else -> null
         }
@@ -234,18 +260,69 @@ private fun FolioVoiceAppShell(
           progressFraction = fraction,
           onPlayPause = { readerViewModel.onPlayPauseClicked() },
           onOpenReader = {
-            currentScreen =
-              AppScreen.Reader(
-                documentId = readerUiState.documentId,
-                title = readerUiState.documentTitle,
-                chunks = readerUiState.sentencesList,
-                initialSentenceIndex = readerUiState.currentSentenceIndex,
-              )
+            val activeDocId = readerUiState.documentId
+            if (activeDocId != null && readerUiState.sentencesList.isEmpty()) {
+              coroutineScope.launch {
+                val db = com.example.data.AppDatabase.getInstance(context.applicationContext)
+                val doc =
+                  withContext(Dispatchers.IO) { db.documentDao().getDocumentById(activeDocId) }
+                if (doc != null) {
+                  val loaded = loadDocumentChunks(context, doc)
+                  val savedStyle = ReadingStyle.fromNameOrAuto(doc.readingStyle)
+                  val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
+                  readerViewModel.openBook(
+                    title = doc.title,
+                    sentences = loaded.chunks,
+                    documentId = doc.id,
+                    initialSentenceIndex = doc.lastReadIndex,
+                    topCropFraction = doc.topCropFraction,
+                    bottomCropFraction = doc.bottomCropFraction,
+                    readingStyle = savedStyle,
+                    speakerId = doc.speakerId,
+                    playbackSpeed = doc.playbackSpeed,
+                    isFullCastEnabled = doc.isFullCastEnabled,
+                    castConfig = castCfg,
+                    openingText = loaded.openingText,
+                  )
+                  currentScreen =
+                    AppScreen.Reader(
+                      documentId = doc.id,
+                      title = doc.title,
+                      chunks = loaded.chunks,
+                      initialSentenceIndex = doc.lastReadIndex,
+                      readingStyle = savedStyle,
+                      speakerId = doc.speakerId,
+                      playbackSpeed = doc.playbackSpeed,
+                      isFullCastEnabled = doc.isFullCastEnabled,
+                      castConfig = castCfg,
+                      openingText = loaded.openingText,
+                    )
+                }
+              }
+            } else {
+              currentScreen =
+                AppScreen.Reader(
+                  documentId = activeDocId,
+                  title = readerUiState.documentTitle,
+                  chunks = readerUiState.sentencesList,
+                  initialSentenceIndex = readerUiState.currentSentenceIndex,
+                  readingStyle = readerUiState.selectedReadingStyle,
+                  speakerId = readerUiState.manualSpeakerId,
+                  playbackSpeed = readerUiState.playbackSpeed,
+                  isFullCastEnabled = readerUiState.isFullCastEnabled,
+                  castConfig = readerUiState.castConfig,
+                )
+            }
           },
         )
       } else {
         null
       }
+    }
+
+  val (todayListeningSeconds, activeStreakDays) =
+    remember(persistedPrefs.dailyListeningSeconds, persistedPrefs.streakDays, persistedPrefs.lastActiveEpochDay) {
+      ReaderPreferences.resolveTodayStreak(persistedPrefs)
     }
 
   LaunchedEffect(incomingSource) {
@@ -258,6 +335,10 @@ private fun FolioVoiceAppShell(
         libraryViewModel.onImportWebArticle(incomingSource.url)
         onConsumeIncomingSource()
       }
+      is IncomingSource.PlainText -> {
+        libraryViewModel.onImportPlainText(incomingSource.text, incomingSource.subject)
+        onConsumeIncomingSource()
+      }
       null -> Unit
     }
   }
@@ -267,6 +348,8 @@ private fun FolioVoiceAppShell(
       LibraryScreen(
         viewModel = libraryViewModel,
         miniPlayerState = miniPlayerState,
+        dailyListeningSeconds = todayListeningSeconds,
+        streakDays = activeStreakDays,
         onOpenDocument = { doc ->
           coroutineScope.launch {
             val loaded = loadDocumentChunks(context, doc)
@@ -279,7 +362,7 @@ private fun FolioVoiceAppShell(
                 ReadingStyle.fromNameOrAuto(doc.readingStyle)
               }
             val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
-            readerViewModel.loadDocument(
+            readerViewModel.openBook(
               title = doc.title,
               sentences = loaded.chunks,
               documentId = doc.id,
@@ -317,18 +400,22 @@ private fun FolioVoiceAppShell(
 
     is AppScreen.Reader -> {
       LaunchedEffect(screen.documentId, screen.title, screen.chunks) {
-        readerViewModel.loadDocument(
-          title = screen.title,
-          sentences = screen.chunks,
-          documentId = screen.documentId,
-          initialSentenceIndex = screen.initialSentenceIndex,
-          readingStyle = screen.readingStyle,
-          speakerId = screen.speakerId,
-          playbackSpeed = screen.playbackSpeed,
-          isFullCastEnabled = screen.isFullCastEnabled,
-          castConfig = screen.castConfig,
-          openingText = screen.openingText,
-        )
+        if (screen.chunks.isEmpty() && screen.documentId != null) {
+          readerViewModel.openDocumentById(screen.documentId)
+        } else {
+          readerViewModel.loadDocument(
+            title = screen.title,
+            sentences = screen.chunks,
+            documentId = screen.documentId,
+            initialSentenceIndex = screen.initialSentenceIndex,
+            readingStyle = screen.readingStyle,
+            speakerId = screen.speakerId,
+            playbackSpeed = screen.playbackSpeed,
+            isFullCastEnabled = screen.isFullCastEnabled,
+            castConfig = screen.castConfig,
+            openingText = screen.openingText,
+          )
+        }
       }
       ReaderPlayerScreen(
         viewModel = readerViewModel,
@@ -340,23 +427,46 @@ private fun FolioVoiceAppShell(
     AppScreen.CameraScan -> {
       CameraScanScreen(
         onTextExtracted = { extracted ->
-          val normalized = SpokenTextNormalizer.normalize(extracted)
-          val chunks = LanguageAndProsodyRouter.route(normalized)
-          val defaultStyle = ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
-          readerViewModel.loadDocument(
-            title = "Scanned Page",
-            sentences = chunks,
-            readingStyle = defaultStyle,
-            openingText = extracted.take(1500),
-          )
-          currentScreen =
-            AppScreen.Reader(
-              documentId = null,
-              title = "Scanned Page",
-              chunks = chunks,
+          coroutineScope.launch {
+            val savedDoc =
+              libraryViewModel.saveCameraScanDocument(
+                extractedText = extracted,
+                defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+              )
+            val defaultStyle = ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
+            val chunks =
+              savedDoc?.cleanedSentences
+                ?.takeIf { it.isNotBlank() }
+                ?.let { SpeechChunkCodec.decode(it) }
+                .orEmpty()
+                .ifEmpty {
+                  val prepared =
+                    if (HindiDevanagariG2p.containsDevanagari(extracted)) {
+                      SpokenTextNormalizer.cleanForSystemTts(extracted)
+                    } else {
+                      SpokenTextNormalizer.normalize(extracted)
+                    }
+                  LanguageAndProsodyRouter.route(prepared)
+                }
+            val title = savedDoc?.title ?: "Scanned Page"
+            val docId = savedDoc?.id
+            val opening = extracted.take(1500)
+            readerViewModel.openBook(
+              title = title,
+              sentences = chunks,
+              documentId = docId,
               readingStyle = defaultStyle,
-              openingText = extracted.take(1500),
+              openingText = opening,
             )
+            currentScreen =
+              AppScreen.Reader(
+                documentId = docId,
+                title = title,
+                chunks = chunks,
+                readingStyle = defaultStyle,
+                openingText = opening,
+              )
+          }
         },
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
@@ -405,6 +515,17 @@ private suspend fun loadDocumentChunks(
   doc: DocumentEntity,
 ): LoadedDocumentContent =
   withContext(Dispatchers.IO) {
+    // Fast path: load persisted cleaned sentences directly from Room with zero PDF extraction or regex pass.
+    if (!doc.cleanedSentences.isNullOrBlank()) {
+      val cachedChunks = SpeechChunkCodec.decode(doc.cleanedSentences)
+      if (cachedChunks.isNotEmpty()) {
+        val opening =
+          doc.cachedText?.take(1500)
+            ?: cachedChunks.take(15).joinToString(" ") { it.text }.take(1500)
+        return@withContext LoadedDocumentContent(chunks = cachedChunks, openingText = opening)
+      }
+    }
+
     val rawText =
       when {
         !doc.cachedText.isNullOrBlank() -> doc.cachedText
@@ -413,7 +534,7 @@ private suspend fun loadDocumentChunks(
           when (doc.fileType) {
             DocumentFileType.PDF ->
               runCatching {
-                  PdfCleanExtractor.extractPages(
+                  PdfCleanExtractor.extractPagesWithOcrFallback(
                     context = context,
                     uri = Uri.parse(doc.sourceUri),
                     topCropFraction = doc.topCropFraction,
@@ -432,7 +553,8 @@ private suspend fun loadDocumentChunks(
                 .getOrDefault("")
 
             DocumentFileType.WEB,
-            DocumentFileType.OCR -> doc.title
+            DocumentFileType.OCR,
+            DocumentFileType.NOTE -> ""
           }
       }
 
@@ -440,9 +562,14 @@ private suspend fun loadDocumentChunks(
       rawText.ifBlank {
         "Ready to read ${doc.title}. Import a local PDF, EPUB, or scan a page to begin listening."
       }
-    val normalized = SpokenTextNormalizer.normalize(safeText)
+    val prepared =
+      if (HindiDevanagariG2p.containsDevanagari(safeText)) {
+        SpokenTextNormalizer.cleanForSystemTts(safeText)
+      } else {
+        SpokenTextNormalizer.normalize(safeText)
+      }
     val chunks =
-      LanguageAndProsodyRouter.route(normalized).ifEmpty {
+      LanguageAndProsodyRouter.route(prepared).ifEmpty {
         listOf(
           SpeechChunk(
             text = doc.title,
@@ -453,5 +580,19 @@ private suspend fun loadDocumentChunks(
           ),
         )
       }
+
+    // Backfill persisted cleaned sentences for previously imported documents so future opens are instant.
+    if (doc.id > 0L && rawText.isNotBlank() && !doc.sourceUri.startsWith("sample://")) {
+      runCatching {
+        val db = com.example.data.AppDatabase.getInstance(context.applicationContext)
+        db.documentDao().updateCleanedContent(
+          documentId = doc.id,
+          cachedText = rawText,
+          cleanedSentences = SpeechChunkCodec.encode(chunks),
+          totalSentences = chunks.size,
+        )
+      }
+    }
+
     LoadedDocumentContent(chunks = chunks, openingText = safeText.take(1500))
   }
