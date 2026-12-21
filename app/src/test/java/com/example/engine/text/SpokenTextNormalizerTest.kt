@@ -164,7 +164,7 @@ class SpokenTextNormalizerTest {
     assertTrue(result, result.contains("A and B equals two times three plus one at twenty-five degrees Celsius"))
     assertTrue(result, result.contains("Don't"))
     assertTrue(result, result.contains("children's"))
-    assertTrue(result, result.contains("'90s"))
+    assertTrue(result, result.contains("nineties"))
 
     // Verify VoiceEngineRouter.prepareForSynthesis sanitizes raw Kokoro chunks cleanly
     val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
@@ -177,6 +177,13 @@ class SpokenTextNormalizerTest {
       assertEquals("three quarters.", router.prepareForSynthesis("3/4", padShortStandalone = true))
       assertEquals("twenty twenty-five, twenty-six.", router.prepareForSynthesis("2025/26", padShortStandalone = true))
       assertEquals("don't.", router.prepareForSynthesis("don't", padShortStandalone = true))
+      assertEquals("word, word.", router.prepareForSynthesis("word—word", padShortStandalone = true))
+      assertEquals("word, word.", router.prepareForSynthesis("word–word", padShortStandalone = true))
+      assertEquals("word.", router.prepareForSynthesis("word¹", padShortStandalone = true))
+      assertEquals("word.", router.prepareForSynthesis("word*", padShortStandalone = true))
+      assertEquals("nineties.", router.prepareForSynthesis("‘90s", padShortStandalone = true))
+      assertEquals("nineties.", router.prepareForSynthesis("'90s", padShortStandalone = true))
+      assertEquals("nineteen nineties.", router.prepareForSynthesis("1990s", padShortStandalone = true))
     } finally {
       router.close()
     }

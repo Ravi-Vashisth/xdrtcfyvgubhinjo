@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 enum class ActiveTtsEngine {
   SYSTEM_TTS,
@@ -256,7 +257,7 @@ class TtsEngineManager(
       }
 
       _activeEngine.value = ActiveTtsEngine.LOADING_KOKORO
-      val ok = ttsWrapper.initialize(config)
+      val ok = withContext(Dispatchers.IO) { ttsWrapper.initialize(config) }
       if (ok) {
         _numSpeakers.value = ttsWrapper.numSpeakers
         voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)

@@ -1,6 +1,7 @@
 package com.example.engine.audio
 
 import android.content.res.AssetManager
+import com.example.engine.text.EnglishOovG2p
 import com.example.engine.text.HindiDevanagariG2p
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -45,6 +46,7 @@ class SherpaTtsWrapper : Closeable {
   private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
   private var activeModelType: TtsModelType = TtsModelType.KOKORO
   private var cachedSupportedCodepoints: Set<Int>? = null
+  private var cachedEnglishLexicon: Map<String, String> = emptyMap()
 
   val sampleRate: Int
     get() = nativeMutex.withLock { offlineTts?.sampleRate() ?: cachedSampleRate }
@@ -57,6 +59,9 @@ class SherpaTtsWrapper : Closeable {
 
   val supportedTokenCodepoints: Set<Int>?
     get() = nativeMutex.withLock { cachedSupportedCodepoints }
+
+  val englishLexiconSize: Int
+    get() = nativeMutex.withLock { cachedEnglishLexicon.size }
 
   val supportsHindiKokoro: Boolean
     get() =
@@ -84,6 +89,12 @@ class SherpaTtsWrapper : Closeable {
       } else {
         null
       }
+    val loadedLexicon =
+      if (assetManager == null && config.modelType == TtsModelType.KOKORO && config.lexiconPath.isNotBlank()) {
+        EnglishOovG2p.loadLexicon(File(config.lexiconPath), loadedCodepoints)
+      } else {
+        emptyMap()
+      }
 
     return nativeMutex.withLock {
       releaseInternal()
@@ -93,6 +104,7 @@ class SherpaTtsWrapper : Closeable {
         activeModelType = config.modelType
         cachedSampleRate = instance.sampleRate().takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
         cachedSupportedCodepoints = loadedCodepoints
+        cachedEnglishLexicon = loadedLexicon
         true
       } catch (_: Throwable) {
         releaseInternal()
@@ -114,15 +126,89 @@ class SherpaTtsWrapper : Closeable {
       val safeSpeed = if (activeModelType == TtsModelType.KOKORO) 1.0f else speed.coerceIn(0.5f, 2.5f)
       val maxSpeakerIdx = (engine.numSpeakers() - 1).coerceAtLeast(0)
       val safeSpeakerId = speakerId.coerceIn(0, maxSpeakerIdx)
-      val generated =
-        try {
-          engine.generate(text = text, sid = safeSpeakerId, speed = safeSpeed)
-        } catch (_: Throwable) {
-          return@withLock null
+
+      val resolution =
+        if (activeModelType == TtsModelType.KOKORO && cachedEnglishLexicon.isNotEmpty()) {
+          EnglishOovG2p.resolve(text, cachedEnglishLexicon, cachedSupportedCodepoints)
+        } else {
+          EnglishOovG2p.Resolution.NativeText(text)
         }
 
-      floatSamplesToPcm(generated.samples)
+      val generatedSamples =
+        when (resolution) {
+          is EnglishOovG2p.Resolution.NativeText ->
+            try {
+              engine.generate(text = resolution.text, sid = safeSpeakerId, speed = safeSpeed).samples
+            } catch (_: Throwable) {
+              return@withLock null
+            }
+          is EnglishOovG2p.Resolution.PhonemeFallback -> {
+            val combined = synthesizePhonemeChunksLocked(engine, resolution.chunks, safeSpeakerId, safeSpeed)
+            if (combined != null && combined.isNotEmpty()) {
+              combined
+            } else {
+              try {
+                engine.generate(text = text, sid = safeSpeakerId, speed = safeSpeed).samples
+              } catch (_: Throwable) {
+                return@withLock null
+              }
+            }
+          }
+        }
+
+      floatSamplesToPcm(generatedSamples)
     }
+  }
+
+  private fun synthesizePhonemeChunksLocked(
+    engine: OfflineTts,
+    chunks: List<IntArray>,
+    speakerId: Int,
+    speed: Float,
+  ): FloatArray? {
+    if (chunks.isEmpty()) return null
+    if (chunks.size == 1) {
+      val genConfig =
+        GenerationConfig(
+          sid = speakerId,
+          speed = speed,
+          phonemeCodepoints = arrayOf(chunks[0]),
+        )
+      return try {
+        engine.generateWithConfig(text = "", config = genConfig).samples
+      } catch (_: Throwable) {
+        null
+      }
+    }
+
+    val parts = ArrayList<FloatArray>(chunks.size)
+    var totalLen = 0
+    for (chunk in chunks) {
+      val genConfig =
+        GenerationConfig(
+          sid = speakerId,
+          speed = speed,
+          phonemeCodepoints = arrayOf(chunk),
+        )
+      val samples =
+        try {
+          engine.generateWithConfig(text = "", config = genConfig).samples
+        } catch (_: Throwable) {
+          continue
+        }
+      if (samples.isNotEmpty()) {
+        parts.add(samples)
+        totalLen += samples.size
+      }
+    }
+    if (parts.isEmpty() || totalLen == 0) return null
+    val merged = FloatArray(totalLen)
+    var cursor = 0
+    for (part in parts) {
+      part.copyInto(merged, destinationOffset = cursor)
+      cursor += part.size
+    }
+    return merged
   }
 
   /**
@@ -200,9 +286,11 @@ class SherpaTtsWrapper : Closeable {
         offlineTts = null
         cachedSampleRate = DEFAULT_SAMPLE_RATE
         cachedSupportedCodepoints = null
+        cachedEnglishLexicon = emptyMap()
       }
     } else {
       cachedSupportedCodepoints = null
+      cachedEnglishLexicon = emptyMap()
     }
   }
 

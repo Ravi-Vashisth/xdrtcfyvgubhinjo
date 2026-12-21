@@ -92,9 +92,14 @@ object SpokenTextNormalizer {
   private val trailingCommaBeforeEndRegex = Regex("""(?m),\s*$""")
 
   // Quick guard for sanitizeForKokoro() so already-clean text returns in O(n) with zero allocations.
-  private val kokoroDirtyCharRegex = Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×@\d]""")
+  private val kokoroDirtyCharRegex =
+    Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×@\d\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
 
+  private val footnoteSuperscriptRegex = Regex("""[¹²³⁴⁵⁶⁷⁸⁹⁰]+""")
+  private val footnoteSymbolRegex = Regex("""(?<=\S)[*†‡§]+|(?<!\S)[*†‡§]+(?!\S)""")
+  private val shortDecadeRegex = Regex("""(?<![A-Za-z0-9])['\u2018\u2019]([0-9]0)s\b""")
   private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
+  private val enDashWordRegex = Regex("""[ \t]*\u2013[ \t]*""")
   private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
   private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
   private val romanChapterRegex =
@@ -175,9 +180,11 @@ object SpokenTextNormalizer {
     text = expandPercentages(text, effectiveLocale)
     text = expandTimes(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
+    text = expandShortDecades(text, effectiveLocale)
     text = expandIsoDates(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
+    text = stripFootnoteMarkers(text)
     text = expandVersionNumbers(text, effectiveLocale)
     text = expandOrdinals(text, effectiveLocale)
     text = expandNumericRanges(text, effectiveLocale)
@@ -199,7 +206,10 @@ object SpokenTextNormalizer {
   ): String {
     if (rawText.isBlank()) return ""
     if (!kokoroDirtyCharRegex.containsMatchIn(rawText)) return rawText.trim()
-    var text = expandSlashes(rawText, locale)
+    var text = stripFootnoteMarkers(rawText)
+    text = expandDecades(text, locale)
+    text = expandShortDecades(text, locale)
+    text = expandSlashes(text, locale)
     text = expandSymbols(text, locale)
     text = expandNumbers(text, locale)
     text = unwrapSpokenPunctuation(text)
@@ -268,8 +278,15 @@ object SpokenTextNormalizer {
     )
   }
 
+  private fun stripFootnoteMarkers(input: String): String {
+    var text = footnoteSuperscriptRegex.replace(input, "")
+    text = footnoteSymbolRegex.replace(text, "")
+    return text
+  }
+
   private fun normalizeDialoguePauses(input: String): String {
     var text = emDashRegex.replace(input, ", ")
+    text = enDashWordRegex.replace(text, ", ")
     text = ellipsisEndRegex.replace(text, ".")
     text = ellipsisMidRegex.replace(text, ", ")
     text = duplicateCommaRegex.replace(text, ",")
@@ -508,6 +525,28 @@ object SpokenTextNormalizer {
           else -> return@replace match.value
         }
       "$centurySpoken $decadeSpoken"
+    }
+  }
+
+  private fun expandShortDecades(input: String, locale: Locale): String {
+    return shortDecadeRegex.replace(input) { match ->
+      val tens = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+      if (locale.language != "en") {
+        return@replace spellCardinal(tens.toLong(), locale)
+      }
+      when (tens) {
+        0 -> "two thousands"
+        10 -> "tens"
+        20 -> "twenties"
+        30 -> "thirties"
+        40 -> "forties"
+        50 -> "fifties"
+        60 -> "sixties"
+        70 -> "seventies"
+        80 -> "eighties"
+        90 -> "nineties"
+        else -> match.value
+      }
     }
   }
 

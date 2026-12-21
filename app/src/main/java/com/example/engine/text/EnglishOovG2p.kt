@@ -1,0 +1,578 @@
+package com.example.engine.text
+
+import java.io.File
+import java.util.Locale
+
+/**
+ * Pure-Kotlin English lexicon checker and rule-based OOV IPA fallback for Kokoro-82M
+ * (zero GPL espeak-ng, zero external dependencies).
+ *
+ * Fast path: when every alphabetic token resolves in `lexicon-us-en.txt` (including lightweight
+ * lexicon-safe rewrites for hyphenated compounds, uppercase acronyms, and British->US spellings),
+ * returns [Resolution.NativeText] so `OfflineTts.generate()` preserves full native Kokoro prosody.
+ *
+ * Fallback path: when 1+ tokens remain unknown (e.g., proper nouns like `Vashisth` or `Bengaluru`),
+ * uses lexicon IPA for known words and rule-based English/Indian-Romanized IPA for unknown words,
+ * filtered strictly against `tokens.txt` codepoints and chunked `<= 299` codepoints per call.
+ */
+object EnglishOovG2p {
+
+  const val MAX_PHONEME_CODEPOINTS = 299
+
+  sealed class Resolution {
+    data class NativeText(val text: String) : Resolution()
+
+    data class PhonemeFallback(
+      val ipa: String,
+      val chunks: List<IntArray>,
+    ) : Resolution()
+  }
+
+  private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
+  private val whitespaceRegex = Regex("""\s+""")
+  private val wordTokenRegex = Regex("""[A-Za-z]+(?:['\-][A-Za-z]+)*""")
+  private val uppercaseAcronymRegex = Regex("""^[A-Z]{2,5}$""")
+
+  private val letterNamesIpa: Map<Char, String> =
+    mapOf(
+      'a' to "eɪ",
+      'b' to "biː",
+      'c' to "siː",
+      'd' to "diː",
+      'e' to "iː",
+      'f' to "ɛf",
+      'g' to "dʒiː",
+      'h' to "eɪtʃ",
+      'i' to "aɪ",
+      'j' to "dʒeɪ",
+      'k' to "keɪ",
+      'l' to "ɛl",
+      'm' to "ɛm",
+      'n' to "ɛn",
+      'o' to "oʊ",
+      'p' to "piː",
+      'q' to "kjuː",
+      'r' to "ɑːr",
+      's' to "ɛs",
+      't' to "tiː",
+      'u' to "juː",
+      'v' to "viː",
+      'w' to "dʌbəljuː",
+      'x' to "ɛks",
+      'y' to "waɪ",
+      'z' to "ziː",
+    )
+
+  private val exactBritishToUs: Map<String, String> =
+    mapOf(
+      "centre" to "center",
+      "centres" to "centers",
+      "metre" to "meter",
+      "metres" to "meters",
+      "litre" to "liter",
+      "litres" to "liters",
+      "theatre" to "theater",
+      "theatres" to "theaters",
+      "fibre" to "fiber",
+      "programme" to "program",
+      "programmes" to "programs",
+      "catalogue" to "catalog",
+      "dialogue" to "dialog",
+      "analyse" to "analyze",
+      "analysed" to "analyzed",
+      "organise" to "organize",
+      "organised" to "organized",
+      "realise" to "realize",
+      "realised" to "realized",
+      "recognise" to "recognize",
+      "recognised" to "recognized",
+      "apologise" to "apologize",
+      "grey" to "gray",
+      "tyre" to "tire",
+      "travelling" to "traveling",
+      "travelled" to "traveled",
+      "cancelled" to "canceled",
+      "cancelling" to "canceling",
+      "defence" to "defense",
+      "offence" to "offense",
+      "licence" to "license",
+      "practise" to "practice",
+      "jewellery" to "jewelry",
+      "plough" to "plow",
+      "cheque" to "check",
+    )
+
+  private val ipaFallbacks: Map<Int, String> =
+    mapOf(
+      'ɡ'.code to "g",
+      'ː'.code to "",
+      'ʰ'.code to "h",
+      'ɒ'.code to "ɔ",
+      'ɔ'.code to "o",
+      'ɑ'.code to "a",
+      'æ'.code to "a",
+      'ɛ'.code to "e",
+      'ɪ'.code to "i",
+      'ʊ'.code to "u",
+      'ʌ'.code to "ə",
+      'ɜ'.code to "ə",
+      'ə'.code to "a",
+      'ʃ'.code to "s",
+      'ʒ'.code to "z",
+      'θ'.code to "t",
+      'ð'.code to "d",
+      'ŋ'.code to "n",
+      '\u032A'.code to "",
+    )
+
+  /**
+   * Streams `lexicon-us-en.txt` from disk into a compact lowercase-word -> IPA map.
+   * Supports both space-separated (`hello h ə l ˈ o ʊ`) and compact tab-separated (`hello\thəlˈoʊ`) formats.
+   */
+  fun loadLexicon(
+    lexiconFile: File,
+    supportedCodepoints: Set<Int>? = null,
+  ): Map<String, String> {
+    if (!lexiconFile.isFile || !lexiconFile.canRead()) return emptyMap()
+    val map = HashMap<String, String>(65_536)
+    runCatching {
+      lexiconFile.forEachLine(Charsets.UTF_8) { rawLine ->
+        val line = rawLine.trim()
+        if (line.isEmpty() || line.startsWith("#")) return@forEachLine
+
+        val tabIdx = line.indexOf('\t')
+        val word: String
+        val rawIpa: String
+        if (tabIdx > 0) {
+          word = line.substring(0, tabIdx).trim().lowercase(Locale.ROOT)
+          rawIpa = line.substring(tabIdx + 1)
+        } else {
+          val firstSpace = line.indexOfFirst { it.isWhitespace() }
+          if (firstSpace <= 0) return@forEachLine
+          word = line.substring(0, firstSpace).lowercase(Locale.ROOT)
+          rawIpa = line.substring(firstSpace + 1)
+        }
+        if (word.isEmpty()) return@forEachLine
+        val compactIpa = compactAndFilterIpa(rawIpa, supportedCodepoints)
+        if (compactIpa.isNotEmpty()) {
+          map.putIfAbsent(word, compactIpa)
+        }
+      }
+    }
+    return map
+  }
+
+  /**
+   * Resolves [text] against [lexicon]:
+   * - If every word is resolved natively (or via safe text rewrites), returns [Resolution.NativeText].
+   * - If any word remains OOV (e.g., proper noun or possessive not literally listed), returns [Resolution.PhonemeFallback].
+   */
+  fun resolve(
+    text: String,
+    lexicon: Map<String, String>,
+    supportedCodepoints: Set<Int>? = null,
+  ): Resolution {
+    if (text.isBlank() || lexicon.isEmpty()) {
+      return Resolution.NativeText(text)
+    }
+
+    var hasOov = false
+    val rewrittenBuilder = StringBuilder(text.length + 16)
+    val ipaBuilder = StringBuilder(text.length * 2)
+    var cursor = 0
+
+    for (match in wordTokenRegex.findAll(text)) {
+      if (match.range.first > cursor) {
+        val gap = text.substring(cursor, match.range.first)
+        rewrittenBuilder.append(gap)
+        appendPunctuationGap(gap, ipaBuilder)
+      }
+
+      val token = match.value
+      val resolved = resolveToken(token, lexicon)
+      rewrittenBuilder.append(resolved.nativeText)
+      if (!resolved.allNative) {
+        hasOov = true
+      }
+      if (ipaBuilder.isNotEmpty() && ipaBuilder.last() != ' ' && resolved.ipa.isNotEmpty() && ipaBuilder.last() !in setOf('(', '—', '–', '-')) {
+        // Only insert a space when preceded by a letter/digit/closing punct (preserve existing gaps).
+        if (match.range.first == cursor && cursor > 0 && text[cursor - 1].isLetterOrDigit()) {
+          ipaBuilder.append(' ')
+        }
+      }
+      ipaBuilder.append(resolved.ipa)
+
+      cursor = match.range.last + 1
+    }
+
+    if (cursor < text.length) {
+      val tail = text.substring(cursor)
+      rewrittenBuilder.append(tail)
+      appendPunctuationGap(tail, ipaBuilder)
+    }
+
+    if (!hasOov) {
+      return Resolution.NativeText(rewrittenBuilder.toString())
+    }
+
+    val cleanedIpa =
+      compactSpaceAndFilterIpa(ipaBuilder.toString(), supportedCodepoints)
+    val chunks = chunkCodepoints(cleanedIpa, MAX_PHONEME_CODEPOINTS)
+    return if (chunks.isEmpty()) {
+      Resolution.NativeText(rewrittenBuilder.toString())
+    } else {
+      Resolution.PhonemeFallback(ipa = cleanedIpa, chunks = chunks)
+    }
+  }
+
+  private data class TokenResolution(
+    val nativeText: String,
+    val ipa: String,
+    val allNative: Boolean,
+  )
+
+  private fun resolveToken(
+    token: String,
+    lexicon: Map<String, String>,
+  ): TokenResolution {
+    val lower = token.lowercase(Locale.ROOT)
+    // 1. Direct lexicon hit
+    lexicon[lower]?.let { return TokenResolution(token, it, allNative = true) }
+
+    // 2. British -> US spelling rewrite
+    britishToUs(lower, lexicon)?.let { (usWord, usIpa) ->
+      return TokenResolution(usWord, usIpa, allNative = true)
+    }
+
+    // 3. Uppercase acronym (2..5 letters, e.g., AI, PDF, UPSC, RBI, API) -> spaced letters
+    if (uppercaseAcronymRegex.matches(token)) {
+      val letters = token.map { it.lowercaseChar() }
+      val spacedNative = token.toCharArray().joinToString(" ")
+      var allLettersInLexicon = true
+      val letterIpas =
+        letters.map { ch ->
+          val lex = lexicon[ch.toString()]
+          if (lex != null) {
+            lex
+          } else {
+            allLettersInLexicon = false
+            letterNamesIpa[ch] ?: ch.toString()
+          }
+        }
+      return TokenResolution(
+        nativeText = spacedNative,
+        ipa = letterIpas.joinToString(" "),
+        allNative = allLettersInLexicon,
+      )
+    }
+
+    // 4. Hyphenated compound (e.g., well-known -> well known)
+    if (token.contains('-')) {
+      val parts = token.split('-').filter { it.isNotEmpty() }
+      if (parts.size > 1) {
+        val partResolutions = parts.map { resolveToken(it, lexicon) }
+        return TokenResolution(
+          nativeText = partResolutions.joinToString(" ") { it.nativeText },
+          ipa = partResolutions.joinToString(" ") { it.ipa },
+          allNative = partResolutions.all { it.allNative },
+        )
+      }
+    }
+
+    // 5. Possessive 's fallback check (base word in lexicon + /s/, /z/, or /ɪz/)
+    if (lower.endsWith("'s") && token.length > 2) {
+      val base = token.substring(0, token.length - 2)
+      val baseLower = base.lowercase(Locale.ROOT)
+      val baseIpa = lexicon[baseLower] ?: britishToUs(baseLower, lexicon)?.second
+      if (baseIpa != null) {
+        val suffixIpa = possessiveSuffixIpa(baseIpa)
+        return TokenResolution(
+          nativeText = token,
+          ipa = baseIpa + suffixIpa,
+          allNative = false, // route through IPA fallback since literal word's wasn't in lexicon
+        )
+      }
+    }
+
+    // 6. Pure-Kotlin English / Indian-Romanized rule-based G2P fallback
+    return TokenResolution(
+      nativeText = token,
+      ipa = wordToIpa(token),
+      allNative = false,
+    )
+  }
+
+  private fun britishToUs(
+    lower: String,
+    lexicon: Map<String, String>,
+  ): Pair<String, String>? {
+    exactBritishToUs[lower]?.let { us ->
+      lexicon[us]?.let { return us to it }
+    }
+    val candidates = mutableListOf<String>()
+    when {
+      lower.endsWith("isation") && lower.length > 8 -> candidates.add(lower.dropLast(7) + "ization")
+      lower.endsWith("ising") && lower.length > 6 -> candidates.add(lower.dropLast(5) + "izing")
+      lower.endsWith("ised") && lower.length > 5 -> candidates.add(lower.dropLast(4) + "ized")
+      lower.endsWith("ises") && lower.length > 5 -> candidates.add(lower.dropLast(4) + "izes")
+      lower.endsWith("ise") && lower.length > 4 -> candidates.add(lower.dropLast(3) + "ize")
+      lower.endsWith("ouring") && lower.length > 7 -> candidates.add(lower.dropLast(6) + "oring")
+      lower.endsWith("oured") && lower.length > 6 -> candidates.add(lower.dropLast(5) + "ored")
+      lower.endsWith("ours") && lower.length > 5 -> candidates.add(lower.dropLast(4) + "ors")
+      lower.endsWith("our") && lower.length > 4 -> candidates.add(lower.dropLast(3) + "or")
+      lower.endsWith("re") && lower.length > 4 -> candidates.add(lower.dropLast(2) + "er")
+    }
+    for (candidate in candidates) {
+      lexicon[candidate]?.let { return candidate to it }
+    }
+    return null
+  }
+
+  private fun possessiveSuffixIpa(baseIpa: String): String {
+    val last = baseIpa.lastOrNull() ?: return "z"
+    return when (last) {
+      's', 'z', 'ʃ', 'ʒ' -> "ɪz"
+      'p', 't', 'k', 'f', 'θ' -> "s"
+      else -> "z"
+    }
+  }
+
+  /**
+   * Rule-based English / Indian-Romanized letter-to-IPA converter for OOV words.
+   */
+  fun wordToIpa(rawWord: String): String {
+    val lower = rawWord.trim().lowercase(Locale.ROOT)
+    if (lower.isEmpty()) return ""
+    if (lower.length == 1) {
+      return letterNamesIpa[lower[0]] ?: lower
+    }
+    if (lower.endsWith("'s") && lower.length > 2) {
+      val baseIpa = wordToIpa(lower.dropLast(2))
+      return baseIpa + possessiveSuffixIpa(baseIpa)
+    }
+
+    val word = lower.replace("'", "")
+    val len = word.length
+    val out = StringBuilder(len * 2)
+    var i = 0
+    val hasSilentFinalE =
+      len > 2 &&
+        word[len - 1] == 'e' &&
+        isConsonant(word[len - 2]) &&
+        isVowel(word[len - 3]) &&
+        (len == 3 || !isVowel(word[len - 4]))
+    val effectiveLen = if (hasSilentFinalE) len - 1 else len
+
+    while (i < effectiveLen) {
+      val rem = effectiveLen - i
+      // 4-char patterns
+      if (rem >= 4) {
+        val four = word.substring(i, i + 4)
+        when (four) {
+          "tion" -> {
+            out.append("ʃən")
+            i += 4
+            continue
+          }
+          "sion" -> {
+            val afterVowel = i > 0 && isVowel(word[i - 1])
+            out.append(if (afterVowel) "ʒən" else "ʃən")
+            i += 4
+            continue
+          }
+          "tial", "cial" -> {
+            out.append("ʃəl")
+            i += 4
+            continue
+          }
+          "ough" -> {
+            out.append("ɔː")
+            i += 4
+            continue
+          }
+          "ight" -> {
+            out.append("aɪt")
+            i += 4
+            continue
+          }
+        }
+      }
+      // 4-char -ture at end (check against full word for silent final e)
+      if (i + 4 == len && word.endsWith("ture")) {
+        out.append("tʃər")
+        break
+      }
+      // 3-char final -ing
+      if (i + 3 == len && len > 4 && word.endsWith("ing")) {
+        out.append("ɪŋ")
+        break
+      }
+      // 2-char digraphs & Indian-Romanized double vowels / aspirates
+      if (rem >= 2) {
+        val two = word.substring(i, i + 2)
+        val mappedTwo =
+          when (two) {
+            "sh" -> "ʃ"
+            "ch" -> "tʃ"
+            "th" -> "θ"
+            "ph" -> "f"
+            "ng" -> "ŋ"
+            "zh" -> "ʒ"
+            "wh" -> "w"
+            "ck" -> "k"
+            "qu" -> "kw"
+            // Indian-Romanized aspirates & long vowels
+            "kh" -> "kʰ"
+            "gh" -> "ɡ"
+            "bh" -> "b"
+            "dh" -> "d"
+            "jh" -> "dʒ"
+            "aa" -> "ɑː"
+            "ee" -> "iː"
+            "oo" -> "uː"
+            "ai", "ay", "ei" -> "eɪ"
+            "ea", "ie" -> "iː"
+            "oa" -> "oʊ"
+            "oi", "oy" -> "ɔɪ"
+            "ou", "ow" -> "aʊ"
+            "au", "aw" -> "ɔː"
+            "ue" -> "uː"
+            else -> null
+          }
+        if (mappedTwo != null) {
+          out.append(mappedTwo)
+          i += 2
+          continue
+        }
+      }
+
+      val ch = word[i]
+      val next = word.getOrNull(i + 1)
+      // Collapse identical adjacent consonants (e.g., "ll", "tt", "ss")
+      if (isConsonant(ch) && ch == next) {
+        i++
+        continue
+      }
+      val lengthenForSilentE = hasSilentFinalE && i == len - 3
+      val ipa =
+        when (ch) {
+          'a' -> if (lengthenForSilentE) "eɪ" else "æ"
+          'e' -> if (lengthenForSilentE) "iː" else "ɛ"
+          'i' -> if (lengthenForSilentE) "aɪ" else "ɪ"
+          'o' -> if (lengthenForSilentE) "oʊ" else "ɒ"
+          'u' -> if (lengthenForSilentE) "juː" else "ʌ"
+          'y' ->
+            when {
+              i == effectiveLen - 1 && len <= 3 -> "aɪ"
+              i == effectiveLen - 1 -> "i"
+              next != null && isVowel(next) -> "j"
+              else -> "ɪ"
+            }
+          'c' -> if (next in setOf('e', 'i', 'y')) "s" else "k"
+          'g' -> if (next in setOf('e', 'i', 'y')) "dʒ" else "ɡ"
+          'j' -> "dʒ"
+          'q' -> "k"
+          'x' -> "ks"
+          else -> ch.toString()
+        }
+      out.append(ipa)
+      i++
+    }
+    return out.toString()
+  }
+
+  private fun appendPunctuationGap(gap: String, out: StringBuilder) {
+    for (ch in gap) {
+      when {
+        ch in punctuationPassThrough -> out.append(ch)
+        ch.isWhitespace() -> {
+          if (out.isNotEmpty() && out.last() != ' ') out.append(' ')
+        }
+      }
+    }
+  }
+
+  private fun compactAndFilterIpa(rawIpa: String, supportedCodepoints: Set<Int>?): String {
+    val sb = StringBuilder(rawIpa.length)
+    for (ch in rawIpa) {
+      if (!ch.isWhitespace()) sb.append(ch)
+    }
+    return filterCodepoints(sb.toString(), supportedCodepoints)
+  }
+
+  private fun compactSpaceAndFilterIpa(rawIpa: String, supportedCodepoints: Set<Int>?): String {
+    val normalized =
+      rawIpa
+        .trim()
+        .replace(Regex("""\s+([.,!?;:])"""), "$1")
+        .replace(whitespaceRegex, " ")
+    return filterCodepoints(normalized, supportedCodepoints)
+  }
+
+  private fun filterCodepoints(ipa: String, supportedCodepoints: Set<Int>?): String {
+    if (ipa.isEmpty() || supportedCodepoints.isNullOrEmpty()) return ipa
+    val sb = StringBuilder(ipa.length)
+    var i = 0
+    while (i < ipa.length) {
+      val cp = ipa.codePointAt(i)
+      i += Character.charCount(cp)
+      if (cp in supportedCodepoints) {
+        sb.appendCodePoint(cp)
+        continue
+      }
+      val fallback = ipaFallbacks[cp] ?: continue
+      var j = 0
+      while (j < fallback.length) {
+        val fcp = fallback.codePointAt(j)
+        j += Character.charCount(fcp)
+        if (fcp in supportedCodepoints) {
+          sb.appendCodePoint(fcp)
+        }
+      }
+    }
+    return sb.toString().trim().replace(whitespaceRegex, " ")
+  }
+
+  private fun chunkCodepoints(ipa: String, maxCodepoints: Int): List<IntArray> {
+    if (ipa.isBlank()) return emptyList()
+    val safeMax = maxCodepoints.coerceAtLeast(16)
+    val allPoints = ipa.codePoints().toArray()
+    if (allPoints.size <= safeMax) return listOf(allPoints)
+
+    val chunks = mutableListOf<IntArray>()
+    var start = 0
+    while (start < allPoints.size) {
+      val maxEnd = minOf(start + safeMax, allPoints.size)
+      var end = maxEnd
+      if (end < allPoints.size) {
+        var split = -1
+        val minSplit = start + (safeMax / 3)
+        for (idx in maxEnd - 1 downTo minSplit) {
+          val cp = allPoints[idx]
+          if (cp == '.'.code || cp == ','.code || cp == '!'.code || cp == '?'.code || cp == ';'.code || cp == ':'.code) {
+            split = idx + 1
+            break
+          }
+        }
+        if (split == -1) {
+          for (idx in maxEnd - 1 downTo minSplit) {
+            if (allPoints[idx] == ' '.code) {
+              split = idx
+              break
+            }
+          }
+        }
+        if (split > start) end = split
+      }
+      val slice = allPoints.copyOfRange(start, end)
+      if (slice.isNotEmpty()) chunks.add(slice)
+      start = end
+      while (start < allPoints.size && allPoints[start] == ' '.code) start++
+    }
+    return chunks
+  }
+
+  private fun isVowel(ch: Char): Boolean = ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u'
+
+  private fun isConsonant(ch: Char): Boolean = ch in 'a'..'z' && !isVowel(ch)
+}
