@@ -283,7 +283,7 @@ private fun HindiEngineOptionRow(
   }
 }
 
-private fun launchInstallHindiTtsData(context: Context): Boolean {
+internal fun launchInstallHindiTtsData(context: Context): Boolean {
   val installLaunched =
     runCatching {
         context.startActivity(

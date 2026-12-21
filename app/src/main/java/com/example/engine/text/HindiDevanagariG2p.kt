@@ -171,21 +171,27 @@ object HindiDevanagariG2p {
     text.any { it in '\u0900'..'\u097F' }
 
   /**
-   * Splits mixed Hinglish text into ordered Devanagari and non-Devanagari (English) runs
-   * so English tokens use Kokoro's English lexicon and Hindi tokens use `phonemeCodepoints`.
+   * Splits mixed Hinglish text into ordered Devanagari and non-Devanagari (English) runs.
+   *
+   * When [minLatinRunWords] > 1 (e.g., `5` for Android `hi-IN` TTS), short embedded English phrases,
+   * acronyms, and numbers with fewer than [minLatinRunWords] consecutive alphabetic words stay inside
+   * the Devanagari run so the whole sentence plays in one natural TTS call.
    */
-  fun splitHinglishRuns(text: String): List<LanguageRun> {
+  fun splitHinglishRuns(
+    text: String,
+    minLatinRunWords: Int = 1,
+  ): List<LanguageRun> {
     if (text.isBlank()) return emptyList()
     if (!containsDevanagari(text)) return listOf(LanguageRun(text.trim(), isDevanagari = false))
 
     val tokens = text.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
-    val runs = mutableListOf<LanguageRun>()
+    val rawRuns = mutableListOf<LanguageRun>()
     val current = StringBuilder()
     var currentIsDeva: Boolean? = null
 
     fun flush() {
       if (current.isNotEmpty() && currentIsDeva != null) {
-        runs.add(LanguageRun(current.toString().trim(), currentIsDeva!!))
+        rawRuns.add(LanguageRun(current.toString().trim(), currentIsDeva!!))
         current.clear()
       }
     }
@@ -213,8 +219,31 @@ object HindiDevanagariG2p {
       }
     }
     flush()
-    return runs
+
+    if (minLatinRunWords <= 1 || rawRuns.size <= 1) return rawRuns
+
+    val merged = mutableListOf<LanguageRun>()
+    for (run in rawRuns) {
+      val effectiveIsDeva =
+        if (!run.isDevanagari && countLatinAlphaWords(run.text) < minLatinRunWords) {
+          true
+        } else {
+          run.isDevanagari
+        }
+      if (merged.isNotEmpty() && merged.last().isDevanagari == effectiveIsDeva) {
+        val prev = merged[merged.lastIndex]
+        merged[merged.lastIndex] = LanguageRun("${prev.text} ${run.text}".trim(), effectiveIsDeva)
+      } else {
+        merged.add(LanguageRun(run.text, effectiveIsDeva))
+      }
+    }
+    return merged
   }
+
+  private fun countLatinAlphaWords(text: String): Int =
+    text.split(Regex("""\s+""")).count { token ->
+      token.any { it in 'a'..'z' || it in 'A'..'Z' }
+    }
 
   /**
    * Loads valid Unicode codepoints from Kokoro's `tokens.txt` (`<token> <id>` format).

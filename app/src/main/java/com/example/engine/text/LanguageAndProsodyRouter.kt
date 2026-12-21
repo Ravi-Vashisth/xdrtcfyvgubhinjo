@@ -39,6 +39,14 @@ object LanguageAndProsodyRouter {
 
   private val paragraphSplitRegex = Regex("""\n\s*\n+""")
   private val markdownHeadingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
+  private val majorChapterHeadingRegex =
+    Regex(
+      """^\s*(?:chapter|prologue|epilogue|part\s+|act\s+|book\s+|अध्याय)""",
+      RegexOption.IGNORE_CASE,
+    )
+
+  internal fun isMajorChapterTitle(headingText: String): Boolean =
+    majorChapterHeadingRegex.containsMatchIn(headingText)
 
   // Splits ONLY on real sentence-ending [.!?।॥] followed by optional closing quotes/parens and whitespace/end.
   private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)""")
@@ -87,10 +95,7 @@ object LanguageAndProsodyRouter {
         val headingText = extractHeadingText(line)
         if (headingText != null) {
           val headingScript = resolveChunkScript(headingText, paragraphScript)
-          val isChapterBreak =
-            headingText.startsWith("chapter", ignoreCase = true) ||
-              headingText.startsWith("part ", ignoreCase = true) ||
-              headingText.startsWith("act ", ignoreCase = true)
+          val isChapterBreak = isMajorChapterTitle(headingText)
           emitBoundedChunks(
             text = headingText,
             speedFactor = HEADING_SPEED,

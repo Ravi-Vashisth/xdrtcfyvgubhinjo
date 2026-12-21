@@ -394,6 +394,10 @@ private fun FolioVoiceAppShell(
         onOpenDocument = { doc ->
           coroutineScope.launch {
             val loaded = loadDocumentChunks(context, doc)
+            if (loaded.chunks.isEmpty()) {
+              readerViewModel.stopAndReleaseSession()
+              return@launch
+            }
             val savedStyle =
               if (doc.readingStyle.equals("AUTO", ignoreCase = true) &&
                 !persistedPrefs.defaultReadingStyle.equals("AUTO", ignoreCase = true)

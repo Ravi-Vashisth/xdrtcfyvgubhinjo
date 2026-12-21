@@ -215,4 +215,15 @@
     <string name="delete_book_dialog_title">Delete book?</string>
     <string name="delete_book_dialog_body">Remove \"%1$s\" and its saved bookmarks from your library?</string>
     <string name="delete_book_confirm">Delete</string>
+    <string name="hindi_reader_banner_title">Better Hindi voice available</string>
+    <string name="hindi_reader_banner_subtitle">No offline hi-IN voice installed. Using fallback until downloaded.</string>
+    <string name="cd_dismiss_hindi_banner">Dismiss Hindi voice banner</string>
+    <string name="cd_chapters_index">Open chapters and index</string>
+    <string name="chapters_index_title">Chapters &amp; Index</string>
+    <string name="chapters_index_count">%1$d sections</string>
+    <string name="chapters_index_current">Current</string>
+    <string name="chapters_index_empty_title">No chapters or section headings detected</string>
+    <string name="chapters_index_empty_subtitle">Short notes and articles without headings appear as a single continuous section.</string>
+    <string name="jump_to_chapter_pill">Jump to %1$s →</string>
+    <string name="cd_dismiss_jump_pill">Dismiss jump to chapter shortcut</string>
 </resources>

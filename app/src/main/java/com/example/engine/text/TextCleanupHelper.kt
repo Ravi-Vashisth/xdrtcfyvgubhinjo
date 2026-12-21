@@ -17,11 +17,15 @@ object TextCleanupHelper {
   val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
   val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
   val bulletOrListLineRegex = Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")
+  private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
   val clearHeadingLineRegex =
-    Regex("""^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b)""", RegexOption.IGNORE_CASE)
+    Regex(
+      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Part|Act|Book|Section|Unit)\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+)""",
+      RegexOption.IGNORE_CASE,
+    )
   val headingOrMarkerLineRegex =
     Regex(
-      """^\s*(?:#{1,6}\s+|(?:Chapter|Part|Act|Book|Section)\b|\[\[SCENE_BREAK]]|There is a data table here\.)""",
+      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Part|Act|Book|Section|Unit)\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|\[\[SCENE_BREAK]]|There is a data table here\.)""",
       RegexOption.IGNORE_CASE,
     )
 
@@ -39,8 +43,9 @@ object TextCleanupHelper {
     includeMarkers: Boolean = false,
   ): Boolean {
     if (includeMarkers && line.startsWith(TABLE_SPOKEN_CUE)) return true
+    if (markdownHeadingPrefixRegex.containsMatchIn(line) && line.length <= 160) return true
     val regex = if (includeMarkers) headingOrMarkerLineRegex else clearHeadingLineRegex
-    if (regex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",")) {
+    if (regex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",") && !line.endsWith(".")) {
       return true
     }
     if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {

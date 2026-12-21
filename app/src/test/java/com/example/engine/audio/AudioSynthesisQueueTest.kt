@@ -106,9 +106,11 @@ class AudioSynthesisQueueTest {
         }
 
       try {
-        // Seed a stale file whose sentenceIndex (2) intentionally equals the upcoming Book B sessionId (2)
+        // Seed a stale legacy file AND a stale session directory s_1
         val collidingStaleFile = File(cacheFolder, "tts_bookA_1_2_0.wav")
         writeDummyWav(collidingStaleFile)
+        val staleSessionDir = File(cacheFolder, "s_1")
+        writeDummyWav(File(staleSessionDir, "tts_bookA_1_0_0.wav"))
 
         // Start Book A on session 1
         queue.setChunks(
@@ -143,23 +145,29 @@ class AudioSynthesisQueueTest {
           state is QueueState.Ready && state.sessionId == 2L && state.bookId == "bookB"
         }
 
-        // Allow any late coroutines a moment to settle
-        delay(80L)
+        // Allow any late coroutines and cancelAndJoin cleanup to settle
+        delay(120L)
 
         assertTrue("Expected external synthesis stop on book switch", stopCalls.get() > stopCountBeforeSwitch)
         assertFalse(
           "Stale Book A file whose sentenceIdx matches keepSessionId must be deleted",
           collidingStaleFile.exists(),
         )
+        assertFalse(
+          "Stale Book A session directory s_1 must be deleted",
+          staleSessionDir.exists(),
+        )
 
         val readyState = queue.state.value as QueueState.Ready
         assertEquals(2L, readyState.sessionId)
         assertEquals("bookB", readyState.bookId)
+        assertEquals("2:0:0", readyState.currentItem?.itemId)
         assertEquals(
           "tts_bookB_2_0_0.wav",
           readyState.wavFile.name,
         )
-        assertEquals(cacheFolder.canonicalPath, readyState.wavFile.parentFile?.canonicalPath)
+        val expectedSessionDir = File(cacheFolder, "s_2")
+        assertEquals(expectedSessionDir.canonicalPath, readyState.wavFile.parentFile?.canonicalPath)
 
         // Ensure zero stale Book A items ever emitted after switching to Book B
         assertTrue(
@@ -167,12 +175,14 @@ class AudioSynthesisQueueTest {
           emittedItems.none { it.bookId == "bookA" || it.sessionId != 2L },
         )
 
-        // Ensure only session 2 files remain inside cacheDir/tts_cache/
-        val remainingFiles = cacheFolder.listFiles()?.map { it.name }.orEmpty()
-        assertTrue("Expected at least one Book B wav file", remainingFiles.isNotEmpty())
+        // Ensure only s_2 session directory remains inside cacheDir/tts_cache/
+        val remainingDirs = cacheFolder.listFiles()?.map { it.name }.orEmpty()
+        assertEquals(listOf("s_2"), remainingDirs)
+        val remainingSessionFiles = expectedSessionDir.listFiles()?.map { it.name }.orEmpty()
+        assertTrue("Expected at least one Book B wav file", remainingSessionFiles.isNotEmpty())
         assertTrue(
-          "Found stale files from older session: $remainingFiles",
-          remainingFiles.all { it.startsWith("tts_bookB_2_") },
+          "Found stale files inside s_2: $remainingSessionFiles",
+          remainingSessionFiles.all { it.startsWith("tts_bookB_2_") },
         )
       } finally {
         collectJob.cancel()
@@ -182,7 +192,7 @@ class AudioSynthesisQueueTest {
     }
 
   @Test
-  fun `cache file names and item ids encode bookId sessionId sentenceIndex and chunkIndex`() {
+  fun `cache file names and item ids encode sessionId sentenceIndex and chunkIndex`() {
     assertEquals(
       "tts_doc-42test_7_12_3",
       AudioSynthesisQueue.buildCacheFileBaseName("doc-42/test!", 7L, 12, 3),
@@ -192,41 +202,75 @@ class AudioSynthesisQueueTest {
       AudioSynthesisQueue.buildCacheFileBaseName("book42", 7L, 12, 3),
     )
     val itemId = AudioSynthesisQueue.buildItemId("book42", 7L, 12, 3)
-    assertEquals("book42_7_12_3", itemId)
+    assertEquals("7:12:3", itemId)
     assertEquals(7L, AudioSynthesisQueue.parseSessionId(itemId))
     assertEquals(12, AudioSynthesisQueue.parseParentSentenceIndex(itemId))
+    assertEquals(null, AudioSynthesisQueue.parseSessionId("bad:id"))
+    assertEquals(null, AudioSynthesisQueue.parseParentSentenceIndex("7:bad:0"))
   }
 
   @Test
-  fun `fast-start splits sentences with 5 or more words at earliest comma or conjunction`() {
-    // 4 words -> stays intact even on fast-start
-    val fourWords = "Short crisp opening line."
-    assertEquals(
-      listOf(fourWords),
-      AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(fourWords, fastStartFirstChunk = true),
-    )
+  fun `whole sentence queueing keeps normal sentences intact and prefetches 5 full sentences`() =
+    runBlocking {
+      // Normal sentences stay completely unsplit regardless of length when fastStart is false
+      val longNormal =
+        "Quietly now, the evening train pulled into the misty mountain station while lanterns glowed softly along the platform."
+      assertEquals(
+        listOf(longNormal),
+        AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(longNormal, fastStartFirstChunk = false),
+      )
 
-    // 7 words with comma -> splits cleanly after comma for chunk 0
-    val withComma = "Quietly now, the train pulled into town."
-    val commaParts = AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(withComma, fastStartFirstChunk = true)
-    assertEquals(listOf("Quietly now,", "the train pulled into town."), commaParts)
+      // 12-word sentence stays intact even on cold-start (split only when > 12 words)
+      val twelveWords = "One two three four five six seven eight nine ten eleven twelve."
+      assertEquals(
+        listOf(twelveWords),
+        AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(twelveWords, fastStartFirstChunk = true),
+      )
 
-    // 8 words with English conjunction -> splits at conjunction
-    val withEnglishConj = "She waited patiently and watched the morning fog lift."
-    val conjParts = AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(withEnglishConj, fastStartFirstChunk = true)
-    assertEquals(listOf("She waited patiently", "and watched the morning fog lift."), conjParts)
+      // > 12 words on cold-start splits only chunk 0 and keeps the entire tail intact (2 chunks total)
+      val fastParts = AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(longNormal, fastStartFirstChunk = true)
+      assertEquals(2, fastParts.size)
+      assertEquals("Quietly now,", fastParts[0])
+      assertEquals(
+        "the evening train pulled into the misty mountain station while lanterns glowed softly along the platform.",
+        fastParts[1],
+      )
 
-    // 8 words with Hindi conjunction -> splits at Hindi conjunction
-    val withHindiConj = "वह स्टेशन पहुँचा और ट्रेन समय पर आई।"
-    val hindiParts = AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(withHindiConj, fastStartFirstChunk = true)
-    assertEquals(listOf("वह स्टेशन पहुँचा", "और ट्रेन समय पर आई।"), hindiParts)
+      assertEquals(5, AudioSynthesisQueue.PREFETCH_AHEAD)
 
-    // Normal mode keeps <= 10 word sentence unsplit
-    assertEquals(
-      listOf(withEnglishConj),
-      AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(withEnglishConj, fastStartFirstChunk = false),
-    )
-  }
+      val context: Context = ApplicationProvider.getApplicationContext()
+      val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+      val synthesizedParents = CopyOnWriteArrayList<Int>()
+      val queue =
+        AudioSynthesisQueue(
+          context = context,
+          voiceRouter = VoiceEngineRouter(context, SherpaTtsWrapper()),
+          parentScope = scope,
+          slotSynthesizer = { _, _, sentenceIdx, _, _, targetFile, _, _, _ ->
+            synthesizedParents.add(sentenceIdx)
+            writeDummyWav(targetFile)
+          },
+        )
+      try {
+        val sentences =
+          (0 until 8).map { i ->
+            chunk("Sentence number $i is a complete natural prose line without artificial chopping.")
+          }
+        queue.setChunks(sentences, bookId = "prefetchTest", sessionId = 1L)
+        queue.playSentence(0, sessionId = 1L, fastStart = false)
+
+        awaitCondition {
+          synthesizedParents.size == 6
+        }
+        // Anchor sentence 0 + PREFETCH_AHEAD (5) full upcoming sentences = 0..5
+        assertEquals(listOf(0, 1, 2, 3, 4, 5), synthesizedParents.toList())
+        assertTrue(queue.hasNextSlotAfter("1:0:0", sessionId = 1L))
+        assertTrue(queue.isNextSlotReadyAfter("1:0:0", sessionId = 1L))
+      } finally {
+        queue.clear()
+        scope.cancel()
+      }
+    }
 
   @Test
   fun `right-to-left parsing and stale cleanup handle bookIds containing underscores safely`() =

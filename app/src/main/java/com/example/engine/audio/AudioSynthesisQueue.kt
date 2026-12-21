@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,13 +54,13 @@ sealed interface QueueState {
  * Producer-consumer rolling TTS buffer using Kotlin Coroutines and [Channel].
  *
  * Enforces strict `(bookId, sessionId)` isolation across book switches, seeks, and voice changes:
- * - Every temporary WAV lives inside `cacheDir/tts_cache/` named
+ * - Every temporary WAV lives inside `cacheDir/tts_cache/s_${sessionId}/` named
  *   `tts_${bookId}_${sessionId}_${sentenceIdx}_${chunkIdx}.wav`.
- * - Starting a new session cancels the active producer job, drains/recreates the channel, stops
- *   in-flight Android TTS synthesis, and immediately deletes files from older sessions.
- * - On cold start (first unbuffered sentence after Play/Seek), splits sentences `>= 5` words at
- *   the earliest comma/conjunction/breath boundary for chunk 0 while prefetching chunks `1..N`
- *   and upcoming sentences `i+1..i+3` smoothly in larger natural chunks.
+ * - Starting a new session cancels and joins the active producer job, drains/recreates the
+ *   channel, stops in-flight Android TTS synthesis, and immediately deletes older `s_*` dirs.
+ * - Keeps normal sentences intact as one complete WAV and prefetches [PREFETCH_AHEAD] full
+ *   sentences ahead. Only on cold start for the first sentence (`> 12` words) does it split off
+ *   a short opening clause for chunk 0 while leaving the rest of the sentence as one tail chunk.
  */
 class AudioSynthesisQueue(
   context: Context,
@@ -149,13 +150,18 @@ class AudioSynthesisQueue(
 
   private var synthesisChannel: Channel<Int>? = null
   private var workerJob: Job? = null
+  private var pendingStopAndCleanupJob: Job? = null
 
   val sessionId: Long
     get() = activeSessionId.get()
 
+  fun sessionDirectory(sessionId: Long = activeSessionId.get()): File =
+    File(cacheDir, "$SESSION_DIR_PREFIX$sessionId")
+
   /**
-   * Advances `activeSessionId` monotonically, cancels & clears the previous producer job, drains
-   * and closes the previous channel, stops in-flight synthesis, and deletes stale session files.
+   * Advances `activeSessionId` monotonically, cancels and joins the previous producer job BEFORE
+   * starting the next worker or deleting older `s_*` directories, drains/closes the previous
+   * channel, and stops in-flight Android TTS synthesis.
    */
   fun startNewSession(
     bookId: String? = null,
@@ -174,15 +180,31 @@ class AudioSynthesisQueue(
 
     isPaused = true
     onStopExternalSynthesis()
-    stopAndDrainWorker()
+    val previousWorker = stopAndDrainWorker()
+    val previousCleanup = pendingStopAndCleanupJob
     cachedItems.clear()
     pendingSlots.clear()
     activeSlotIndex = 0
     currentFastStartSentenceIndex = null
-    if (deleteAllFiles) {
-      deleteCacheFolderContents()
+
+    if (previousWorker == null || !previousWorker.isActive) {
+      if (deleteAllFiles) {
+        deleteCacheFolderContents()
+      } else {
+        deleteStaleSessionFiles(keepSessionId = nextSession)
+      }
+      pendingStopAndCleanupJob = null
     } else {
-      deleteStaleSessionFiles(keepSessionId = nextSession)
+      pendingStopAndCleanupJob =
+        queueScope.launch(Dispatchers.IO) {
+          runCatching { previousCleanup?.join() }
+          runCatching { previousWorker.cancelAndJoin() }
+          if (deleteAllFiles && activeSessionId.get() == nextSession) {
+            deleteCacheFolderContents()
+          } else {
+            deleteStaleSessionFiles(keepSessionId = activeSessionId.get())
+          }
+        }
     }
     _state.value = QueueState.Buffering
     return nextSession
@@ -345,6 +367,22 @@ class AudioSynthesisQueue(
     return collectContiguousUpcoming(slot.slotIndex, activeSession)
   }
 
+  fun hasNextSlotAfter(itemId: String, sessionId: Long? = null): Boolean {
+    val activeSession = activeSessionId.get()
+    if (sessionId != null && sessionId != activeSession) return false
+    val slot = slots.firstOrNull { it.itemId == itemId && it.sessionId == activeSession } ?: return false
+    return (slot.slotIndex + 1) in slots.indices
+  }
+
+  fun isNextSlotReadyAfter(itemId: String, sessionId: Long? = null): Boolean {
+    val activeSession = activeSessionId.get()
+    if (sessionId != null && sessionId != activeSession) return false
+    val slot = slots.firstOrNull { it.itemId == itemId && it.sessionId == activeSession } ?: return false
+    val nextSlotIdx = slot.slotIndex + 1
+    if (nextSlotIdx !in slots.indices) return false
+    return cachedItems[nextSlotIdx]?.let { it.sessionId == activeSession && it.wavFile.isFile } == true
+  }
+
   fun pause() {
     isPaused = true
     onStopExternalSynthesis()
@@ -447,12 +485,18 @@ class AudioSynthesisQueue(
   private fun ensureWorkerRunning(sessionForWorker: Long) {
     if (workerJob?.isActive == true && synthesisChannel != null) return
 
+    val previousJob = workerJob
+    val cleanupToAwait = pendingStopAndCleanupJob
     val channel = Channel<Int>(capacity = Channel.UNLIMITED)
     synthesisChannel = channel
 
     workerJob =
       queueScope.launch(Dispatchers.IO) {
         try {
+          if (previousJob != null && previousJob.isActive) {
+            runCatching { previousJob.cancelAndJoin() }
+          }
+          runCatching { cleanupToAwait?.join() }
           for (targetSlotIdx in channel) {
             if (isPaused || sessionForWorker != activeSessionId.get()) break
             pendingSlots.remove(targetSlotIdx)
@@ -549,7 +593,7 @@ class AudioSynthesisQueue(
       )
   }
 
-  private fun stopAndDrainWorker() {
+  private fun stopAndDrainWorker(): Job? {
     val oldJob = workerJob
     workerJob = null
     oldJob?.cancel()
@@ -563,6 +607,7 @@ class AudioSynthesisQueue(
       oldChannel.close()
     }
     pendingSlots.clear()
+    return oldJob
   }
 
   private fun enqueueWindow(anchorSlotIndex: Int) {
@@ -621,10 +666,10 @@ class AudioSynthesisQueue(
     slot: SynthSlot,
     sessionId: Long,
   ): File? {
-    cacheDir.mkdirs()
+    val sessionDir = sessionDirectory(sessionId).apply { mkdirs() }
     val baseName = buildCacheFileBaseName(slot.bookId, sessionId, slot.parentSentenceIndex, slot.chunkIndex)
-    val tmpFile = File(cacheDir, "$baseName.tmp")
-    val finalFile = File(cacheDir, "$baseName.wav")
+    val tmpFile = File(sessionDir, "$baseName.tmp")
+    val finalFile = File(sessionDir, "$baseName.wav")
     val isActive: (Long) -> Boolean = { sid -> sid == activeSessionId.get() }
 
     return try {
@@ -714,40 +759,44 @@ class AudioSynthesisQueue(
   }
 
   private fun deleteStaleSessionFiles(keepSessionId: Long) {
-    val files = cacheDir.listFiles() ?: return
-    val keepSessionToken = keepSessionId.toString()
-    for (file in files) {
-      if (!file.isFile) continue
-      val name = file.name
-      val belongsToCurrent =
-        when {
-          name.startsWith("tts_") -> parseCacheFileSessionId(name) == keepSessionId
-          name.startsWith("raw_") -> name.startsWith("raw_${keepSessionToken}_")
-          else -> false
+    val entries = cacheDir.listFiles() ?: return
+    val keepDirName = "$SESSION_DIR_PREFIX$keepSessionId"
+    for (entry in entries) {
+      val name = entry.name
+      if (entry.isDirectory) {
+        if (name.startsWith(SESSION_DIR_PREFIX) && name != keepDirName) {
+          runCatching { entry.deleteRecursively() }
         }
-      if (!belongsToCurrent) {
-        runCatching { file.delete() }
+      } else if (entry.isFile) {
+        val belongsToCurrent =
+          when {
+            name.startsWith("tts_") -> parseCacheFileSessionId(name) == keepSessionId
+            name.startsWith("raw_") -> name.startsWith("raw_${keepSessionId}_")
+            else -> false
+          }
+        if (!belongsToCurrent) {
+          runCatching { entry.delete() }
+        }
       }
     }
   }
 
   private fun deleteCacheFolderContents() {
-    cacheDir.listFiles()?.forEach { file ->
-      if (file.isFile) runCatching { file.delete() }
+    cacheDir.listFiles()?.forEach { entry ->
+      runCatching {
+        if (entry.isDirectory) entry.deleteRecursively() else entry.delete()
+      }
     }
   }
 
   companion object {
-    const val PREFETCH_AHEAD = 3
+    const val PREFETCH_AHEAD = 5
     const val EVICT_BEHIND = 5
-    const val SUB_SPLIT_WORD_THRESHOLD = 10
-    const val FAST_START_WORD_THRESHOLD = 5
-    const val MIN_CLAUSE_WORDS = 6
-    const val MAX_CLAUSE_WORDS = 12
+    const val FAST_START_WORD_THRESHOLD = 13
     const val CACHE_FOLDER_NAME = "tts_cache"
+    const val SESSION_DIR_PREFIX = "s_"
     private const val SUB_CHUNK_PAUSE_MS = 45L
 
-    private val clauseBreakRegex = Regex("""(?<=[,;:—–])\s+""")
     private val whitespaceSplitRegex = Regex("""\s+""")
     private val nonSafeBookIdChars = Regex("""[^A-Za-z0-9-]""")
     private val mixedQuoteCheckRegex =
@@ -770,12 +819,21 @@ class AudioSynthesisQueue(
       chunkIndex: Int,
     ): String = "tts_${sanitizeBookId(bookId)}_${sessionId}_${sentenceIndex}_$chunkIndex"
 
+    /**
+     * Builds the canonical MediaItem ID tagged as `"<sessionId>:<sentenceIndex>:<chunkIndex>"`.
+     */
+    fun buildItemId(
+      sessionId: Long,
+      sentenceIndex: Int,
+      chunkIndex: Int,
+    ): String = "$sessionId:$sentenceIndex:$chunkIndex"
+
     fun buildItemId(
       bookId: String,
       sessionId: Long,
       sentenceIndex: Int,
       chunkIndex: Int,
-    ): String = "${sanitizeBookId(bookId)}_${sessionId}_${sentenceIndex}_$chunkIndex"
+    ): String = buildItemId(sessionId = sessionId, sentenceIndex = sentenceIndex, chunkIndex = chunkIndex)
 
     /**
      * Parses `sessionId` strictly from the right of `tts_<bookId>_<sessionId>_<sentenceIdx>_<chunkIdx>.wav`
@@ -798,6 +856,16 @@ class AudioSynthesisQueue(
     }
 
     fun parseParentSentenceIndex(itemId: String): Int? {
+      if (itemId.contains(':')) {
+        val parts = itemId.split(':')
+        if (parts.size == 3) {
+          val sessionId = parts[0].toLongOrNull() ?: return null
+          val sentenceIdx = parts[1].toIntOrNull() ?: return null
+          val chunkIdx = parts[2].toIntOrNull() ?: return null
+          return if (sessionId >= 0L && sentenceIdx >= 0 && chunkIdx >= 0) sentenceIdx else null
+        }
+        return null
+      }
       val parts = itemId.split('_')
       return when {
         parts.size >= 4 -> {
@@ -812,6 +880,16 @@ class AudioSynthesisQueue(
     }
 
     fun parseSessionId(itemId: String): Long? {
+      if (itemId.contains(':')) {
+        val parts = itemId.split(':')
+        if (parts.size == 3) {
+          val sessionId = parts[0].toLongOrNull() ?: return null
+          val sentenceIdx = parts[1].toIntOrNull() ?: return null
+          val chunkIdx = parts[2].toIntOrNull() ?: return null
+          return if (sessionId >= 0L && sentenceIdx >= 0 && chunkIdx >= 0) sessionId else null
+        }
+        return null
+      }
       val parts = itemId.split('_')
       if (parts.size < 4) return null
       val chunkIdx = parts[parts.size - 1].toIntOrNull() ?: return null
@@ -824,12 +902,12 @@ class AudioSynthesisQueue(
       mixedQuoteCheckRegex.containsMatchIn(text)
 
     /**
-     * Sub-splits sentences into synthesis chunks while keeping the full sentence intact in UI.
+     * Synthesizes each normal sentence as one complete WAV so Kokoro and Android TTS produce
+     * full-sentence intonation arcs and run far faster than real-time.
      *
-     * When [fastStartFirstChunk] is `true` (cold start on the first unbuffered sentence after
-     * Play/Seek), splits sentences `>= 5` words at the earliest natural comma, conjunction, or
-     * breath boundary for chunk 0 so first audio starts in sub-second time, while keeping the
-     * remaining tail in larger natural clause chunks.
+     * Only when [fastStartFirstChunk] is `true` AND the very first sentence has `> 12` words does
+     * this split off a short 3–7 word opening chunk for instant start, leaving the rest of the
+     * sentence intact as one single tail chunk.
      */
     fun splitSentenceIntoSynthesisChunks(
       text: String,
@@ -837,61 +915,18 @@ class AudioSynthesisQueue(
     ): List<String> {
       val trimmed = text.trim()
       if (trimmed.isEmpty()) return emptyList()
+      if (!fastStartFirstChunk) return listOf(trimmed)
+
       val words = trimmed.split(whitespaceSplitRegex).filter { it.isNotEmpty() }
+      if (words.size < FAST_START_WORD_THRESHOLD) return listOf(trimmed)
 
-      if (fastStartFirstChunk && words.size >= FAST_START_WORD_THRESHOLD) {
-        val fastSplitWordIdx = findFastStartSplitWordIndex(words)
-        if (fastSplitWordIdx in 2 until words.size) {
-          val head = words.subList(0, fastSplitWordIdx).joinToString(" ")
-          val tail = words.subList(fastSplitWordIdx, words.size).joinToString(" ")
-          return listOf(head) + splitSentenceIntoSynthesisChunks(tail, fastStartFirstChunk = false)
-        }
+      val fastSplitWordIdx = findFastStartSplitWordIndex(words)
+      if (fastSplitWordIdx in 2 until words.size) {
+        val head = words.subList(0, fastSplitWordIdx).joinToString(" ")
+        val tail = words.subList(fastSplitWordIdx, words.size).joinToString(" ")
+        return listOf(head, tail)
       }
-
-      if (words.size <= SUB_SPLIT_WORD_THRESHOLD) return listOf(trimmed)
-
-      val rawClauses =
-        clauseBreakRegex.split(trimmed).map { it.trim() }.filter { it.isNotEmpty() }
-
-      val sizedPieces = mutableListOf<String>()
-      for (clause in rawClauses) {
-        val clauseWords = clause.split(whitespaceSplitRegex).filter { it.isNotEmpty() }
-        if (clauseWords.size <= MAX_CLAUSE_WORDS) {
-          sizedPieces.add(clause)
-        } else {
-          var cursor = 0
-          while (cursor < clauseWords.size) {
-            val remaining = clauseWords.size - cursor
-            val takeCount =
-              when {
-                remaining <= MAX_CLAUSE_WORDS -> remaining
-                remaining - MAX_CLAUSE_WORDS < 4 -> (remaining + 1) / 2
-                else -> 9
-              }
-            sizedPieces.add(clauseWords.subList(cursor, cursor + takeCount).joinToString(" "))
-            cursor += takeCount
-          }
-        }
-      }
-
-      if (sizedPieces.size <= 1) return sizedPieces
-
-      val merged = mutableListOf<String>()
-      for (piece in sizedPieces) {
-        if (merged.isEmpty()) {
-          merged.add(piece)
-          continue
-        }
-        val prevWords = wordCount(merged.last())
-        val curWords = wordCount(piece)
-        if ((prevWords < MIN_CLAUSE_WORDS || curWords < 4) && prevWords + curWords <= MAX_CLAUSE_WORDS) {
-          merged[merged.lastIndex] = "${merged.last()} $piece"
-        } else {
-          merged.add(piece)
-        }
-      }
-
-      return merged
+      return listOf(trimmed)
     }
 
     private fun findFastStartSplitWordIndex(words: List<String>): Int {
@@ -913,8 +948,5 @@ class AudioSynthesisQueue(
       // 3. Otherwise take a crisp 3–4 word head chunk for long sentences
       return if (words.size >= 8) 4 else 3
     }
-
-    private fun wordCount(text: String): Int =
-      text.trim().split(whitespaceSplitRegex).count { it.isNotEmpty() }
   }
 }

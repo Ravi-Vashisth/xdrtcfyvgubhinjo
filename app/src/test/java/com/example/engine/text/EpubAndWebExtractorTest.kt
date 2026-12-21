@@ -278,4 +278,138 @@ class EpubAndWebExtractorTest {
     assertTrue(error is IllegalStateException)
     assertTrue(error!!.message!!.contains("15 MB text limit"))
   }
+
+  @Test
+  fun `parseEpub injects markdown chapter headings from nav xhtml and toc ncx and strips hash before speech`() {
+    // EPUB 3 nav.xhtml + title fallback (no <h1> inside chapter bodies)
+    val epub3Out = ByteArrayOutputStream()
+    ZipOutputStream(epub3Out).use { zip ->
+      zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+      zip.write(
+        """
+        <?xml version="1.0"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+      zip.write(
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <manifest>
+            <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="ch1" href="Text/ch1.xhtml" media-type="application/xhtml+xml"/>
+            <item id="ch2" href="Text/ch2.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine>
+            <itemref idref="ch1"/>
+            <itemref idref="ch2"/>
+          </spine>
+        </package>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/nav.xhtml"))
+      zip.write(
+        """
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+          <body>
+            <nav epub:type="toc">
+              <ol>
+                <li><a href="Text/ch1.xhtml#start">Chapter 1: Dawn Over the Harbor</a></li>
+              </ol>
+            </nav>
+          </body>
+        </html>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/Text/ch1.xhtml"))
+      zip.write("<html><body><p>Mist rolled quietly over the wooden piers.</p></body></html>".toByteArray())
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/Text/ch2.xhtml"))
+      zip.write("<html><head><title>Epilogue: Calm Waters</title></head><body><p>The harbor slept beneath the stars.</p></body></html>".toByteArray())
+      zip.closeEntry()
+    }
+
+    val epub3Chapters = EpubAndWebExtractor.parseEpub(ByteArrayInputStream(epub3Out.toByteArray()))
+    assertEquals(2, epub3Chapters.size)
+    assertTrue(epub3Chapters[0].startsWith("# Chapter 1: Dawn Over the Harbor\n\n"))
+    assertTrue(epub3Chapters[1].startsWith("# Epilogue: Calm Waters\n\n"))
+
+    val routed = LanguageAndProsodyRouter.route(epub3Chapters.joinToString("\n\n"))
+    val headings = routed.filter { it.voiceRole == VoiceRole.HEADING }
+    assertEquals(2, headings.size)
+    assertEquals("Chapter 1: Dawn Over the Harbor", headings[0].text)
+    assertFalse(headings[0].text.contains("#"))
+    assertTrue(headings[0].isSceneOrChapterBreak)
+    assertEquals("Epilogue: Calm Waters", headings[1].text)
+    assertTrue(headings[1].isSceneOrChapterBreak)
+
+    // EPUB 2 toc.ncx fallback
+    val epub2Out = ByteArrayOutputStream()
+    ZipOutputStream(epub2Out).use { zip ->
+      zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+      zip.write(
+        """
+        <?xml version="1.0"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OPS/book.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OPS/book.opf"))
+      zip.write(
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+          <manifest>
+            <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+            <item id="p1" href="part1.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine toc="ncx">
+            <itemref idref="p1"/>
+          </spine>
+        </package>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OPS/toc.ncx"))
+      zip.write(
+        """
+        <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">
+          <navMap>
+            <navPoint id="np1" playOrder="1">
+              <navLabel><text>Prologue: The First Signal</text></navLabel>
+              <content src="part1.xhtml"/>
+            </navPoint>
+          </navMap>
+        </ncx>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OPS/part1.xhtml"))
+      zip.write("<html><body><p>A faint bell rang twice in the night.</p></body></html>".toByteArray())
+      zip.closeEntry()
+    }
+
+    val epub2Chapters = EpubAndWebExtractor.parseEpub(ByteArrayInputStream(epub2Out.toByteArray()))
+    assertEquals(1, epub2Chapters.size)
+    assertTrue(epub2Chapters[0].startsWith("# Prologue: The First Signal\n\n"))
+  }
 }

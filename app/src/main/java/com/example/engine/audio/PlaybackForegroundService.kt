@@ -9,20 +9,26 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.media3.ui.PlayerNotificationManager
 import com.example.MainActivity
 import com.example.R
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -147,11 +153,102 @@ class PlaybackForegroundService : MediaSessionService() {
         override fun seekToPreviousMediaItem() {
           onSkipPreviousSentence?.invoke() ?: super.seekToPreviousMediaItem()
         }
+
+        override fun setMediaItems(
+          mediaItems: MutableList<MediaItem>,
+          startIndex: Int,
+          startPositionMs: Long,
+        ) {
+          val filtered = filterItemsForActiveSession(mediaItems)
+          if (filtered.isEmpty()) {
+            super.stop()
+            super.clearMediaItems()
+            return
+          }
+          val safeIndex = startIndex.coerceIn(0, filtered.lastIndex)
+          super.setMediaItems(filtered, safeIndex, startPositionMs)
+        }
+
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
+          val filtered = filterItemsForActiveSession(mediaItems)
+          if (filtered.isEmpty()) {
+            super.stop()
+            super.clearMediaItems()
+            return
+          }
+          super.setMediaItems(filtered, resetPosition)
+        }
+
+        override fun addMediaItem(mediaItem: MediaItem) {
+          if (matchesActiveSession(mediaItem)) {
+            super.addMediaItem(mediaItem)
+          }
+        }
+
+        override fun addMediaItems(mediaItems: MutableList<MediaItem>) {
+          val filtered = filterItemsForActiveSession(mediaItems)
+          if (filtered.isNotEmpty()) {
+            super.addMediaItems(filtered)
+          }
+        }
+
+        override fun play() {
+          val current = currentMediaItem
+          if (current != null && !matchesActiveSession(current)) {
+            super.stop()
+            super.clearMediaItems()
+            return
+          }
+          super.play()
+        }
+      }
+
+    val sessionCallback =
+      object : MediaSession.Callback {
+        override fun onConnect(
+          session: MediaSession,
+          controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+          val sessionCommands =
+            MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+              .buildUpon()
+              .add(SessionCommand(CMD_RESET_SESSION, Bundle.EMPTY))
+              .build()
+          return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            .setAvailableSessionCommands(sessionCommands)
+            .build()
+        }
+
+        override fun onCustomCommand(
+          session: MediaSession,
+          controller: MediaSession.ControllerInfo,
+          customCommand: SessionCommand,
+          args: Bundle,
+        ): ListenableFuture<SessionResult> {
+          if (customCommand.customAction == CMD_RESET_SESSION) {
+            val requestedSessionId = args.getLong(EXTRA_SESSION_ID, -1L)
+            val nextSession =
+              if (requestedSessionId >= 0L) requestedSessionId else activeSessionId.incrementAndGet()
+            stopAndClearSession(nextSession)
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+          }
+          return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
+        override fun onAddMediaItems(
+          mediaSession: MediaSession,
+          controller: MediaSession.ControllerInfo,
+          mediaItems: MutableList<MediaItem>,
+        ): ListenableFuture<MutableList<MediaItem>> {
+          val filtered = filterItemsForActiveSession(mediaItems)
+          return Futures.immediateFuture(filtered)
+        }
       }
 
     val session =
       MediaSession.Builder(this, sessionPlayer)
         .setSessionActivity(sessionIntent)
+        .setCallback(sessionCallback)
         .build()
     mediaSession = session
 
@@ -244,9 +341,14 @@ class PlaybackForegroundService : MediaSessionService() {
   fun getPlayer(): ExoPlayer? = exoPlayer
 
   fun setPlaybackSpeed(speed: Float) {
-    val clamped = speed.coerceIn(MIN_SPEED, MAX_SPEED)
-    _playbackSpeed.value = clamped
-    exoPlayer?.playbackParameters = PlaybackParameters(clamped, /* pitch= */ 1.0f)
+    setPlaybackParameters(speed = speed, pitch = exoPlayer?.playbackParameters?.pitch ?: 1.0f)
+  }
+
+  fun setPlaybackParameters(speed: Float, pitch: Float = 1.0f) {
+    val clampedSpeed = speed.coerceIn(MIN_SPEED, MAX_SPEED)
+    val clampedPitch = pitch.coerceIn(MIN_PITCH, MAX_PITCH)
+    _playbackSpeed.value = clampedSpeed
+    exoPlayer?.playbackParameters = PlaybackParameters(clampedSpeed, clampedPitch)
   }
 
   fun setActiveSessionId(sessionId: Long) {
@@ -254,6 +356,17 @@ class PlaybackForegroundService : MediaSessionService() {
   }
 
   fun shouldAcceptSession(sessionId: Long): Boolean = sessionId == activeSessionId.get()
+
+  private fun matchesActiveSession(item: MediaItem): Boolean {
+    val expected = activeSessionId.get()
+    val fromId = AudioSynthesisQueue.parseSessionId(item.mediaId)
+    val fromExtras = item.mediaMetadata.extras?.getLong(KEY_SESSION_ID, -1L)?.takeIf { it >= 0L }
+    val itemSession = fromId ?: fromExtras ?: return false
+    return itemSession == expected
+  }
+
+  private fun filterItemsForActiveSession(items: List<MediaItem>): MutableList<MediaItem> =
+    items.filter(::matchesActiveSession).toMutableList()
 
   /**
    * Immediately stops active playback and clears queued media items while advancing the service's
@@ -498,11 +611,16 @@ class PlaybackForegroundService : MediaSessionService() {
 
   companion object {
     const val ACTION_LOCAL_BIND = "com.example.engine.audio.PlaybackForegroundService.LOCAL_BIND"
+    const val CMD_RESET_SESSION = "com.example.engine.audio.CMD_RESET_SESSION"
+    const val EXTRA_SESSION_ID = "session_id"
+    const val KEY_SESSION_ID = "folio_session_id"
     const val NOTIFICATION_ID = 1001
     const val NOTIFICATION_CHANNEL_ID = "folio_voice_playback"
 
-    private const val MIN_SPEED = 0.75f
-    private const val MAX_SPEED = 2.0f
+    private const val MIN_SPEED = 0.65f
+    private const val MAX_SPEED = 2.2f
+    private const val MIN_PITCH = 0.8f
+    private const val MAX_PITCH = 1.2f
     private const val TIMER_TICK_MS = 1000L
     private const val SLEEP_FADE_DURATION_MS = 12_000L
     private const val SLEEP_FADE_STEPS = 24

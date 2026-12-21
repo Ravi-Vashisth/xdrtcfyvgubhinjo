@@ -31,6 +31,9 @@ object EpubAndWebExtractor {
   private const val NOISE_SELECTOR = "script, style, noscript, nav, header, footer, aside, form"
   private const val BLOCK_SELECTOR = "h1, h2, h3, h4, h5, h6, p, li, blockquote"
   private val EXPLICIT_SCHEME_REGEX = Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*:""")
+  private val MARKDOWN_HEADING_START_REGEX = Regex("""^\s{0,3}#{1,6}\s+\S""")
+  private val GENERIC_TITLE_REGEX =
+    Regex("""(?i)^(?:untitled|document|index|page\s*\d*|ch(?:apter)?\s*\d*|sec(?:tion)?\s*\d*|.*\.(?:x?html?|xml))$""")
 
   fun hasExplicitScheme(rawUrl: String): Boolean =
     EXPLICIT_SCHEME_REGEX.containsMatchIn(rawUrl.trim())
@@ -188,17 +191,17 @@ object EpubAndWebExtractor {
 
     ZipFile(epubFile).use { zip ->
       val opfPath = resolveOpfPath(zip, maxUncompressedBytes) { used -> bytesReadSoFar += used }
-      val chapterPaths =
+      val spineInfo =
         if (opfPath != null) {
-          resolveSpineChapterPaths(zip, opfPath, maxUncompressedBytes - bytesReadSoFar) { used ->
+          resolveSpineAndToc(zip, opfPath, maxUncompressedBytes - bytesReadSoFar) { used ->
             bytesReadSoFar += used
           }
         } else {
-          fallbackHtmlEntryPaths(zip)
+          SpineAndToc(chapterPaths = fallbackHtmlEntryPaths(zip), titleByPath = emptyMap())
         }
 
-      val chapters = ArrayList<String>(chapterPaths.size)
-      for (entryPath in chapterPaths) {
+      val chapters = ArrayList<String>(spineInfo.chapterPaths.size)
+      for (entryPath in spineInfo.chapterPaths) {
         val entry = findZipEntry(zip, entryPath) ?: continue
         val remainingBytes = maxUncompressedBytes - bytesReadSoFar
         if (remainingBytes <= 0L) {
@@ -214,7 +217,11 @@ object EpubAndWebExtractor {
           }
         bytesReadSoFar += chapterBytes.size
         val doc = Jsoup.parse(String(chapterBytes, Charsets.UTF_8), "")
-        val chapterText = extractReadableBlocks(doc)
+        val tocTitle = lookupTocTitle(spineInfo.titleByPath, entryPath)
+        val rawTitle = doc.title().trim().takeIf { isMeaningfulFallbackTitle(it) }
+        val fallbackTitle = tocTitle ?: rawTitle
+        val rawChapterText = extractReadableBlocks(doc)
+        val chapterText = ensureChapterHeading(rawChapterText, fallbackTitle)
         if (chapterText.isNotBlank()) {
           extractedCharsSoFar += chapterText.length
           if (extractedCharsSoFar > maxExtractedChars) {
@@ -224,6 +231,38 @@ object EpubAndWebExtractor {
         }
       }
       return chapters
+    }
+  }
+
+  private data class SpineAndToc(
+    val chapterPaths: List<String>,
+    val titleByPath: Map<String, String>,
+  )
+
+  private fun lookupTocTitle(titleByPath: Map<String, String>, entryPath: String): String? {
+    if (titleByPath.isEmpty()) return null
+    titleByPath[entryPath]?.let { return it }
+    val decoded = runCatching { URLDecoder.decode(entryPath, Charsets.UTF_8.name()) }.getOrNull()
+    return decoded?.let { titleByPath[it] }
+  }
+
+  private fun isMeaningfulFallbackTitle(title: String): Boolean {
+    val cleaned = title.trim()
+    if (cleaned.length < 2 || cleaned.length > 120) return false
+    return !GENERIC_TITLE_REGEX.matches(cleaned)
+  }
+
+  internal fun ensureChapterHeading(chapterText: String, fallbackTitle: String?): String {
+    if (chapterText.isBlank()) return ""
+    val cleanTitle = fallbackTitle?.trim()?.takeIf { it.isNotEmpty() } ?: return chapterText
+    if (MARKDOWN_HEADING_START_REGEX.containsMatchIn(chapterText)) return chapterText
+    val newlineIdx = chapterText.indexOf('\n')
+    val firstLine = (if (newlineIdx >= 0) chapterText.substring(0, newlineIdx) else chapterText).trim()
+    return if (firstLine.equals(cleanTitle, ignoreCase = true)) {
+      val rest = if (newlineIdx >= 0) chapterText.substring(newlineIdx) else ""
+      "# $cleanTitle$rest"
+    } else {
+      "# $cleanTitle\n\n$chapterText"
     }
   }
 
@@ -267,34 +306,67 @@ object EpubAndWebExtractor {
     return doc.selectFirst("rootfile[full-path]")?.attr("full-path")?.trim()?.takeIf { it.isNotEmpty() }
   }
 
-  private fun resolveSpineChapterPaths(
+  private fun resolveSpineAndToc(
     zip: ZipFile,
     opfPath: String,
     maxBytes: Long,
     onBytesRead: (Long) -> Unit,
-  ): List<String> {
-    val opfEntry = findZipEntry(zip, opfPath) ?: return fallbackHtmlEntryPaths(zip)
+  ): SpineAndToc {
+    val opfEntry = findZipEntry(zip, opfPath)
+      ?: return SpineAndToc(chapterPaths = fallbackHtmlEntryPaths(zip), titleByPath = emptyMap())
     val opfBaseDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "")
 
+    var remaining = maxBytes
     val opfBytes =
       zip.getInputStream(opfEntry).use { stream ->
         readStreamBounded(
           stream = stream,
-          maxBytes = maxBytes,
+          maxBytes = remaining,
           limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
         )
       }
+    remaining -= opfBytes.size
     onBytesRead(opfBytes.size.toLong())
     val doc = Jsoup.parse(String(opfBytes, Charsets.UTF_8), "", Parser.xmlParser())
 
     val manifestHrefById = HashMap<String, String>()
+    var navPath: String? = null
+    var ncxPath: String? = null
+    val spineTocId = doc.selectFirst("spine")?.attr("toc")?.trim().orEmpty()
+
     for (item in doc.select("manifest > item")) {
       val id = item.attr("id").trim()
       val href = item.attr("href").trim()
       val mediaType = item.attr("media-type").trim()
-      if (id.isNotEmpty() && href.isNotEmpty() && isHtmlMediaType(mediaType, href)) {
-        manifestHrefById[id] = resolveRelativePath(opfBaseDir, href)
+      val properties = item.attr("properties").trim()
+      if (href.isEmpty()) continue
+      val resolved = resolveRelativePath(opfBaseDir, href)
+      if (navPath == null && properties.split(Regex("""\s+""")).any { it.equals("nav", ignoreCase = true) }) {
+        navPath = resolved
       }
+      if (ncxPath == null && (
+          mediaType.equals("application/x-dtbncx+xml", ignoreCase = true) ||
+            href.endsWith(".ncx", ignoreCase = true) ||
+            (spineTocId.isNotEmpty() && id == spineTocId)
+          )
+      ) {
+        ncxPath = resolved
+      }
+      if (id.isNotEmpty() && isHtmlMediaType(mediaType, href)) {
+        manifestHrefById[id] = resolved
+      }
+    }
+
+    val titleByPath = LinkedHashMap<String, String>()
+    if (navPath != null && remaining > 0L) {
+      val consumed = parseNavXhtmlTitles(zip, navPath, remaining, titleByPath)
+      remaining -= consumed
+      onBytesRead(consumed)
+    }
+    if (ncxPath != null && remaining > 0L) {
+      val consumed = parseNcxTitles(zip, ncxPath, remaining, titleByPath)
+      remaining -= consumed
+      onBytesRead(consumed)
     }
 
     val spinePaths = mutableListOf<String>()
@@ -306,7 +378,82 @@ object EpubAndWebExtractor {
       }
     }
 
-    return spinePaths.ifEmpty { fallbackHtmlEntryPaths(zip) }
+    return SpineAndToc(
+      chapterPaths = spinePaths.ifEmpty { fallbackHtmlEntryPaths(zip) },
+      titleByPath = titleByPath,
+    )
+  }
+
+  private fun parseNavXhtmlTitles(
+    zip: ZipFile,
+    navPath: String,
+    maxBytes: Long,
+    out: MutableMap<String, String>,
+  ): Long {
+    val entry = findZipEntry(zip, navPath) ?: return 0L
+    val navBytes =
+      zip.getInputStream(entry).use { stream ->
+        readStreamBounded(
+          stream = stream,
+          maxBytes = maxBytes,
+          limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
+        )
+      }
+    val navBaseDir = navPath.substringBeforeLast('/', missingDelimiterValue = "")
+    val navDoc = Jsoup.parse(String(navBytes, Charsets.UTF_8), "")
+    val tocNav =
+      navDoc.selectFirst("nav[epub\\:type~=\\btoc\\b]")
+        ?: navDoc.select("nav").firstOrNull { it.attr("epub:type").contains("toc", ignoreCase = true) }
+        ?: navDoc.selectFirst("nav")
+    if (tocNav != null) {
+      for (link in tocNav.select("a[href]")) {
+        val label = link.text().trim()
+        val href = link.attr("href").trim()
+        if (label.isEmpty() || href.isEmpty()) continue
+        val resolved = resolveRelativePath(navBaseDir, href)
+        if (resolved.isNotEmpty()) {
+          out.putIfAbsent(resolved, label)
+          val decoded = runCatching { URLDecoder.decode(resolved, Charsets.UTF_8.name()) }.getOrNull()
+          if (!decoded.isNullOrEmpty()) out.putIfAbsent(decoded, label)
+        }
+      }
+    }
+    return navBytes.size.toLong()
+  }
+
+  private fun parseNcxTitles(
+    zip: ZipFile,
+    ncxPath: String,
+    maxBytes: Long,
+    out: MutableMap<String, String>,
+  ): Long {
+    val entry = findZipEntry(zip, ncxPath) ?: return 0L
+    val ncxBytes =
+      zip.getInputStream(entry).use { stream ->
+        readStreamBounded(
+          stream = stream,
+          maxBytes = maxBytes,
+          limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
+        )
+      }
+    val ncxBaseDir = ncxPath.substringBeforeLast('/', missingDelimiterValue = "")
+    val ncxDoc = Jsoup.parse(String(ncxBytes, Charsets.UTF_8), "", Parser.xmlParser())
+    for (navPoint in ncxDoc.select("navPoint")) {
+      val label = navPoint.selectFirst("> navLabel > text")?.text()?.trim()
+        ?: navPoint.selectFirst("navLabel > text")?.text()?.trim()
+        ?: continue
+      val src = navPoint.selectFirst("> content[src]")?.attr("src")?.trim()
+        ?: navPoint.selectFirst("content[src]")?.attr("src")?.trim()
+        ?: continue
+      if (label.isEmpty() || src.isEmpty()) continue
+      val resolved = resolveRelativePath(ncxBaseDir, src)
+      if (resolved.isNotEmpty()) {
+        out.putIfAbsent(resolved, label)
+        val decoded = runCatching { URLDecoder.decode(resolved, Charsets.UTF_8.name()) }.getOrNull()
+        if (!decoded.isNullOrEmpty()) out.putIfAbsent(decoded, label)
+      }
+    }
+    return ncxBytes.size.toLong()
   }
 
   private fun fallbackHtmlEntryPaths(zip: ZipFile): List<String> {

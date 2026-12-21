@@ -104,7 +104,7 @@ class LanguageAndProsodyRouterTest {
   }
 
   @Test
-  fun `sub-splits sentences longer than 10 words at natural clause breaks`() {
+  fun `keeps normal sentences unsplit by default for full-sentence intonation`() {
     val short = "This sentence has exactly eight simple spoken words."
     val shortParts = com.example.engine.audio.AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(short)
     assertEquals(1, shortParts.size)
@@ -112,11 +112,36 @@ class LanguageAndProsodyRouterTest {
     val long =
       "When the morning fog lifted across the harbor, the small ferry sounded its brass horn, and passengers stepped onto the wooden dock."
     val longParts = com.example.engine.audio.AudioSynthesisQueue.splitSentenceIntoSynthesisChunks(long)
-    assertTrue("Expected sub-split into >= 2 chunks, got: $longParts", longParts.size >= 2)
-    longParts.forEach { part ->
-      val wc = part.split(Regex("\\s+")).count { it.isNotEmpty() }
-      assertTrue("Clause chunk too large ($wc words): $part", wc <= 12)
-    }
+    assertEquals(listOf(long), longParts)
+  }
+
+  @Test
+  fun `reading styles apply distinct pitch speed multipliers and pause cadences`() {
+    val narration = SpeechChunk("Ordinary line.", 1.0f, 0L, 200L, VoiceRole.NARRATION, ScriptType.LATIN)
+    val dialogue = SpeechChunk("\"Hello there.\"", 1.0f, 150L, 280L, VoiceRole.DIALOGUE, ScriptType.LATIN)
+    val heading = SpeechChunk("Chapter One", 0.93f, 700L, 450L, VoiceRole.HEADING, ScriptType.LATIN, isHeading = true)
+
+    val (storySpeed, storyPitch) = ReadingStyleEngine.computePlaybackParameters(1.0f, ReadingStyle.STORYTELLER, narration.speedFactor)
+    assertEquals(0.96f, storySpeed, 0.001f)
+    assertEquals(0.98f, storyPitch, 0.001f)
+
+    val (bedtimeSpeed, bedtimePitch) = ReadingStyleEngine.computePlaybackParameters(1.0f, ReadingStyle.BEDTIME_CALM, narration.speedFactor)
+    assertEquals(0.86f, bedtimeSpeed, 0.001f)
+    assertEquals(0.96f, bedtimePitch, 0.001f)
+
+    val (reporterHeadingSpeed, reporterPitch) = ReadingStyleEngine.computePlaybackParameters(1.2f, ReadingStyle.REPORTER, heading.speedFactor)
+    assertEquals(1.2f * 1.06f * 0.93f, reporterHeadingSpeed, 0.001f)
+    assertEquals(1.01f, reporterPitch, 0.001f)
+
+    val (clampedLow, _) = ReadingStyleEngine.computePlaybackParameters(0.5f, ReadingStyle.BEDTIME_CALM, 0.9f)
+    assertEquals(0.65f, clampedLow, 0.001f)
+
+    assertEquals(260L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.STORYTELLER, narration))
+    assertEquals(550L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.STORYTELLER, dialogue))
+    assertEquals(850L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.STORYTELLER, heading))
+    assertEquals(480L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.STUDY_TUTOR, narration))
+    assertEquals(550L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.BEDTIME_CALM, narration))
+    assertEquals(180L, ReadingStyleEngine.resolvePostPauseMs(ReadingStyle.REPORTER, narration))
   }
 
   @Test
@@ -167,5 +192,113 @@ class LanguageAndProsodyRouterTest {
     val encoded = SpeechChunkCodec.encode(chunks)
     val decoded = SpeechChunkCodec.decode(encoded)
     assertEquals(chunks, decoded)
+  }
+
+  @Test
+  fun `pdf heading detection flags chapter patterns larger fonts and outline titles safely`() {
+    assertEquals(
+      "# Chapter 1: The Awakening",
+      PdfCleanExtractor.formatPdfHeadingLine("Chapter 1: The Awakening", 11f, 11f),
+    )
+    assertEquals(
+      "# अध्याय 1",
+      PdfCleanExtractor.formatPdfHeadingLine("अध्याय 1", 11f, 11f),
+    )
+    assertEquals(
+      "# Quiet Foundations",
+      PdfCleanExtractor.formatPdfHeadingLine("Quiet Foundations", 14.5f, 11f),
+    )
+    assertEquals(
+      "# Origins",
+      PdfCleanExtractor.formatPdfHeadingLine(
+        line = "Origins",
+        lineFontSizePt = 11f,
+        bodyMedianFontSizePt = 11f,
+        outlineTitles = setOf(PdfCleanExtractor.normalizeHeadingKey("Origins")),
+      ),
+    )
+    // Ordinary prose, pure numbers, and trailing-period sentences stay unprefixed
+    assertEquals("42", PdfCleanExtractor.formatPdfHeadingLine("42", 18f, 11f))
+    assertEquals("Page 12 of 90", PdfCleanExtractor.formatPdfHeadingLine("Page 12 of 90", 18f, 11f))
+    assertEquals(
+      "Part of the problem was timing.",
+      PdfCleanExtractor.formatPdfHeadingLine("Part of the problem was timing.", 11f, 11f),
+    )
+
+    val routed =
+      LanguageAndProsodyRouter.route(
+        """
+        # अध्याय 1
+
+        पहली कहानी यहाँ से शुरू होती है।
+
+        # Quiet Foundations
+
+        Background details follow here.
+        """.trimIndent(),
+      )
+    assertEquals(VoiceRole.HEADING, routed[0].voiceRole)
+    assertEquals("अध्याय 1", routed[0].text)
+    assertTrue(routed[0].isSceneOrChapterBreak)
+    assertEquals(VoiceRole.HEADING, routed[2].voiceRole)
+    assertEquals("Quiet Foundations", routed[2].text)
+  }
+
+  @Test
+  fun `chapter index derives clean deduplicated entries matches active chapter and finds jump target`() {
+    val sentences =
+      buildList {
+        add(SpeechChunk("Copyright 2026", 0.93f, 0L, 300L, VoiceRole.HEADING, isHeading = true))
+        add(SpeechChunk("Copyright 2026", 0.93f, 0L, 300L, VoiceRole.HEADING, isHeading = true))
+        repeat(6) { idx ->
+          add(SpeechChunk("Front matter line $idx.", 1.0f, 0L, 200L, VoiceRole.NARRATION))
+        }
+        add(SpeechChunk(SpokenTextNormalizer.SCENE_BREAK_MARKER, 1.0f, 0L, 500L, VoiceRole.HEADING, isHeading = true))
+        // Narration sentence ending before *** must not pollute the index
+        add(SpeechChunk("She closed the wooden door behind her.", 1.0f, 0L, 1100L, VoiceRole.NARRATION, isSceneOrChapterBreak = true))
+        add(
+          SpeechChunk(
+            text = "# Chapter 1: Into the Valley",
+            speedFactor = 0.93f,
+            prePauseMs = 700L,
+            postPauseMs = 450L,
+            voiceRole = VoiceRole.HEADING,
+            isHeading = true,
+            isSceneOrChapterBreak = true,
+          ),
+        )
+        repeat(10) { idx ->
+          add(SpeechChunk("Story sentence $idx.", 1.0f, 0L, 200L, VoiceRole.NARRATION))
+        }
+        add(
+          SpeechChunk(
+            text = "Chapter 2: The Ridge",
+            speedFactor = 0.93f,
+            prePauseMs = 700L,
+            postPauseMs = 450L,
+            voiceRole = VoiceRole.HEADING,
+            isHeading = true,
+            isSceneOrChapterBreak = true,
+          ),
+        )
+      }
+
+    val index = com.example.ui.reader.buildChapterIndex(sentences)
+    assertEquals(3, index.size)
+    assertEquals("Copyright 2026", index[0].title)
+    assertEquals(0, index[0].chunkIndex)
+    assertEquals("Chapter 1: Into the Valley", index[1].title)
+    assertEquals(10, index[1].chunkIndex)
+    assertTrue(index[1].isMajorChapter)
+    assertEquals("Chapter 2: The Ridge", index[2].title)
+
+    assertEquals(0, com.example.ui.reader.findActiveChapterIndex(index, currentSentenceIndex = 4))
+    assertEquals(1, com.example.ui.reader.findActiveChapterIndex(index, currentSentenceIndex = 10))
+    assertEquals(1, com.example.ui.reader.findActiveChapterIndex(index, currentSentenceIndex = 18))
+    assertEquals(2, com.example.ui.reader.findActiveChapterIndex(index, currentSentenceIndex = 21))
+
+    val jumpTarget = com.example.ui.reader.findFirstMainChapterTarget(index, minChunkIndex = 8)
+    assertEquals(10, jumpTarget?.chunkIndex)
+    assertEquals("Chapter 1: Into the Valley", jumpTarget?.title)
   }
 }

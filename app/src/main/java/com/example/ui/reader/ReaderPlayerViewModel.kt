@@ -21,6 +21,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.ReaderApplication
 import com.example.R
@@ -91,6 +92,9 @@ data class ReaderUiState(
   val previewingSpeakerId: Int? = null,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
   val systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
+  val isCurrentDocHindi: Boolean = false,
+  val isMissingOfflineHindiVoice: Boolean = false,
+  val hindiInstallBannerDismissed: Boolean = false,
   val statusMessage: String? = null,
 )
 
@@ -160,7 +164,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       }
 
       override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-        _uiState.update { it.copy(playbackSpeed = playbackParameters.speed) }
+        // Keep _uiState.playbackSpeed as the user's speed preference; style multipliers apply per item.
       }
 
       override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -171,6 +175,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         val itemId = mediaItem.mediaId.takeIf { it.isNotBlank() } ?: return
         val parentIdx = AudioSynthesisQueue.parseParentSentenceIndex(itemId) ?: return
         loadedItemId = itemId
+
+        applyStylePlaybackParameters(mediaController, parentIdx)
 
         val state = _uiState.value
         if (parentIdx != state.currentSentenceIndex && parentIdx in state.sentencesList.indices) {
@@ -199,32 +205,29 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           val lastItem = loadedItemId
           if (lastItem != null) {
             if (AudioSynthesisQueue.parseSessionId(lastItem) != currentSession) return
-            val lastParent =
-              AudioSynthesisQueue.parseParentSentenceIndex(lastItem) ?: _uiState.value.currentSentenceIndex
-            val state = _uiState.value
-            val isLastSentence = lastParent >= state.sentencesList.lastIndex
+            val hasNextSlot = synthesisQueue.hasNextSlotAfter(lastItem, sessionId = currentSession)
+            val nextAlreadyReady = synthesisQueue.isNextSlotReadyAfter(lastItem, sessionId = currentSession)
+            if (!hasNextSlot) {
+              playWhenSynthesized = false
+              _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+              return
+            }
+            if (!nextAlreadyReady) {
+              _uiState.update { it.copy(isBuffering = true) }
+            }
             synthesisQueue.onItemCompleted(lastItem, sessionId = currentSession)
             val nextParent = synthesisQueue.parentIndexOfActiveSlot()
-            if (isLastSentence && nextParent == lastParent && lastItem == loadedItemId) {
-              if (controller == null || !controller.hasNextMediaItem()) {
-                val activeSlotFile = synthesisQueue.state.value
-                if (activeSlotFile is QueueState.Ready &&
-                  activeSlotFile.sessionId == currentSession &&
-                  activeSlotFile.currentItem?.itemId == lastItem
-                ) {
-                  playWhenSynthesized = false
-                  _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
-                }
-              }
-            } else if (nextParent in state.sentencesList.indices && nextParent != state.currentSentenceIndex) {
-              updateCurrentSentenceIndex(nextParent, isBuffering = true, sessionId = currentSession)
+            val state = _uiState.value
+            if (nextParent in state.sentencesList.indices && nextParent != state.currentSentenceIndex) {
+              updateCurrentSentenceIndex(nextParent, isBuffering = !nextAlreadyReady, sessionId = currentSession)
             }
           } else {
             val state = _uiState.value
             val finishedIndex = state.currentSentenceIndex
             val nextIndex = finishedIndex + 1
             if (nextIndex in state.sentencesList.indices) {
-              updateCurrentSentenceIndex(nextIndex, isBuffering = true, sessionId = currentSession)
+              val nextReady = synthesisQueue.getCachedFile(nextIndex) != null
+              updateCurrentSentenceIndex(nextIndex, isBuffering = !nextReady, sessionId = currentSession)
               synthesisQueue.onSentenceCompleted(finishedIndex)
             } else {
               playWhenSynthesized = false
@@ -354,7 +357,20 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     viewModelScope.launch {
       try {
-        val doc = withContext(Dispatchers.IO) { repository.getDocumentById(documentId) } ?: return@launch
+        val doc = withContext(Dispatchers.IO) { repository.getDocumentById(documentId) }
+        if (doc == null) {
+          stopAndReleaseSession()
+          _uiState.update {
+            it.copy(
+              documentId = null,
+              documentTitle = "",
+              sentencesList = emptyList(),
+              isPlaying = false,
+              isBuffering = false,
+            )
+          }
+          return@launch
+        }
         val (chunks, opening) =
           withContext(Dispatchers.IO) {
             val fromCache =
@@ -415,7 +431,19 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               }
             }
           }
-        if (chunks.isEmpty()) return@launch
+        if (chunks.isEmpty()) {
+          stopAndReleaseSession()
+          _uiState.update {
+            it.copy(
+              documentId = doc.id,
+              documentTitle = doc.title,
+              sentencesList = emptyList(),
+              isPlaying = false,
+              isBuffering = false,
+            )
+          }
+          return@launch
+        }
         val savedStyle = ReadingStyle.fromNameOrAuto(doc.readingStyle)
         val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
         loadDocument(
@@ -498,10 +526,13 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       bookId = bookKey,
       sessionId = newSessionId,
     )
-    boundService?.updateActiveSentenceIndex(safeStartIndex, newSessionId, documentId)
-    boundService?.setPlaybackSpeed(safeSpeed)
-    mediaController?.playbackParameters = PlaybackParameters(safeSpeed, 1.0f)
+    val isHindiDoc =
+      HindiDevanagariG2p.containsDevanagari(documentOpeningSample) ||
+        sentences.take(25).any { HindiDevanagariG2p.containsDevanagari(it.text) }
+    val missingHindiVoice =
+      _uiState.value.systemHindiVoiceStatus.let { it.isChecked && !it.hasOfflineVoice }
 
+    boundService?.updateActiveSentenceIndex(safeStartIndex, newSessionId, documentId)
     bookmarksObserverJob?.cancel()
     persistedBookmarksBySentence = emptyMap()
 
@@ -525,9 +556,13 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         castConfig = castConfig,
         previewingCastRole = null,
         previewingSpeakerId = null,
+        isCurrentDocHindi = isHindiDoc,
+        isMissingOfflineHindiVoice = missingHindiVoice,
+        hindiInstallBannerDismissed = false,
         statusMessage = null,
       )
     }
+    applyStylePlaybackParameters(mediaController, safeStartIndex)
 
     if (documentId != null) {
       observeBookmarksForDocument(documentId)
@@ -718,8 +753,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   fun onSpeedChange(speed: Float) {
     val clamped = speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
     _uiState.update { it.copy(playbackSpeed = clamped) }
-    mediaController?.playbackParameters = PlaybackParameters(clamped, 1.0f)
-    boundService?.setPlaybackSpeed(clamped)
+    applyStylePlaybackParameters(mediaController, _uiState.value.currentSentenceIndex)
     persistVoicePreferencesToRoom(
       readingStyle = _uiState.value.selectedReadingStyle,
       speakerId = _uiState.value.manualSpeakerId,
@@ -730,7 +764,6 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   fun onReadingStyleSelected(style: ReadingStyle) {
     val state = _uiState.value
     val effective = ReadingStyleEngine.resolveEffectiveStyle(style, documentOpeningSample)
-    val suggestedSpeed = effective.baseSpeedMultiplier.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
     val currentSpeaker = state.manualSpeakerId
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
@@ -741,17 +774,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       invalidateQueued = true,
       sessionId = newSessionId,
     )
-    mediaController?.playbackParameters = PlaybackParameters(suggestedSpeed, 1.0f)
-    boundService?.setPlaybackSpeed(suggestedSpeed)
     _uiState.update {
       it.copy(
         selectedReadingStyle = style,
         effectiveReadingStyle = effective,
         isFullCastSuggested = CharacterCastEngine.isFullCastSuggested(effective),
-        playbackSpeed = suggestedSpeed,
         isBuffering = wasPlaying && it.sentencesList.isNotEmpty(),
       )
     }
+    applyStylePlaybackParameters(mediaController, state.currentSentenceIndex)
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
       synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
@@ -759,7 +790,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     persistVoicePreferencesToRoom(
       readingStyle = style,
       speakerId = currentSpeaker,
-      playbackSpeed = suggestedSpeed,
+      playbackSpeed = state.playbackSpeed,
     )
   }
 
@@ -895,6 +926,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   fun onRefreshSystemHindiVoices() {
     ttsEngineManager.refreshSystemHindiVoices()
+  }
+
+  fun dismissHindiInstallBanner() {
+    _uiState.update { it.copy(hindiInstallBannerDismissed = true) }
   }
 
   fun onPreviewVoiceBySpeakerId(speakerId: Int, sampleText: String? = null) {
@@ -1178,11 +1213,27 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         runCatching { future.get() }.onSuccess { controller ->
           mediaController = controller
           controller.addListener(playerListener)
-          controller.playbackParameters = PlaybackParameters(_uiState.value.playbackSpeed, 1.0f)
+          applyStylePlaybackParameters(controller, _uiState.value.currentSentenceIndex)
         }
       },
       ContextCompat.getMainExecutor(appContext),
     )
+  }
+
+  private fun applyStylePlaybackParameters(
+    controller: MediaController?,
+    sentenceIndex: Int,
+  ) {
+    val state = _uiState.value
+    val chunkSpeed = state.sentencesList.getOrNull(sentenceIndex)?.speedFactor ?: 1.0f
+    val (effectiveSpeed, stylePitch) =
+      ReadingStyleEngine.computePlaybackParameters(
+        userPlaybackSpeed = state.playbackSpeed,
+        effectiveStyle = state.effectiveReadingStyle,
+        chunkSpeedFactor = chunkSpeed,
+      )
+    controller?.playbackParameters = PlaybackParameters(effectiveSpeed, stylePitch)
+    boundService?.setPlaybackParameters(effectiveSpeed, stylePitch)
   }
 
   private fun bindPlaybackService() {
@@ -1207,7 +1258,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       }
       launch {
         ttsEngineManager.systemHindiVoiceStatus.collect { status ->
-          _uiState.update { it.copy(systemHindiVoiceStatus = status) }
+          _uiState.update {
+            it.copy(
+              systemHindiVoiceStatus = status,
+              isMissingOfflineHindiVoice = status.isChecked && !status.hasOfflineVoice,
+            )
+          }
         }
       }
       launch {
@@ -1309,11 +1365,27 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               if (activeItem != null && activeItem.sessionId != currentSession) return@collect
               val targetItemId = activeItem?.itemId ?: return@collect
               updateCurrentSentenceIndex(queueState.currentIndex, isBuffering = false, sessionId = currentSession)
-              if (playWhenSynthesized && loadedItemId != targetItemId) {
-                val itemsToQueue =
-                  (listOf(activeItem) + queueState.upcomingItems)
-                    .filter { it.sessionId == currentSession && it.wavFile.isFile }
-                startPlaylistWithItems(itemsToQueue, sessionId = currentSession)
+              if (playWhenSynthesized) {
+                val controller = mediaController
+                val anchor = loadedItemId
+                if (
+                  anchor != null &&
+                    AudioSynthesisQueue.parseSessionId(anchor) == currentSession &&
+                    controller != null &&
+                    controller.currentMediaItem != null &&
+                    controller.playbackState != Player.STATE_ENDED
+                ) {
+                  appendContiguousReadyItems(
+                    mediaItemIdAnchor = anchor,
+                    sessionId = currentSession,
+                    hint = activeItem,
+                  )
+                } else if (loadedItemId != targetItemId) {
+                  val itemsToQueue =
+                    (listOf(activeItem) + queueState.upcomingItems)
+                      .filter { it.sessionId == currentSession && it.wavFile.isFile }
+                  startPlaylistWithItems(itemsToQueue, sessionId = currentSession)
+                }
               }
             }
             is QueueState.Error -> {
@@ -1363,7 +1435,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       }
     pendingWakeSeekSentenceIndex = null
     pendingWakeSeekPositionMs = 0L
-    controller.playbackParameters = PlaybackParameters(_uiState.value.playbackSpeed, 1.0f)
+    applyStylePlaybackParameters(controller, validItems.first().parentSentenceIndex)
     controller.setMediaItems(mediaItems, /* startIndex= */ 0, /* startPositionMs= */ startPositionMs)
     controller.prepare()
     controller.play()
@@ -1422,6 +1494,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     enqueuedItemIds.clear()
     pendingWakeSeekSentenceIndex = null
     pendingWakeSeekPositionMs = 0L
+    val resetArgs = Bundle().apply { putLong(PlaybackForegroundService.EXTRA_SESSION_ID, newSessionId) }
+    mediaController?.sendCustomCommand(
+      SessionCommand(PlaybackForegroundService.CMD_RESET_SESSION, Bundle.EMPTY),
+      resetArgs,
+    )
     mediaController?.stop()
     mediaController?.clearMediaItems()
     boundService?.stopAndClearSession(newSessionId)

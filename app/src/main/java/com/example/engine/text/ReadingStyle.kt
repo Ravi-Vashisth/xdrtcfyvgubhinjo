@@ -11,6 +11,7 @@ enum class ReadingStyle(
   val label: String,
   val shortDescription: String,
   val baseSpeedMultiplier: Float,
+  val pitch: Float,
   val sentencePauseMs: Long,
   val paragraphPauseMs: Long,
   val headingOrScenePauseMs: Long,
@@ -19,49 +20,55 @@ enum class ReadingStyle(
     label = "Auto",
     shortDescription = "Adapts to book",
     baseSpeedMultiplier = 1.0f,
-    sentencePauseMs = 200L,
+    pitch = 1.0f,
+    sentencePauseMs = 220L,
     paragraphPauseMs = 450L,
-    headingOrScenePauseMs = 850L,
+    headingOrScenePauseMs = 750L,
   ),
   STORYTELLER(
     label = "Storyteller",
     shortDescription = "Warm & expressive",
     baseSpeedMultiplier = 0.96f,
-    sentencePauseMs = 240L,
-    paragraphPauseMs = 580L,
-    headingOrScenePauseMs = 1100L,
+    pitch = 0.98f,
+    sentencePauseMs = 260L,
+    paragraphPauseMs = 620L,
+    headingOrScenePauseMs = 850L,
   ),
   NARRATOR(
     label = "Narrator",
     shortDescription = "Balanced audiobook",
     baseSpeedMultiplier = 1.0f,
-    sentencePauseMs = 200L,
+    pitch = 1.0f,
+    sentencePauseMs = 220L,
     paragraphPauseMs = 450L,
-    headingOrScenePauseMs = 850L,
+    headingOrScenePauseMs = 750L,
   ),
   REPORTER(
     label = "Reporter",
     shortDescription = "Crisp & brisk",
     baseSpeedMultiplier = 1.06f,
-    sentencePauseMs = 160L,
+    pitch = 1.01f,
+    sentencePauseMs = 180L,
     paragraphPauseMs = 340L,
-    headingOrScenePauseMs = 650L,
+    headingOrScenePauseMs = 520L,
   ),
   STUDY_TUTOR(
     label = "Study Tutor",
     shortDescription = "Clear & deliberate",
     baseSpeedMultiplier = 0.92f,
-    sentencePauseMs = 280L,
-    paragraphPauseMs = 560L,
-    headingOrScenePauseMs = 950L,
+    pitch = 1.0f,
+    sentencePauseMs = 480L,
+    paragraphPauseMs = 680L,
+    headingOrScenePauseMs = 850L,
   ),
   BEDTIME_CALM(
     label = "Bedtime Calm",
     shortDescription = "Soft & unhurried",
     baseSpeedMultiplier = 0.86f,
-    sentencePauseMs = 340L,
-    paragraphPauseMs = 720L,
-    headingOrScenePauseMs = 1300L,
+    pitch = 0.96f,
+    sentencePauseMs = 550L,
+    paragraphPauseMs = 780L,
+    headingOrScenePauseMs = 1100L,
   );
 
   companion object {
@@ -205,15 +212,58 @@ object ReadingStyleEngine {
   }
 
   /**
+   * Computes style-aware ExoPlayer `(effectiveSpeed, stylePitch)` keeping user speed separate
+   * from [ReadingStyle] cadence and per-chunk prosody speed factors.
+   */
+  fun computePlaybackParameters(
+    userPlaybackSpeed: Float,
+    effectiveStyle: ReadingStyle,
+    chunkSpeedFactor: Float = 1.0f,
+  ): Pair<Float, Float> {
+    val resolved = if (effectiveStyle == ReadingStyle.AUTO) ReadingStyle.NARRATOR else effectiveStyle
+    val effectiveSpeed =
+      (userPlaybackSpeed * resolved.baseSpeedMultiplier * chunkSpeedFactor).coerceIn(0.65f, 2.2f)
+    return effectiveSpeed to resolved.pitch
+  }
+
+  /**
    * Computes style-aware trailing silence pause (ms) based on chunk structural metadata.
    */
   fun resolvePostPauseMs(style: ReadingStyle, chunk: SpeechChunk): Long {
     val effective = if (style == ReadingStyle.AUTO) ReadingStyle.NARRATOR else style
-    return when {
-      chunk.isSceneOrChapterBreak || chunk.isHeading -> effective.headingOrScenePauseMs
-      chunk.isParagraphEnd -> effective.paragraphPauseMs
-      chunk.voiceRole == VoiceRole.DIALOGUE -> (effective.sentencePauseMs + 40L)
-      else -> effective.sentencePauseMs
+    return when (effective) {
+      ReadingStyle.STORYTELLER ->
+        when {
+          chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
+          chunk.isParagraphEnd -> 620L
+          chunk.voiceRole == VoiceRole.DIALOGUE -> 550L
+          else -> 260L
+        }
+      ReadingStyle.STUDY_TUTOR ->
+        when {
+          chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
+          chunk.isParagraphEnd -> 680L
+          else -> 480L
+        }
+      ReadingStyle.BEDTIME_CALM ->
+        when {
+          chunk.isSceneOrChapterBreak || chunk.isHeading -> 1100L
+          chunk.isParagraphEnd -> 780L
+          else -> 550L
+        }
+      ReadingStyle.REPORTER ->
+        when {
+          chunk.isSceneOrChapterBreak || chunk.isHeading -> 520L
+          chunk.isParagraphEnd -> 340L
+          else -> 180L
+        }
+      ReadingStyle.NARRATOR, ReadingStyle.AUTO ->
+        when {
+          chunk.isSceneOrChapterBreak || chunk.isHeading -> effective.headingOrScenePauseMs
+          chunk.isParagraphEnd -> effective.paragraphPauseMs
+          chunk.voiceRole == VoiceRole.DIALOGUE -> effective.sentencePauseMs + 60L
+          else -> effective.sentencePauseMs
+        }
     }
   }
 }

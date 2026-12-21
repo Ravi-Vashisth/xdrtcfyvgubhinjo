@@ -43,10 +43,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +60,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -102,6 +107,7 @@ import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.voices.StudioVoiceDownloadBanner
+import com.example.ui.voices.launchInstallHindiTtsData
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -156,6 +162,7 @@ fun ReaderPlayerScreen(
   val onStopVoicePreview = remember(viewModel) { viewModel::onStopVoicePreview }
   val onHindiVoiceEngineSelected = remember(viewModel) { viewModel::onHindiVoiceEngineSelected }
   val onRefreshSystemHindiVoices = remember(viewModel) { viewModel::onRefreshSystemHindiVoices }
+  val onDismissHindiInstallBanner = remember(viewModel) { viewModel::dismissHindiInstallBanner }
   val onSetSleepTimer = remember(viewModel) { viewModel::onSetSleepTimer }
   val onSetSleepEndOfChapter = remember(viewModel) { viewModel::onSetSleepEndOfChapter }
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
@@ -182,6 +189,7 @@ fun ReaderPlayerScreen(
     onStopVoicePreview = onStopVoicePreview,
     onHindiVoiceEngineSelected = onHindiVoiceEngineSelected,
     onRefreshSystemHindiVoices = onRefreshSystemHindiVoices,
+    onDismissHindiInstallBanner = onDismissHindiInstallBanner,
     onSetSleepTimer = onSetSleepTimer,
     onSetSleepEndOfChapter = onSetSleepEndOfChapter,
     onBookmarkQuote = onBookmarkQuote,
@@ -218,6 +226,7 @@ fun ReaderPlayerContent(
   onStopVoicePreview: () -> Unit = {},
   onHindiVoiceEngineSelected: (HindiVoiceEngine) -> Unit = {},
   onRefreshSystemHindiVoices: () -> Unit = {},
+  onDismissHindiInstallBanner: () -> Unit = {},
   voicePackState: VoicePackState = VoicePackState.Ready,
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
@@ -245,6 +254,12 @@ fun ReaderPlayerContent(
   var showSpeedSheet by remember { mutableStateOf(false) }
   var showSleepSheet by remember { mutableStateOf(false) }
   var showAppearanceSheet by remember { mutableStateOf(false) }
+  var showChaptersSheet by remember { mutableStateOf(false) }
+  var jumpPillDismissed by remember(docKey) { mutableStateOf(false) }
+  val chapterEntries = remember(uiState.sentencesList) { buildChapterIndex(uiState.sentencesList) }
+  val jumpToChapterTarget = remember(chapterEntries) {
+    findFirstMainChapterTarget(chapterEntries, minChunkIndex = 8)
+  }
   val appearance =
     ReadingAppearance(
       fontScale = themeState.fontScale,
@@ -258,6 +273,8 @@ fun ReaderPlayerContent(
   val closeSleepSheet = remember { { showSleepSheet = false } }
   val openAppearanceSheet = remember { { showAppearanceSheet = true } }
   val closeAppearanceSheet = remember { { showAppearanceSheet = false } }
+  val openChaptersSheet = remember { { showChaptersSheet = true } }
+  val closeChaptersSheet = remember { { showChaptersSheet = false } }
 
   val haptic = LocalHapticFeedback.current
 
@@ -436,6 +453,18 @@ fun ReaderPlayerContent(
           ),
         actions = {
           IconButton(
+            onClick = openChaptersSheet,
+            modifier = Modifier.testTag("reader_chapters_index_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+              contentDescription = stringResource(R.string.cd_chapters_index),
+              tint =
+                if (showChaptersSheet) themeState.mode.accentColor
+                else themeState.mode.textColor,
+            )
+          }
+          IconButton(
             onClick = openAppearanceSheet,
             modifier = Modifier.testTag("reading_appearance_button"),
           ) {
@@ -508,6 +537,79 @@ fun ReaderPlayerContent(
         modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
       )
 
+      AnimatedVisibility(
+        visible = uiState.isCurrentDocHindi && uiState.isMissingOfflineHindiVoice && !uiState.hindiInstallBannerDismissed,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(14.dp),
+          color = themeState.mode.surfaceColor,
+          border = BorderStroke(1.dp, themeState.mode.accentColor.copy(alpha = 0.35f)),
+          modifier = Modifier.fillMaxWidth().testTag("reader_hindi_install_banner"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Download,
+              contentDescription = null,
+              tint = themeState.mode.accentColor,
+              modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.hindi_reader_banner_title),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = themeState.mode.textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = stringResource(R.string.hindi_reader_banner_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = themeState.mode.textColor.copy(alpha = 0.72f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            TextButton(
+              onClick = {
+                val launched = launchInstallHindiTtsData(context)
+                if (!launched) {
+                  uiScope.launch {
+                    snackbarHostState.showSnackbar(context.getString(R.string.hindi_system_install_unavailable))
+                  }
+                }
+              },
+              colors = ButtonDefaults.textButtonColors(contentColor = themeState.mode.accentColor),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("reader_install_hindi_button"),
+            ) {
+              Text(
+                text = stringResource(R.string.hindi_system_install_button),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+            IconButton(
+              onClick = onDismissHindiInstallBanner,
+              modifier = Modifier.testTag("reader_dismiss_hindi_banner_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.cd_dismiss_hindi_banner),
+                tint = themeState.mode.textColor.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
+      }
+
       Box(
         modifier = Modifier.weight(1f).fillMaxWidth(),
         contentAlignment = Alignment.TopCenter,
@@ -543,6 +645,67 @@ fun ReaderPlayerContent(
           }
         }
 
+        androidx.compose.animation.AnimatedVisibility(
+          visible =
+            jumpToChapterTarget != null &&
+              !jumpPillDismissed &&
+              uiState.currentSentenceIndex < 5 &&
+              uiState.sentencesList.isNotEmpty(),
+          enter = fadeIn(),
+          exit = fadeOut(),
+          modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 16.dp, end = 16.dp),
+        ) {
+          val target = jumpToChapterTarget
+          if (target != null) {
+            Surface(
+              shape = RoundedCornerShape(999.dp),
+              color = themeState.mode.surfaceColor,
+              border = BorderStroke(1.dp, themeState.mode.accentColor.copy(alpha = 0.45f)),
+              shadowElevation = 6.dp,
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 16.dp, end = 2.dp),
+              ) {
+                Box(
+                  contentAlignment = Alignment.CenterStart,
+                  modifier =
+                    Modifier.weight(1f, fill = false)
+                      .heightIn(min = 48.dp)
+                      .clip(RoundedCornerShape(999.dp))
+                      .bouncyClickable(role = Role.Button) {
+                        jumpPillDismissed = true
+                        isAutoScrollPaused = false
+                        onSentenceClickWithHaptic(target.chunkIndex)
+                      }
+                      .padding(end = 4.dp)
+                      .testTag("jump_to_chapter_pill"),
+                ) {
+                  Text(
+                    text = stringResource(R.string.jump_to_chapter_pill, target.title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = themeState.mode.accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                IconButton(
+                  onClick = { jumpPillDismissed = true },
+                  modifier = Modifier.testTag("dismiss_jump_to_chapter_button"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.cd_dismiss_jump_pill),
+                    tint = themeState.mode.textColor.copy(alpha = 0.65f),
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+          }
+        }
+
         ReaderOverlays(
           showCropOverlay = showCropOverlay,
           showReturnToAudio = isAutoScrollPaused && uiState.sentencesList.isNotEmpty(),
@@ -562,6 +725,24 @@ fun ReaderPlayerContent(
         )
       }
     }
+  }
+
+  if (showChaptersSheet) {
+    ChaptersIndexSheet(
+      chapters = chapterEntries,
+      currentSentenceIndex = uiState.currentSentenceIndex,
+      surfaceColor = themeState.mode.surfaceColor,
+      textColor = themeState.mode.textColor,
+      accentColor = themeState.mode.accentColor,
+      onAccentColor = themeState.mode.backgroundColor,
+      onSelectChapter = { targetIdx ->
+        closeChaptersSheet()
+        isAutoScrollPaused = false
+        lastManualScrollTimeMs = 0L
+        onSentenceClickWithHaptic(targetIdx)
+      },
+      onDismiss = closeChaptersSheet,
+    )
   }
 
   if (showAppearanceSheet) {

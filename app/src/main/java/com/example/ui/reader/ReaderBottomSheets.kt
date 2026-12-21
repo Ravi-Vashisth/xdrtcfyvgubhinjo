@@ -16,12 +16,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -43,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -63,17 +70,100 @@ import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.engine.text.CastRole
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
+import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
+import com.example.engine.text.SpeechChunk
+import com.example.engine.text.SpokenTextNormalizer
+import com.example.engine.text.VoiceRole
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.AllStudioVoicesSheet
 import com.example.ui.voices.HindiVoiceEngineSelector
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
 private val SLEEP_TIMER_PRESETS_MIN = listOf(15, 30, 45)
+private val markdownHeadingStripRegex = Regex("""^\s{0,3}#{1,6}\s+""")
+private val firstMainChapterRegex =
+  Regex(
+    """^\s*(?:chapter\s*(?:1|one|i)\b|prologue\b|part\s*(?:1|one|i)\b|अध्याय\s*(?:1|१|एक)\b)""",
+    RegexOption.IGNORE_CASE,
+  )
+
+data class ChapterIndexEntry(
+  val chunkIndex: Int,
+  val title: String,
+  val percentThroughBook: Int,
+  val isMajorChapter: Boolean,
+)
+
+internal fun buildChapterIndex(sentences: List<SpeechChunk>): List<ChapterIndexEntry> {
+  if (sentences.isEmpty()) return emptyList()
+  val total = sentences.size
+  val entries = ArrayList<ChapterIndexEntry>()
+  var lastNormalizedTitle: String? = null
+  for ((index, chunk) in sentences.withIndex()) {
+    val isCandidate =
+      chunk.voiceRole == VoiceRole.HEADING || chunk.isSceneOrChapterBreak
+    if (!isCandidate) continue
+    val rawTitle = chunk.text.trim()
+    if (rawTitle.isEmpty() || rawTitle == SpokenTextNormalizer.SCENE_BREAK_MARKER) continue
+    val cleanTitle = markdownHeadingStripRegex.replace(rawTitle, "").trim()
+    if (cleanTitle.isEmpty()) continue
+    // Ignore ordinary narration sentences that carry isSceneOrChapterBreak only because a *** divider followed them.
+    if (chunk.voiceRole != VoiceRole.HEADING && !chunk.isHeading && looksLikeBodySentence(cleanTitle)) {
+      continue
+    }
+    val normalized = cleanTitle.lowercase(Locale.ROOT)
+    if (normalized == lastNormalizedTitle) continue
+    lastNormalizedTitle = normalized
+    val percent = ((index * 100f) / total.coerceAtLeast(1)).roundToInt().coerceIn(0, 100)
+    val isMajor = chunk.isSceneOrChapterBreak || LanguageAndProsodyRouter.isMajorChapterTitle(cleanTitle)
+    entries.add(
+      ChapterIndexEntry(
+        chunkIndex = index,
+        title = cleanTitle,
+        percentThroughBook = percent,
+        isMajorChapter = isMajor,
+      ),
+    )
+  }
+  return entries
+}
+
+private fun looksLikeBodySentence(text: String): Boolean {
+  if (text.length > 72) return true
+  val last = text.lastOrNull() ?: return true
+  return last == '.' || last == '?' || last == '!' || last == '।' || last == '॥'
+}
+
+internal fun findActiveChapterIndex(
+  entries: List<ChapterIndexEntry>,
+  currentSentenceIndex: Int,
+): Int {
+  var activeIdx = -1
+  for ((i, entry) in entries.withIndex()) {
+    if (entry.chunkIndex <= currentSentenceIndex) {
+      activeIdx = i
+    } else {
+      break
+    }
+  }
+  return activeIdx
+}
+
+internal fun findFirstMainChapterTarget(
+  entries: List<ChapterIndexEntry>,
+  minChunkIndex: Int = 8,
+): ChapterIndexEntry? {
+  val candidates = entries.filter { it.chunkIndex >= minChunkIndex }
+  if (candidates.isEmpty()) return null
+  return candidates.firstOrNull { firstMainChapterRegex.containsMatchIn(it.title) }
+    ?: candidates.firstOrNull { it.isMajorChapter }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -801,4 +891,175 @@ private fun SleepPresetChip(
     },
     modifier = modifier.defaultMinSize(minHeight = 48.dp),
   )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ChaptersIndexSheet(
+  chapters: List<ChapterIndexEntry>,
+  currentSentenceIndex: Int,
+  surfaceColor: Color,
+  textColor: Color,
+  accentColor: Color,
+  onAccentColor: Color,
+  onSelectChapter: (Int) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val activeChapterPos = remember(chapters, currentSentenceIndex) {
+    findActiveChapterIndex(chapters, currentSentenceIndex)
+  }
+  val listState = rememberLazyListState()
+
+  LaunchedEffect(activeChapterPos, chapters.size) {
+    if (activeChapterPos >= 0 && activeChapterPos in chapters.indices) {
+      listState.scrollToItem(index = activeChapterPos, scrollOffset = -80)
+    }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = surfaceColor,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .heightIn(max = 520.dp)
+          .padding(horizontal = 20.dp)
+          .testTag("chapters_index_sheet"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = stringResource(R.string.chapters_index_title),
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = textColor,
+        )
+        if (chapters.isNotEmpty()) {
+          Text(
+            text = stringResource(R.string.chapters_index_count, chapters.size),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            color = textColor.copy(alpha = 0.65f),
+          )
+        }
+      }
+
+      if (chapters.isEmpty()) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.FormatListBulleted,
+            contentDescription = null,
+            tint = textColor.copy(alpha = 0.45f),
+            modifier = Modifier.size(36.dp),
+          )
+          Text(
+            text = stringResource(R.string.chapters_index_empty_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = stringResource(R.string.chapters_index_empty_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+          )
+        }
+      } else {
+        LazyColumn(
+          state = listState,
+          modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+          contentPadding = PaddingValues(bottom = 24.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          itemsIndexed(
+            items = chapters,
+            key = { _, entry -> entry.chunkIndex },
+          ) { idx, entry ->
+            val isCurrent = idx == activeChapterPos
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = if (isCurrent) accentColor.copy(alpha = 0.14f) else Color.Transparent,
+              border = if (isCurrent) BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)) else null,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 52.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable { onSelectChapter(entry.chunkIndex) }
+                  .testTag("chapter_index_item_$idx"),
+            ) {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(
+                      start = if (entry.isMajorChapter) 12.dp else 24.dp,
+                      end = 12.dp,
+                      top = 10.dp,
+                      bottom = 10.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                if (isCurrent) {
+                  Box(
+                    modifier =
+                      Modifier.size(width = 3.dp, height = 22.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(accentColor),
+                  )
+                }
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                  Text(
+                    text = entry.title,
+                    style =
+                      if (entry.isMajorChapter) MaterialTheme.typography.bodyLarge
+                      else MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isCurrent || entry.isMajorChapter) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isCurrent) textColor else textColor.copy(alpha = 0.88f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  if (isCurrent) {
+                    Surface(
+                      shape = RoundedCornerShape(999.dp),
+                      color = accentColor,
+                    ) {
+                      Text(
+                        text = stringResource(R.string.chapters_index_current),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = onAccentColor,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                }
+                Text(
+                  text = "${entry.percentThroughBook}%",
+                  style =
+                    MaterialTheme.typography.labelMedium.copy(
+                      fontFeatureSettings = "tnum",
+                      fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                  color = if (isCurrent) accentColor else textColor.copy(alpha = 0.58f),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }

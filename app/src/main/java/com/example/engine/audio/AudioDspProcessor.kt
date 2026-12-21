@@ -339,6 +339,30 @@ object AudioDspProcessor {
     fadeDurationMs: Int = 5,
   ) {
     val safeRate = sampleRate.coerceAtLeast(8000)
+    if (applyInlineDsp) {
+      var combinedSamples = 0
+      for (seg in segments) {
+        combinedSamples += (silenceByteCount(seg.pauseBeforeMs, safeRate) / 2) + seg.pcm.size
+      }
+      val combined = ShortArray(combinedSamples)
+      var cursor = 0
+      for (seg in segments) {
+        cursor += silenceByteCount(seg.pauseBeforeMs, safeRate) / 2
+        seg.pcm.copyInto(combined, destinationOffset = cursor)
+        cursor += seg.pcm.size
+      }
+      writeNormalizedFadedWav(
+        target = target,
+        pcm = combined,
+        sampleRate = safeRate,
+        prePauseMs = prePauseMs,
+        postPauseMs = postPauseMs,
+        targetRmsRatio = targetRmsRatio,
+        fadeDurationMs = fadeDurationMs,
+      )
+      return
+    }
+
     val preBytes = silenceByteCount(prePauseMs, safeRate)
     val postBytes = silenceByteCount(postPauseMs, safeRate)
     var totalDataBytes = preBytes + postBytes
@@ -355,15 +379,13 @@ object AudioDspProcessor {
       val pcmBuffer = ByteArray(8192)
       for (seg in segments) {
         writeZeroBytes(out, silenceByteCount(seg.pauseBeforeMs, safeRate))
-        val gain = if (applyInlineDsp) computeNormalizationGain(seg.pcm, targetRmsRatio) else 1.0
-        val fadeMs = if (applyInlineDsp) fadeDurationMs else 0
         writeEncodedPcm(
           out = out,
           pcm = seg.pcm,
           buffer = pcmBuffer,
           sampleRate = safeRate,
-          gain = gain,
-          fadeDurationMs = fadeMs,
+          gain = 1.0,
+          fadeDurationMs = 0,
         )
       }
 

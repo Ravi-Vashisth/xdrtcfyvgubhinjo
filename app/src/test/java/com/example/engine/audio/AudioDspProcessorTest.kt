@@ -159,7 +159,7 @@ class AudioDspProcessorTest {
   }
 
   @Test
-  fun `writeMultiSegmentWav with applyInlineDsp normalizes and fades each segment without mutation`() {
+  fun `writeMultiSegmentWav with applyInlineDsp normalizes and fades combined sentence once without mutation`() {
     val tempFile = java.io.File.createTempFile("test_multi_inline", ".wav")
     try {
       val seg1 = ShortArray(1200) { idx -> if (idx % 2 == 0) 2000 else -2000 }
@@ -184,10 +184,12 @@ class AudioDspProcessorTest {
       val parsed = AudioDspProcessor.readPcmFromWav(tempFile)
       org.junit.Assert.assertNotNull(parsed)
       assertEquals(2640, parsed!!.pcm.size)
+      // Outer combined sentence boundaries are faded to zero
       assertEquals(0.toShort(), parsed.pcm[0])
-      assertEquals(0.toShort(), parsed.pcm[1199])
-      assertEquals(0.toShort(), parsed.pcm[1440])
       assertEquals(0.toShort(), parsed.pcm[2639])
+      // Interior segment boundaries remain un-faded (normalized once across the whole sentence)
+      assertTrue("Interior end of seg1 should not fade to 0", abs(parsed.pcm[1199].toInt()) > 1000)
+      assertTrue("Interior start of seg2 should not fade to 0", abs(parsed.pcm[1440].toInt()) > 1000)
     } finally {
       tempFile.delete()
     }

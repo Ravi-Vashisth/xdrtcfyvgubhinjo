@@ -9,10 +9,13 @@ import android.os.ParcelFileDescriptor
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
 import java.io.Writer
+import java.util.IdentityHashMap
+import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +43,17 @@ object PdfCleanExtractor {
   const val MAX_EXTRACTED_TEXT_CHARS = 15_000_000
   private const val MAX_OCR_RENDER_DIM = 2048
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
+  private const val HEADING_FONT_RATIO = 1.22f
+  private const val MAX_HEADING_CHARS = 80
+  private const val MIN_BODY_GLYPHS_FOR_FONT_HEADING = 40
+  private const val MAX_OUTLINE_DEPTH = 4
+  private const val MAX_OUTLINE_ITEMS = 500
+  private val pdfChapterPatternRegex =
+    Regex(
+      """^\s*(?:chapter\b|prologue\b|epilogue\b|preface\b|introduction\b|foreword\b|part\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|book\s+(?:\d+|[ivxlcdm]+)\b|act\s+(?:\d+|[ivxlcdm]+)\b|unit\s+\d+\b|section\s+\d+(?:\.\d+)*\b|अध्याय\s*[\d०-९]*|प्रस्तावना|उपसंहार|भाग\s*[\d०-९]*)""",
+      RegexOption.IGNORE_CASE,
+    )
+  private val whitespaceRegex = Regex("""\s+""")
 
   private val initLock = Any()
 
@@ -316,6 +330,7 @@ object PdfCleanExtractor {
     val totalPages = document.numberOfPages
     if (totalPages <= 0) return emptyList()
 
+    val outlineTitlesByPage = extractOutlineTitlesByPage(document)
     val pages = ArrayList<ExtractedPdfPage>(totalPages)
     val stripper = GlyphCollectorStripper()
     var totalChars = 0
@@ -352,6 +367,7 @@ object PdfCleanExtractor {
           pageWidth = pageWidth,
           skipTopLines = skipTopLines,
           skipBottomLines = skipBottomLines,
+          outlineTitles = outlineTitlesByPage[pageNumber].orEmpty(),
         )
 
       val pageText = TextCleanupHelper.joinLines(orderedLines)
@@ -377,8 +393,20 @@ object PdfCleanExtractor {
     pageWidth: Float,
     skipTopLines: Int,
     skipBottomLines: Int,
+    outlineTitles: Set<String> = emptySet(),
   ): List<String> {
     if (glyphs.isEmpty()) return emptyList()
+
+    val bodyFontSizes =
+      glyphs.mapNotNull { g ->
+        if (g.unicode.any { !it.isWhitespace() } && g.fontSizeInPt > 0f) g.fontSizeInPt else null
+      }.sorted()
+    val bodyMedianFontSizePt =
+      if (bodyFontSizes.size >= MIN_BODY_GLYPHS_FOR_FONT_HEADING) {
+        bodyFontSizes[bodyFontSizes.size / 2]
+      } else {
+        0f
+      }
 
     val sortedByYThenX =
       glyphs.sortedWith(compareBy<TextPosition> { it.yDirAdj }.thenBy { it.xDirAdj })
@@ -430,7 +458,19 @@ object PdfCleanExtractor {
           val lastGlyph = segGlyphs.last()
           val maxX = lastGlyph.xDirAdj + lastGlyph.widthDirAdj
           val avgY = segGlyphs.map { it.yDirAdj }.average().toFloat()
-          segments.add(TextSegment(minX = minX, maxX = maxX, y = avgY, text = text))
+          val segFontSize =
+            segGlyphs.mapNotNull { g ->
+              if (g.unicode.any { !it.isWhitespace() } && g.fontSizeInPt > 0f) g.fontSizeInPt else null
+            }.average().takeIf { !it.isNaN() }?.toFloat() ?: avgFontSize
+          segments.add(
+            TextSegment(
+              minX = minX,
+              maxX = maxX,
+              y = avgY,
+              text = text,
+              fontSizeInPt = segFontSize,
+            ),
+          )
         }
       }
     }
@@ -438,11 +478,87 @@ object PdfCleanExtractor {
     if (segments.isEmpty()) return emptyList()
 
     val orderedSegments = sortColumnsReadingOrder(segments, pageWidth)
-    val lines = orderedSegments.map { it.text }
+    val lines =
+      orderedSegments.map { seg ->
+        formatPdfHeadingLine(
+          line = seg.text,
+          lineFontSizePt = seg.fontSizeInPt,
+          bodyMedianFontSizePt = bodyMedianFontSizePt,
+          outlineTitles = outlineTitles,
+        )
+      }
 
     val startIdx = skipTopLines.coerceAtMost(lines.size)
     val endIdx = (lines.size - skipBottomLines).coerceAtLeast(startIdx)
     return lines.subList(startIdx, endIdx)
+  }
+
+  private fun extractOutlineTitlesByPage(document: PDDocument): Map<Int, Set<String>> {
+    val root = runCatching { document.documentCatalog?.documentOutline }.getOrNull() ?: return emptyMap()
+    val result = HashMap<Int, MutableSet<String>>()
+    val visited = IdentityHashMap<PDOutlineItem, Boolean>()
+    var seenCount = 0
+
+    fun walk(startItem: PDOutlineItem?, depth: Int) {
+      var item = startItem
+      while (item != null && depth <= MAX_OUTLINE_DEPTH && seenCount < MAX_OUTLINE_ITEMS) {
+        if (visited.put(item, true) != null) break
+        seenCount++
+        val title = runCatching { item.title?.trim() }.getOrNull()
+        if (!title.isNullOrEmpty() && title.length <= MAX_HEADING_CHARS) {
+          val page = runCatching { item.findDestinationPage(document) }.getOrNull()
+          val pageIdx = if (page != null) document.pages.indexOf(page) else -1
+          if (pageIdx >= 0) {
+            result.getOrPut(pageIdx + 1) { HashSet() }.add(normalizeHeadingKey(title))
+          }
+        }
+        walk(runCatching { item.firstChild }.getOrNull(), depth + 1)
+        item = runCatching { item.nextSibling }.getOrNull()
+      }
+    }
+
+    walk(runCatching { root.firstChild }.getOrNull(), depth = 1)
+    return result
+  }
+
+  internal fun normalizeHeadingKey(raw: String): String =
+    raw.trim()
+      .replace(whitespaceRegex, " ")
+      .trimEnd('.', ':', ';', ',')
+      .lowercase(Locale.ROOT)
+
+  internal fun formatPdfHeadingLine(
+    line: String,
+    lineFontSizePt: Float,
+    bodyMedianFontSizePt: Float,
+    outlineTitles: Set<String> = emptySet(),
+  ): String {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.startsWith("#")) return trimmed
+    if (trimmed.length > MAX_HEADING_CHARS) return trimmed
+    if (TextCleanupHelper.standalonePageNumberRegex.matches(trimmed)) return trimmed
+    if (TextCleanupHelper.sceneDividerRegex.matches(trimmed)) return trimmed
+    if (trimmed.none { it.isLetter() }) return trimmed
+    if (trimmed.endsWith(',') || trimmed.endsWith(';')) return trimmed
+
+    val matchesOutline =
+      outlineTitles.isNotEmpty() && normalizeHeadingKey(trimmed) in outlineTitles
+    val matchesChapterPattern =
+      !trimmed.endsWith('.') && pdfChapterPatternRegex.containsMatchIn(trimmed)
+    val wordCount = trimmed.split(whitespaceRegex).count { it.isNotEmpty() }
+    val isLargerFontHeading =
+      bodyMedianFontSizePt > 0f &&
+        lineFontSizePt >= bodyMedianFontSizePt * HEADING_FONT_RATIO &&
+        trimmed.length >= 2 &&
+        wordCount <= 12 &&
+        !trimmed.endsWith('.')
+
+    return if (matchesOutline || matchesChapterPattern || isLargerFontHeading) {
+      "# $trimmed"
+    } else {
+      trimmed
+    }
   }
 
   private fun sortColumnsReadingOrder(
@@ -514,6 +630,7 @@ object PdfCleanExtractor {
     val maxX: Float,
     val y: Float,
     val text: String,
+    val fontSizeInPt: Float = 0f,
   )
 
   private class GlyphCollectorStripper : PDFTextStripper() {

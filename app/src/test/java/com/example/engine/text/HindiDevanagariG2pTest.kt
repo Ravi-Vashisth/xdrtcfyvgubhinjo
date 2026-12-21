@@ -126,4 +126,31 @@ class HindiDevanagariG2pTest {
     assertEquals(HindiDevanagariG2p.LanguageRun("AI audio reader", isDevanagari = false), runs[1])
     assertEquals(HindiDevanagariG2p.LanguageRun("इस्तेमाल किया।", isDevanagari = true), runs[2])
   }
+
+  @Test
+  fun keepsShortLatinPhrasesInsideSingleHindiRunForSystemTts() {
+    val shortHinglish = "आज मैंने AI audio reader 2026 इस्तेमाल किया।"
+    val merged = HindiDevanagariG2p.splitHinglishRuns(shortHinglish, minLatinRunWords = 5)
+    assertEquals(1, merged.size)
+    assertTrue(merged[0].isDevanagari)
+    assertEquals(shortHinglish, merged[0].text)
+
+    val longEnglishEmbed = "आज मैंने read this very long English phrase इस्तेमाल किया।"
+    val split = HindiDevanagariG2p.splitHinglishRuns(longEnglishEmbed, minLatinRunWords = 5)
+    assertEquals(3, split.size)
+    assertEquals(true, split[0].isDevanagari)
+    assertEquals(false, split[1].isDevanagari)
+    assertEquals("read this very long English phrase", split[1].text)
+    assertEquals(true, split[2].isDevanagari)
+
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.SherpaTtsWrapper())
+    try {
+      assertEquals("AI reader", router.prepareForSynthesis("AI reader", padShortStandalone = false))
+      assertEquals("आज मैंने", router.prepareForSynthesis("आज मैंने", padShortStandalone = false))
+      assertEquals("Chapter one.", router.prepareForSynthesis("Chapter one", padShortStandalone = true))
+    } finally {
+      router.close()
+    }
+  }
 }
