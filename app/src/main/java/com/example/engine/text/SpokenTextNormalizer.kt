@@ -52,9 +52,47 @@ object SpokenTextNormalizer {
   private val cuedYearRegex =
     Regex("""(?i)\b(in|since|until|before|after|from|by|year|circa|c\.|copyright|©|born|died)\s+(1\d{3}|20\d{2})\b""")
 
-  // Standalone numbers: optional leading negative sign only after start/whitespace/delimiter
+  // Standalone numbers: optional leading negative sign after start/whitespace/delimiter (including '/')
   private val numberRegex =
-    Regex("""(^|[\s(\[=:,;>])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
+    Regex("""(^|[\s(\[=:,;>/])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
+
+  // Slash (/) rules run before numberRegex so dates, units, fractions, year pairs, and alternatives expand cleanly.
+  private val slashDateRegex =
+    Regex("""\b(\d{1,2})/(\d{1,2})/(1\d{3}|20\d{2})\b""")
+  private val twentyFourSevenRegex = Regex("""(?<!\d)24/7(?!\d)""")
+  private val kmPerHourRegex = Regex("""(?i)\bkm/hr?\b""")
+  private val mPerSecRegex = Regex("""(?i)\bm/s\b""")
+  private val kmPerLiterRegex = Regex("""(?i)\bkm/l\b""")
+  private val rupeesPerKgRegex = Regex("""(?i)(?:₹|(?<!\w)rs\.?)\s*/\s*kg\b""")
+  private val yearPairSlashRegex = Regex("""\b(1\d{3}|20\d{2})/(\d{2,4})\b""")
+  private val fractionSlashRegex = Regex("""(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)""")
+  private val andOrRegex = Regex("""(?i)\band/or\b""")
+  private val wordPairSlashRegex = Regex("""([A-Za-z]+)/([A-Za-z]+)""")
+  private val remainingSlashRegex = Regex("""(\S)/(\S)""")
+
+  // Common spoken symbols
+  private val degreeCelsiusRegex = Regex("""°\s*C\b""")
+  private val degreeFahrenheitRegex = Regex("""°\s*F\b""")
+  private val degreeSymbolRegex = Regex("""°""")
+  private val ampersandRegex = Regex("""\s*&\s*""")
+  private val multiplySymbolRegex = Regex("""\s*×\s*""")
+  private val atSymbolRegex = Regex("""\s*@\s*""")
+  private val plusSymbolRegex = Regex("""\s*\+\s*""")
+  private val equalsSymbolRegex = Regex("""\s*=\s*""")
+
+  // Spoken punctuation unwrapping (used for Kokoro so attached quotes/brackets never trigger OOV drops)
+  private val doubleQuoteBetweenWordsRegex = Regex("""(?<=\w)["\u201C\u201D](?=\w)""")
+  private val doubleQuoteRegex = Regex("""["\u201C\u201D]""")
+  private val curlySingleQuoteBetweenWordsRegex = Regex("""(?<=\w)\u2019(?=\w)""")
+  private val strayCurlySingleQuoteRegex = Regex("""[\u2018\u2019]""")
+  // Keep ASCII apostrophes inside contractions/possessives (don't, children's) and decades ('90s).
+  private val strayAsciiApostropheRegex = Regex("""(?<![A-Za-z])'(?!\d0s\b)|(?<=[A-Za-z])'(?![A-Za-z])""")
+  private val parenOrBracketRegex = Regex("""[()\[\]]""")
+  private val leadingCommaLineRegex = Regex("""(?m)^\s*,\s*""")
+  private val trailingCommaBeforeEndRegex = Regex("""(?m),\s*$""")
+
+  // Quick guard for sanitizeForKokoro() so already-clean text returns in O(n) with zero allocations.
+  private val kokoroDirtyCharRegex = Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×@\d]""")
 
   private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
   private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
@@ -138,12 +176,33 @@ object SpokenTextNormalizer {
     text = expandTimes(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
     text = expandIsoDates(text, effectiveLocale)
+    text = expandSlashes(text, effectiveLocale)
+    text = expandSymbols(text, effectiveLocale)
     text = expandVersionNumbers(text, effectiveLocale)
     text = expandOrdinals(text, effectiveLocale)
     text = expandNumericRanges(text, effectiveLocale)
     text = wordHyphenDigitRegex.replace(text, "$1 $2")
     text = expandCuedYears(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
+    text = unwrapSpokenPunctuation(text)
+    text = normalizeDialoguePauses(text)
+    return cleanWhitespace(text)
+  }
+
+  /**
+   * Lightweight spoken-punctuation/slash/symbol/number sanitizer for chunks sent directly to
+   * Kokoro without mutating displayed [SpeechChunk.text] in the Reader UI.
+   */
+  fun sanitizeForKokoro(
+    rawText: String,
+    locale: Locale = Locale.US,
+  ): String {
+    if (rawText.isBlank()) return ""
+    if (!kokoroDirtyCharRegex.containsMatchIn(rawText)) return rawText.trim()
+    var text = expandSlashes(rawText, locale)
+    text = expandSymbols(text, locale)
+    text = expandNumbers(text, locale)
+    text = unwrapSpokenPunctuation(text)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
   }
@@ -215,7 +274,114 @@ object SpokenTextNormalizer {
     text = ellipsisMidRegex.replace(text, ", ")
     text = duplicateCommaRegex.replace(text, ",")
     text = commaBeforePeriodRegex.replace(text, "$1")
+    text = leadingCommaLineRegex.replace(text, "")
+    text = trailingCommaBeforeEndRegex.replace(text, "")
     return text
+  }
+
+  private fun expandSlashes(input: String, locale: Locale): String {
+    if (!input.contains('/')) return input
+    val isHindi = locale.language == "hi"
+    var text =
+      slashDateRegex.replace(input) { match ->
+        val p1 = match.groupValues[1].toIntOrNull() ?: return@replace match.value
+        val p2 = match.groupValues[2].toIntOrNull() ?: return@replace match.value
+        val year = match.groupValues[3].toLongOrNull() ?: return@replace match.value
+        val (day, month) =
+          when {
+            p1 > 12 && p2 in 1..12 -> p1 to p2
+            p2 > 12 && p1 in 1..12 -> p2 to p1
+            isHindi || locale.country.equals("IN", ignoreCase = true) -> p1 to p2
+            else -> p2 to p1
+          }
+        if (month !in 1..12 || day !in 1..31) return@replace match.value
+        val monthName =
+          java.time.Month.of(month)
+            .getDisplayName(java.time.format.TextStyle.FULL, locale)
+        val dayText = spellOrdinalOrCardinal(day.toLong(), locale)
+        val yearText = spellYear(year, locale)
+        "$monthName $dayText, $yearText"
+      }
+
+    text = twentyFourSevenRegex.replace(text, if (isHindi) "चौबीस सात" else "twenty-four seven")
+    text = kmPerHourRegex.replace(text, if (isHindi) "किलोमीटर प्रति घंटा" else "kilometers per hour")
+    text = mPerSecRegex.replace(text, if (isHindi) "मीटर प्रति सेकंड" else "meters per second")
+    text = kmPerLiterRegex.replace(text, if (isHindi) "किलोमीटर प्रति लीटर" else "kilometers per liter")
+    text = rupeesPerKgRegex.replace(text, if (isHindi) "रुपये प्रति किलोग्राम" else "rupees per kg")
+    text = yearPairSlashRegex.replace(text, "$1, $2")
+    text =
+      fractionSlashRegex.replace(text) { match ->
+        val num = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+        val den = match.groupValues[2].toLongOrNull() ?: return@replace match.value
+        if (den == 0L) return@replace match.value
+        val special =
+          when ("$num/$den") {
+            "1/2" -> if (isHindi) "आधा" else "one half"
+            "1/3" -> if (isHindi) "एक तिहाई" else "one third"
+            "2/3" -> if (isHindi) "दो तिहाई" else "two thirds"
+            "1/4" -> if (isHindi) "एक चौथाई" else "one quarter"
+            "3/4" -> if (isHindi) "तीन चौथाई" else "three quarters"
+            else -> null
+          }
+        if (special != null) {
+          special
+        } else {
+          val overWord = if (isHindi) "बटा" else "over"
+          "${spellCardinal(num, locale)} $overWord ${spellCardinal(den, locale)}"
+        }
+      }
+    text = andOrRegex.replace(text, if (isHindi) "और या" else "and or")
+    text =
+      wordPairSlashRegex.replace(text) { match ->
+        val orWord = if (isHindi) "या" else "or"
+        "${match.groupValues[1]} $orWord ${match.groupValues[2]}"
+      }
+    // Space out any remaining slash between tokens so adjacent words never glue together.
+    var prev = text
+    while (true) {
+      val next = remainingSlashRegex.replace(prev, "$1 $2")
+      if (next == prev) break
+      prev = next
+    }
+    return prev.replace('/', ' ')
+  }
+
+  private fun expandSymbols(input: String, locale: Locale): String {
+    val isHindi = locale.language == "hi"
+    var text = input
+    if (text.contains('°')) {
+      text = degreeCelsiusRegex.replace(text, if (isHindi) " डिग्री सेल्सियस" else " degrees Celsius")
+      text = degreeFahrenheitRegex.replace(text, if (isHindi) " डिग्री फ़ारेनहाइट" else " degrees Fahrenheit")
+      text = degreeSymbolRegex.replace(text, if (isHindi) " डिग्री" else " degrees")
+    }
+    if (text.contains('&')) {
+      text = ampersandRegex.replace(text, if (isHindi) " और " else " and ")
+    }
+    if (text.contains('×')) {
+      text = multiplySymbolRegex.replace(text, if (isHindi) " गुणा " else " times ")
+    }
+    if (text.contains('@')) {
+      text = atSymbolRegex.replace(text, if (isHindi) " एट " else " at ")
+    }
+    if (text.contains('+')) {
+      text = plusSymbolRegex.replace(text, if (isHindi) " प्लस " else " plus ")
+    }
+    if (text.contains('=')) {
+      text = equalsSymbolRegex.replace(text, if (isHindi) " बराबर " else " equals ")
+    }
+    return text
+  }
+
+  private fun unwrapSpokenPunctuation(input: String): String {
+    val hasSceneBreak = input.contains(SCENE_BREAK_MARKER)
+    var text = if (hasSceneBreak) input.replace(SCENE_BREAK_MARKER, "\u0000SCENE_BREAK\u0000") else input
+    text = doubleQuoteBetweenWordsRegex.replace(text, " ")
+    text = doubleQuoteRegex.replace(text, "")
+    text = curlySingleQuoteBetweenWordsRegex.replace(text, "'")
+    text = strayCurlySingleQuoteRegex.replace(text, "")
+    text = strayAsciiApostropheRegex.replace(text, "")
+    text = parenOrBracketRegex.replace(text, ", ")
+    return if (hasSceneBreak) text.replace("\u0000SCENE_BREAK\u0000", SCENE_BREAK_MARKER) else text
   }
 
   private fun expandIndianShorthand(input: String, locale: Locale): String {

@@ -513,7 +513,9 @@ class CharacterCastEngine {
     private const val CONTEXT_WINDOW = 80
 
     private val mixedQuoteRegex =
-      Regex("""("[^"\n]{2,}"|\u201C[^\u201D\n]{2,}\u201D|\u2018[^\u2019\n]{2,}\u2019)""")
+      Regex(
+        """(?:^|(?<=[\s(\[—–:,;]))(?:"[^"\n]{1,}[^\s"\n]"|\u201C[^\u201D\n]{1,}[^\s\u201D\n]\u201D|\u2018[^\u2019\n]{1,}[^\s\u2019\n]\u2019)(?=$|[\s.,;:!?)\]—–])""",
+      )
 
     private const val SPEECH_VERBS =
       "said|asked|whispered|replied|shouted|muttered|murmured|answered|called|cried|yelled|laughed|sighed|added|continued|exclaimed|snapped|warned|pleaded|groaned|nodded|smiled|grinned|frowned|mumbled|chuckled|gasped|roared|breathed|insisted|countered|shrugged|stared"

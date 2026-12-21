@@ -48,19 +48,30 @@ object LanguageAndProsodyRouter {
   internal fun isMajorChapterTitle(headingText: String): Boolean =
     majorChapterHeadingRegex.containsMatchIn(headingText)
 
-  // Splits ONLY on real sentence-ending [.!?।॥] followed by optional closing quotes/parens and whitespace/end.
-  private val sentenceBoundaryRegex = Regex("""(?<=[.!?।॥])(?:["”'\)]*)(?=\s|$)""")
+  // Splits at real English/Hindi terminators [.!?।॥] or sentence-final ellipsis (.../…), keeping closing delimiters attached.
+  private val sentenceBoundaryRegex =
+    Regex("""(?:(?:\.\.\.|\u2026)|(?<=[!?।॥])|(?<=(?<!\.)\.))(?:["”'’\)\]]*)(?=\s|$)""")
 
   private val protectedAbbreviations =
-    setOf(
-      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
-      "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
-      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.", "u.s.", "u.k.",
-    )
+    TextCleanupHelper.protectedAbbrevSet +
+      setOf(
+        "u.s.", "u.k.", "inc.", "ltd.", "co.", "corp.", "rev.", "gen.", "col.",
+        "lt.", "sgt.", "capt.", "gov.", "sen.", "rep.", "pres.",
+        "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
+        // Hindi / Indian abbreviations
+        "श्री.", "डॉ.", "प्रो.", "ई.", "रु.", "पृ.", "सं.", "कि.मी.", "से.मी.", "मि.ली.",
+      )
 
-  // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...)
+  private val singleInitialRegex = Regex("""^[A-Z]\.$""")
+  private val numberedListPrefixRegex = Regex("""^\s*\d+\.$""")
+
+  // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...).
+  // Opening quotes must follow start/opening punctuation; closing quotes cannot follow whitespace
+  // so an unclosed quote earlier on a line never swallows unrelated narration.
   private val inlineSpanRegex =
-    Regex("""("[^"\n]+"|\u201C[^\u201D\n]+\u201D|\([^()\n]{3,}\))""")
+    Regex(
+      """(?:^|(?<=[\s(\[—–:,;]))(?:"[^"\n]*[^\s"\n]"|\u201C[^\u201D\n]*[^\s\u201D\n]\u201D|\([^()\n]{3,}\))(?=$|[\s.,;:!?)\]—–])""",
+    )
 
   private val clauseSplitDelimiters = charArrayOf(',', ';', ':', '—', '–')
 
@@ -257,15 +268,22 @@ object LanguageAndProsodyRouter {
     val result = mutableListOf<String>()
     var start = 0
     for (match in sentenceBoundaryRegex.findAll(text)) {
-      val end = match.range.first
+      val end = match.range.last + 1
       val piece = text.substring(start, end).trim()
-      if (piece.isNotEmpty() && isProtectedAbbreviation(piece)) {
-        continue
+      if (piece.isEmpty()) continue
+      if (isProtectedAbbreviation(piece)) continue
+      if (numberedListPrefixRegex.matches(piece)) continue
+
+      val matchedValue = match.value
+      if (matchedValue.startsWith("...") || matchedValue.startsWith('\u2026')) {
+        val nextNonSpace = nextNonWhitespaceChar(text, end)
+        if (nextNonSpace != null && !nextNonSpace.isUpperCase() && nextNonSpace !in '\u0900'..'\u097F') {
+          continue
+        }
       }
-      if (piece.isNotEmpty()) {
-        result.add(piece)
-      }
-      start = match.range.last + 1
+
+      result.add(piece)
+      start = end
     }
     if (start < text.length) {
       val tail = text.substring(start).trim()
@@ -276,11 +294,20 @@ object LanguageAndProsodyRouter {
     return result
   }
 
+  private fun nextNonWhitespaceChar(text: String, fromIndex: Int): Char? {
+    var i = fromIndex
+    while (i < text.length && text[i].isWhitespace()) i++
+    return text.getOrNull(i)
+  }
+
   private fun isProtectedAbbreviation(segment: String): Boolean {
-    val lastToken = segment.substringAfterLast(' ').lowercase()
-    return lastToken in protectedAbbreviations ||
-      lastToken.endsWith("e.g.") ||
-      lastToken.endsWith("i.e.")
+    val rawLastToken = segment.substringAfterLast(' ')
+    val cleanedToken = rawLastToken.trimStart('"', '\u201C', '\'', '\u2018', '(', '[')
+    val lowerToken = cleanedToken.lowercase()
+    return lowerToken in protectedAbbreviations ||
+      lowerToken.endsWith("e.g.") ||
+      lowerToken.endsWith("i.e.") ||
+      singleInitialRegex.matches(cleanedToken)
   }
 
   private fun splitInlineProsodySpans(sentence: String): List<ProsodySpan> {
@@ -307,13 +334,13 @@ object LanguageAndProsodyRouter {
       val isQuote =
         (token.startsWith('"') && token.endsWith('"')) ||
           (token.startsWith('\u201C') && token.endsWith('\u201D'))
-      val inner = token.substring(1, token.length - 1).trim()
+      val inner = if (token.length >= 2) token.substring(1, token.length - 1).trim() else ""
 
       if (inner.isNotEmpty()) {
         if (isQuote) {
           spans.add(
             ProsodySpan(
-              text = inner,
+              text = token,
               speedFactor = 1.0f,
               prePauseMs = 150L,
               postPauseMs = 280L,
@@ -323,7 +350,7 @@ object LanguageAndProsodyRouter {
         } else {
           spans.add(
             ProsodySpan(
-              text = inner,
+              text = token,
               speedFactor = PARENTHETICAL_SPEED,
               prePauseMs = 120L,
               postPauseMs = 150L,

@@ -51,24 +51,102 @@ class LanguageAndProsodyRouterTest {
   }
 
   @Test
-  fun `tags dialogue quotes and parenthetical speed factor`() {
+  fun `tags dialogue quotes and parenthetical speed factor while preserving book punctuation`() {
     val input =
       "She paused (considering the risk) and said, \"We leave at dawn.\""
 
     val chunks = LanguageAndProsodyRouter.route(input)
     val paren = chunks.first { it.text.contains("considering the risk") }
+    assertEquals("(considering the risk)", paren.text)
     assertEquals(1.05f, paren.speedFactor, 0.001f)
     assertEquals(VoiceRole.NARRATION, paren.voiceRole)
 
     val dialogue = chunks.first { it.text.contains("We leave at dawn.") }
+    assertEquals("\"We leave at dawn.\"", dialogue.text)
     assertEquals(VoiceRole.DIALOGUE, dialogue.voiceRole)
 
     val multiSentenceQuote =
       LanguageAndProsodyRouter.route("\"Wait here. Do not move!\" he called.")
     assertEquals(3, multiSentenceQuote.size)
+    assertEquals("\"Wait here.", multiSentenceQuote[0].text)
     assertEquals(VoiceRole.DIALOGUE, multiSentenceQuote[0].voiceRole)
+    assertEquals("Do not move!\"", multiSentenceQuote[1].text)
     assertEquals(VoiceRole.DIALOGUE, multiSentenceQuote[1].voiceRole)
+    assertEquals("he called.", multiSentenceQuote[2].text)
     assertEquals(VoiceRole.NARRATION, multiSentenceQuote[2].voiceRole)
+  }
+
+  @Test
+  fun `guards unclosed quotes protects initials numbered lists Hindi abbreviations and ellipses`() {
+    val unclosed = LanguageAndProsodyRouter.route("He said \"hello there. She answered, \"hi!\"")
+    assertEquals(
+      "Unclosed quote must not swallow narration: $unclosed",
+      VoiceRole.NARRATION,
+      unclosed.first().voiceRole,
+    )
+    assertTrue(unclosed.any { it.voiceRole == VoiceRole.DIALOGUE && it.text == "\"hi!\"" })
+
+    val initials = LanguageAndProsodyRouter.route("J. K. Rowling wrote fantasy novels.")
+    assertEquals(1, initials.size)
+    assertEquals("J. K. Rowling wrote fantasy novels.", initials[0].text)
+
+    val numbered = LanguageAndProsodyRouter.route("1. First item arrives on time.")
+    assertEquals(1, numbered.size)
+    assertEquals("1. First item arrives on time.", numbered[0].text)
+
+    val hindiAbbrev = LanguageAndProsodyRouter.route("श्री. शर्मा जी आए।")
+    assertEquals(1, hindiAbbrev.size)
+    assertEquals("श्री. शर्मा जी आए।", hindiAbbrev[0].text)
+    assertEquals(ScriptType.DEVANAGARI, hindiAbbrev[0].script)
+
+    val midEllipsis = LanguageAndProsodyRouter.route("Wait... he paused briefly.")
+    assertEquals(1, midEllipsis.size)
+
+    val endEllipsis = LanguageAndProsodyRouter.route("Wait... She opened the door.")
+    assertEquals(2, endEllipsis.size)
+    assertEquals("Wait...", endEllipsis[0].text)
+    assertEquals("She opened the door.", endEllipsis[1].text)
+  }
+
+  @Test
+  fun `buildReaderParagraphs groups sentences cleanly and maps sentence indices to paragraph blocks`() {
+    val routed =
+      LanguageAndProsodyRouter.route(
+        """
+        # Chapter 1
+
+        First sentence. Second sentence.
+
+        She paused (thinking) and said, "Hello!"
+
+        ${SpokenTextNormalizer.SCENE_BREAK_MARKER}
+
+        After the break.
+        """.trimIndent(),
+      )
+
+    val layout = com.example.ui.reader.buildReaderParagraphs(routed)
+    assertEquals(4, layout.paragraphs.size)
+    assertTrue(layout.paragraphs[0].isHeading)
+    assertEquals("Chapter 1", layout.paragraphs[0].fullText)
+
+    assertEquals("First sentence. Second sentence.", layout.paragraphs[1].fullText)
+    assertEquals(2, layout.paragraphs[1].spans.size)
+
+    assertEquals(
+      "She paused (thinking) and said, \"Hello!\"",
+      layout.paragraphs[2].fullText,
+    )
+    assertTrue(layout.paragraphs[3].hasSceneBreakBefore)
+    assertEquals("After the break.", layout.paragraphs[3].fullText)
+
+    // Verify paragraphIndexForSentence matches every span
+    for (block in layout.paragraphs) {
+      for (span in block.spans) {
+        assertEquals(block.paragraphIndex, layout.paragraphIndexForSentence[span.chunkIndex])
+        assertEquals(routed[span.chunkIndex].text, block.fullText.substring(span.start, span.end))
+      }
+    }
   }
 
   @Test

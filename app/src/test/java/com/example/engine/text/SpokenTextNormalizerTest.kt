@@ -143,4 +143,42 @@ class SpokenTextNormalizerTest {
     assertTrue(systemTtsText, systemTtsText.contains("version 2 point 1"))
     assertTrue(systemTtsText, systemTtsText.contains("₹500"))
   }
+
+  @Test
+  fun `expands slashes symbols and unwraps quotes while preserving contractions and decades`() {
+    val input =
+      "Use 'important' \"word\" day/night, and/or 24/7 at 60 km/h, 3/4 cup, 5/8 inch, FY 2025/26, 15/08/1947, A & B = 2 × 3 + 1 @ 25°C. Don't forget children's '90s hits."
+    val result = SpokenTextNormalizer.normalize(input, Locale.US)
+
+    assertFalse("Should contain no raw slashes: $result", result.contains('/'))
+    assertFalse("Should contain no raw double quotes: $result", result.contains('"'))
+    assertTrue("Expected important word without outer single quotes: $result", result.contains("important word"))
+    assertTrue(result, result.contains("day or night"))
+    assertTrue(result, result.contains("and or"))
+    assertTrue(result, result.contains("twenty-four seven"))
+    assertTrue(result, result.contains("kilometers per hour"))
+    assertTrue(result, result.contains("three quarters"))
+    assertTrue(result, result.contains("five over eight"))
+    assertTrue(result, result.contains("twenty twenty-five, twenty-six"))
+    assertTrue(result, result.contains("August fifteenth, nineteen forty-seven"))
+    assertTrue(result, result.contains("A and B equals two times three plus one at twenty-five degrees Celsius"))
+    assertTrue(result, result.contains("Don't"))
+    assertTrue(result, result.contains("children's"))
+    assertTrue(result, result.contains("'90s"))
+
+    // Verify VoiceEngineRouter.prepareForSynthesis sanitizes raw Kokoro chunks cleanly
+    val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.SherpaTtsWrapper())
+    try {
+      assertEquals("important.", router.prepareForSynthesis("'important'", padShortStandalone = true))
+      assertEquals("word.", router.prepareForSynthesis("\"word\"", padShortStandalone = true))
+      assertEquals("day or night.", router.prepareForSynthesis("day/night", padShortStandalone = true))
+      assertEquals("kilometers per hour.", router.prepareForSynthesis("km/h", padShortStandalone = true))
+      assertEquals("three quarters.", router.prepareForSynthesis("3/4", padShortStandalone = true))
+      assertEquals("twenty twenty-five, twenty-six.", router.prepareForSynthesis("2025/26", padShortStandalone = true))
+      assertEquals("don't.", router.prepareForSynthesis("don't", padShortStandalone = true))
+    } finally {
+      router.close()
+    }
+  }
 }

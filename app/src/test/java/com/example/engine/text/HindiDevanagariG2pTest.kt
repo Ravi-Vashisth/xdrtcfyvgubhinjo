@@ -153,4 +153,14 @@ class HindiDevanagariG2pTest {
       router.close()
     }
   }
+
+  @Test
+  fun doesNotFuseWordsSeparatedBySlashOrQuotes() {
+    assertEquals("day night", HindiDevanagariG2p.toIpa("day/night"))
+    assertEquals("foo bar", HindiDevanagariG2p.toIpa("foo\"bar"))
+    assertEquals("important note", HindiDevanagariG2p.toIpa("'important' note"))
+    assertEquals("raːm ʃjaːm", HindiDevanagariG2p.toIpa("राम/श्याम"))
+    assertEquals("nəməst̪eː", HindiDevanagariG2p.toIpa("\"नमस्ते\""))
+    assertEquals("raːm, ʃjaːm", HindiDevanagariG2p.toIpa("\"राम\",\"श्याम\""))
+  }
 }

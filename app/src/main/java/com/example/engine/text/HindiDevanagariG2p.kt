@@ -301,6 +301,12 @@ object HindiDevanagariG2p {
           out.append(ch)
           i++
         }
+        ch == '/' -> {
+          if (out.isNotEmpty() && out[out.length - 1] != ' ') {
+            out.append(' ')
+          }
+          i++
+        }
         ch.isWhitespace() -> {
           if (out.isNotEmpty() && out[out.length - 1] != ' ') {
             out.append(' ')
@@ -311,7 +317,20 @@ object HindiDevanagariG2p {
           out.append(ch.lowercaseChar())
           i++
         }
-        else -> i++
+        else -> {
+          val nextChar = text.getOrNull(i + 1)
+          val nextIsWord =
+            nextChar != null && (isDevanagariLetterOrMark(nextChar) || nextChar.isLetterOrDigit())
+          val lastOut = out.lastOrNull()
+          val prevNeedsSpace =
+            lastOut != null &&
+              lastOut != ' ' &&
+              (lastOut !in punctuationPassThrough || lastOut in charArrayOf('.', ',', '!', '?', ';', ':'))
+          if (prevNeedsSpace && nextIsWord) {
+            out.append(' ')
+          }
+          i++
+        }
       }
     }
     val rawIpa = out.toString().trim().replace(Regex("""\s+([.,!?;:])"""), "$1").replace(Regex("""\s{2,}"""), " ")

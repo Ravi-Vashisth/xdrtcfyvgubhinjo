@@ -19,6 +19,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +87,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -136,6 +142,125 @@ data class ReadingAppearance(
   val fontScale: Float = 1.0f,
   val lineHeight: ReaderLineHeight = ReaderLineHeight.NORMAL,
 )
+
+internal const val CHUNK_INDEX_ANNOTATION_TAG = "CHUNK_IDX"
+private const val MAX_CHUNKS_PER_PARAGRAPH = 12
+
+internal data class ReaderChunkSpan(
+  val chunkIndex: Int,
+  val start: Int,
+  val end: Int,
+  val voiceRole: VoiceRole,
+)
+
+internal data class ReaderParagraphBlock(
+  val paragraphIndex: Int,
+  val firstChunkIndex: Int,
+  val lastChunkIndex: Int,
+  val isHeading: Boolean,
+  val hasSceneBreakBefore: Boolean,
+  val spans: List<ReaderChunkSpan>,
+  val fullText: String,
+)
+
+internal data class ReaderParagraphLayout(
+  val paragraphs: List<ReaderParagraphBlock>,
+  val paragraphIndexForSentence: IntArray,
+)
+
+/**
+ * View-only paragraph grouping over flat sentence-level [SpeechChunk]s so the Reader displays
+ * cohesive book paragraphs while audio synthesis, seeking, bookmarks, and Full Cast stay sentence-based.
+ */
+internal fun buildReaderParagraphs(sentences: List<SpeechChunk>): ReaderParagraphLayout {
+  if (sentences.isEmpty()) {
+    return ReaderParagraphLayout(emptyList(), IntArray(0))
+  }
+
+  val paragraphs = mutableListOf<ReaderParagraphBlock>()
+  val paragraphIndexForSentence = IntArray(sentences.size)
+  val bufferText = StringBuilder()
+  val bufferSpans = mutableListOf<ReaderChunkSpan>()
+  var bufferFirstIdx = 0
+  var bufferIsHeading = false
+  var bufferHasSceneBreakBefore = false
+  var pendingSceneBreakBefore = false
+
+  fun flushBuffer() {
+    if (bufferSpans.isEmpty()) return
+    val pIdx = paragraphs.size
+    paragraphs.add(
+      ReaderParagraphBlock(
+        paragraphIndex = pIdx,
+        firstChunkIndex = bufferFirstIdx,
+        lastChunkIndex = bufferSpans.last().chunkIndex,
+        isHeading = bufferIsHeading,
+        hasSceneBreakBefore = bufferHasSceneBreakBefore,
+        spans = bufferSpans.toList(),
+        fullText = bufferText.toString(),
+      ),
+    )
+    bufferText.clear()
+    bufferSpans.clear()
+    bufferIsHeading = false
+    bufferHasSceneBreakBefore = false
+  }
+
+  for (index in sentences.indices) {
+    val chunk = sentences[index]
+    val chunkIsHeading = chunk.isHeading || chunk.voiceRole == VoiceRole.HEADING
+
+    if (bufferSpans.isNotEmpty() && (chunkIsHeading || bufferSpans.size >= MAX_CHUNKS_PER_PARAGRAPH)) {
+      flushBuffer()
+    }
+
+    if (bufferSpans.isEmpty()) {
+      bufferFirstIdx = index
+      bufferIsHeading = chunkIsHeading
+      bufferHasSceneBreakBefore = pendingSceneBreakBefore
+      pendingSceneBreakBefore = false
+    } else if (shouldInsertSpaceBetweenChunks(bufferText, chunk.text)) {
+      bufferText.append(' ')
+    }
+
+    val startOffset = bufferText.length
+    bufferText.append(chunk.text)
+    val endOffset = bufferText.length
+    bufferSpans.add(
+      ReaderChunkSpan(
+        chunkIndex = index,
+        start = startOffset,
+        end = endOffset,
+        voiceRole = chunk.voiceRole,
+      ),
+    )
+    paragraphIndexForSentence[index] = paragraphs.size
+
+    if (chunk.isParagraphEnd || chunkIsHeading || chunk.isSceneOrChapterBreak) {
+      val setSceneBreakAfter = chunk.isSceneOrChapterBreak && !chunkIsHeading
+      flushBuffer()
+      if (setSceneBreakAfter) {
+        pendingSceneBreakBefore = true
+      }
+    }
+  }
+  flushBuffer()
+
+  return ReaderParagraphLayout(paragraphs, paragraphIndexForSentence)
+}
+
+private fun shouldInsertSpaceBetweenChunks(
+  existingText: CharSequence,
+  nextChunkText: String,
+): Boolean {
+  if (existingText.isEmpty() || nextChunkText.isEmpty()) return false
+  val prevChar = existingText[existingText.length - 1]
+  val nextChar = nextChunkText[0]
+  if (prevChar.isWhitespace() || nextChar.isWhitespace()) return false
+  if (prevChar in charArrayOf('(', '[', '\u201C', '\u2018')) return false
+  if (nextChar in charArrayOf('.', ',', ';', ':', '!', '?', '।', '॥', ')', ']', '\u201D', '\u2019')) return false
+  return true
+}
 
 @Composable
 fun ReaderPlayerScreen(
@@ -238,9 +363,16 @@ fun ReaderPlayerContent(
     BackHandler(onBack = onNavigateBack)
   }
   val docKey = uiState.documentId ?: uiState.documentTitle
+  val paragraphLayout = remember(uiState.sentencesList) { buildReaderParagraphs(uiState.sentencesList) }
+  val activeParagraphIndex =
+    if (uiState.currentSentenceIndex in paragraphLayout.paragraphIndexForSentence.indices) {
+      paragraphLayout.paragraphIndexForSentence[uiState.currentSentenceIndex]
+    } else {
+      0
+    }
   val listState =
     remember(docKey) {
-      LazyListState(firstVisibleItemIndex = uiState.currentSentenceIndex.coerceAtLeast(0))
+      LazyListState(firstVisibleItemIndex = activeParagraphIndex.coerceAtLeast(0))
     }
   var initialSnappedDocKey by remember(docKey) { mutableStateOf<Any?>(null) }
   var isAutoScrollPaused by remember(docKey) { mutableStateOf(false) }
@@ -357,8 +489,8 @@ fun ReaderPlayerContent(
     }
   }
 
-  LaunchedEffect(docKey, uiState.currentSentenceIndex, uiState.sentencesList.size, isAutoScrollPaused) {
-    if (uiState.sentencesList.isNotEmpty() && uiState.currentSentenceIndex in uiState.sentencesList.indices) {
+  LaunchedEffect(docKey, activeParagraphIndex, paragraphLayout.paragraphs.size, isAutoScrollPaused) {
+    if (paragraphLayout.paragraphs.isNotEmpty() && activeParagraphIndex in paragraphLayout.paragraphs.indices) {
       if (isAutoScrollPaused && initialSnappedDocKey == docKey) {
         return@LaunchedEffect
       }
@@ -368,7 +500,7 @@ fun ReaderPlayerContent(
           .first()
       }
       val shouldAnimate = initialSnappedDocKey == docKey
-      centerActiveSentence(listState, uiState.currentSentenceIndex, animate = shouldAnimate)
+      centerActiveSentence(listState, activeParagraphIndex, animate = shouldAnimate)
       initialSnappedDocKey = docKey
     }
   }
@@ -625,21 +757,24 @@ fun ReaderPlayerContent(
             state = listState,
             modifier = Modifier.widthIn(max = 680.dp).fillMaxSize().testTag("reader_sentence_list"),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             itemsIndexed(
-              items = uiState.sentencesList,
-              key = { index, _ -> index },
-              contentType = { _, chunk -> chunk.voiceRole },
-            ) { index, chunk ->
-              SentenceRow(
-                index = index,
-                chunk = chunk,
-                isActive = index == uiState.currentSentenceIndex,
-                isBookmarked = index in uiState.bookmarkedIndices,
+              items = paragraphLayout.paragraphs,
+              key = { _, block -> block.firstChunkIndex },
+              contentType = { _, block -> block.isHeading },
+            ) { _, block ->
+              val isActiveParagraph = block.paragraphIndex == activeParagraphIndex
+              val hasBookmark =
+                (block.firstChunkIndex..block.lastChunkIndex).any { it in uiState.bookmarkedIndices }
+              ParagraphBlockRow(
+                block = block,
+                isActiveParagraph = isActiveParagraph,
+                activeSentenceIndex = if (isActiveParagraph) uiState.currentSentenceIndex else -1,
+                hasBookmark = hasBookmark,
                 appearance = appearance,
                 themeMode = themeState.mode,
-                onClick = onSentenceClickWithHaptic,
+                onChunkClick = onSentenceClickWithHaptic,
               )
             }
           }
@@ -976,42 +1111,38 @@ private fun formatRemainingReadingTime(
 }
 
 @Composable
-private fun SentenceRow(
-  index: Int,
-  chunk: SpeechChunk,
-  isActive: Boolean,
-  isBookmarked: Boolean,
+private fun ParagraphBlockRow(
+  block: ReaderParagraphBlock,
+  isActiveParagraph: Boolean,
+  activeSentenceIndex: Int,
+  hasBookmark: Boolean,
   appearance: ReadingAppearance,
   themeMode: AppThemeMode,
-  onClick: (Int) -> Unit,
+  onChunkClick: (Int) -> Unit,
 ) {
   val animatedOpacity by animateFloatAsState(
-    targetValue = if (isActive) 1.0f else 0.45f,
-    animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-    label = "sentence_opacity",
+    targetValue = if (isActiveParagraph) 1.0f else 0.60f,
+    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+    label = "paragraph_opacity",
   )
 
-  val activeGlow = themeMode.accentColor.copy(alpha = 0.20f)
-
+  val activeGlow = themeMode.accentColor.copy(alpha = 0.08f)
   val rowBgColor by animateColorAsState(
-    targetValue = if (isActive) activeGlow else Color.Transparent,
-    animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-    label = "sentence_bg_glow",
+    targetValue = if (isActiveParagraph) activeGlow else Color.Transparent,
+    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+    label = "paragraph_bg_glow",
   )
-
-  val clickHandler = remember(index, onClick) { { onClick(index) } }
 
   val baseStyle =
-    when (chunk.voiceRole) {
-      VoiceRole.HEADING ->
-        MaterialTheme.typography.headlineSmall.copy(
-          fontFamily = FontFamily.Serif,
-          fontWeight = FontWeight.ExtraBold,
-          letterSpacing = (-0.5).sp,
-          color = themeMode.textColor,
-        )
-      VoiceRole.DIALOGUE -> MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic)
-      VoiceRole.NARRATION -> MaterialTheme.typography.bodyLarge
+    if (block.isHeading) {
+      MaterialTheme.typography.headlineSmall.copy(
+        fontFamily = FontFamily.Serif,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = (-0.5).sp,
+        color = themeMode.textColor,
+      )
+    } else {
+      MaterialTheme.typography.bodyLarge
     }
 
   val scaledFontSize = (baseStyle.fontSize.value * appearance.fontScale).sp
@@ -1021,77 +1152,145 @@ private fun SentenceRow(
     lineHeight = scaledLineHeight,
   )
 
-  val textColor =
-    if (isActive) themeMode.textColor
-    else themeMode.textColor.copy(alpha = 0.85f)
+  val inlineHighlightBg = themeMode.accentColor.copy(alpha = 0.28f)
+  val inactiveInActiveParagraphColor = themeMode.textColor.copy(alpha = 0.72f)
+  val passiveParagraphColor = themeMode.textColor.copy(alpha = 0.88f)
 
-  val topGap = if (chunk.voiceRole == VoiceRole.HEADING) 12.dp else 0.dp
-  val startIndent = if (chunk.voiceRole == VoiceRole.DIALOGUE) 8.dp else 0.dp
-
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = rowBgColor,
-    modifier =
-      Modifier.fillMaxWidth()
-        .padding(top = topGap)
-        .defaultMinSize(minHeight = 48.dp)
-        .graphicsLayer { alpha = animatedOpacity }
-        .clip(RoundedCornerShape(12.dp))
-        .drawBehind {
-          if (isActive) {
-            drawRect(
-              brush =
-                Brush.radialGradient(
-                  colors =
-                    listOf(
-                      themeMode.accentColor.copy(alpha = 0.18f),
-                      Color.Transparent,
-                    ),
-                  center = Offset(size.width * 0.35f, size.height / 2f),
-                  radius = (size.width * 0.65f).coerceAtLeast(100f),
-                ),
+  val annotatedText =
+    remember(block, activeSentenceIndex, isActiveParagraph, themeMode) {
+      buildAnnotatedString {
+        append(block.fullText)
+        for (span in block.spans) {
+          val isSentenceActive = isActiveParagraph && span.chunkIndex == activeSentenceIndex
+          if (span.voiceRole == VoiceRole.DIALOGUE) {
+            addStyle(
+              style = SpanStyle(fontStyle = FontStyle.Italic),
+              start = span.start,
+              end = span.end,
             )
           }
+          val spanColor =
+            when {
+              isSentenceActive -> themeMode.textColor
+              isActiveParagraph -> inactiveInActiveParagraphColor
+              else -> passiveParagraphColor
+            }
+          addStyle(
+            style =
+              SpanStyle(
+                color = spanColor,
+                background = if (isSentenceActive) inlineHighlightBg else Color.Transparent,
+                fontWeight =
+                  when {
+                    block.isHeading -> FontWeight.ExtraBold
+                    isSentenceActive -> FontWeight.Medium
+                    else -> FontWeight.Normal
+                  },
+              ),
+            start = span.start,
+            end = span.end,
+          )
+          addStringAnnotation(
+            tag = CHUNK_INDEX_ANNOTATION_TAG,
+            annotation = span.chunkIndex.toString(),
+            start = span.start,
+            end = span.end,
+          )
         }
-        .clickable(onClick = clickHandler)
-        .testTag("sentence_item_$index"),
-  ) {
-    Row(
+      }
+    }
+
+  var textLayoutResult by remember(block.firstChunkIndex, block.fullText) {
+    mutableStateOf<TextLayoutResult?>(null)
+  }
+
+  Column(modifier = Modifier.fillMaxWidth()) {
+    if (block.hasSceneBreakBefore && !block.isHeading) {
+      HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 48.dp, vertical = 14.dp),
+        color = themeMode.textColor.copy(alpha = 0.16f),
+      )
+    }
+
+    val topGap = if (block.isHeading) 14.dp else 0.dp
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = rowBgColor,
       modifier =
         Modifier.fillMaxWidth()
-          .padding(8.dp),
-      verticalAlignment = Alignment.CenterVertically,
+          .padding(top = topGap)
+          .defaultMinSize(minHeight = 48.dp)
+          .graphicsLayer { alpha = animatedOpacity }
+          .clip(RoundedCornerShape(12.dp))
+          .drawBehind {
+            if (isActiveParagraph) {
+              drawRect(
+                brush =
+                  Brush.radialGradient(
+                    colors =
+                      listOf(
+                        themeMode.accentColor.copy(alpha = 0.12f),
+                        Color.Transparent,
+                      ),
+                    center = Offset(size.width * 0.3f, size.height / 2f),
+                    radius = (size.width * 0.7f).coerceAtLeast(120f),
+                  ),
+              )
+            }
+          }
+          .clickable { onChunkClick(block.firstChunkIndex) }
+          .testTag("paragraph_item_${block.paragraphIndex}"),
     ) {
-      if (isActive) {
-        Box(
+      Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        if (isActiveParagraph) {
+          Box(
+            modifier =
+              Modifier.padding(top = 4.dp)
+                .width(3.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(themeMode.accentColor),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+        }
+
+        Text(
+          text = annotatedText,
+          style = textStyle,
+          onTextLayout = { textLayoutResult = it },
           modifier =
-            Modifier.width(3.5.dp)
-              .height(26.dp)
-              .clip(RoundedCornerShape(2.dp))
-              .background(themeMode.accentColor),
+            Modifier.weight(1f).pointerInput(block, annotatedText, onChunkClick) {
+              detectTapGestures { tapOffset ->
+                val layout = textLayoutResult
+                val targetChunk =
+                  if (layout != null) {
+                    val charOffset = layout.getOffsetForPosition(tapOffset).coerceIn(0, annotatedText.length)
+                    annotatedText
+                      .getStringAnnotations(CHUNK_INDEX_ANNOTATION_TAG, charOffset, charOffset)
+                      .firstOrNull()
+                      ?.item
+                      ?.toIntOrNull()
+                      ?: block.firstChunkIndex
+                  } else {
+                    block.firstChunkIndex
+                  }
+                onChunkClick(targetChunk)
+              }
+            },
         )
-        Spacer(modifier = Modifier.width(8.dp))
-      }
 
-      if (startIndent > 0.dp) {
-        Spacer(modifier = Modifier.width(startIndent))
-      }
-
-      Text(
-        text = chunk.text,
-        style = textStyle,
-        color = textColor,
-        modifier = Modifier.weight(1f),
-      )
-
-      if (isBookmarked) {
-        Spacer(modifier = Modifier.width(8.dp))
-        Icon(
-          imageVector = Icons.Rounded.Bookmark,
-          contentDescription = stringResource(R.string.quote_bookmarked),
-          tint = themeMode.accentColor,
-          modifier = Modifier.size(18.dp),
-        )
+        if (hasBookmark) {
+          Spacer(modifier = Modifier.width(8.dp))
+          Icon(
+            imageVector = Icons.Rounded.Bookmark,
+            contentDescription = stringResource(R.string.quote_bookmarked),
+            tint = themeMode.accentColor,
+            modifier = Modifier.padding(top = 3.dp).size(18.dp),
+          )
+        }
       }
     }
   }

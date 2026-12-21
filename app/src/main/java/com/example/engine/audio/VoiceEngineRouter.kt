@@ -549,11 +549,17 @@ class VoiceEngineRouter(
     if (pronounced.isEmpty()) return ""
     // Skip pure symbol fragments that cause int8 ONNX NaN artifacts.
     if (pronounced.none { it.isLetterOrDigit() }) return ""
-    if (!padShortStandalone) return pronounced
+    val sanitized =
+      if (HindiDevanagariG2p.containsDevanagari(pronounced)) {
+        pronounced
+      } else {
+        SpokenTextNormalizer.sanitizeForKokoro(pronounced).ifEmpty { pronounced }
+      }
+    if (!padShortStandalone) return sanitized
     // Add trailing period to tiny 1–3 word standalone headings/bullets so neural TTS terminates cleanly.
-    val wordCount = pronounced.split(Regex("""\s+""")).count { it.isNotEmpty() }
-    val endsPunct = pronounced.last() in charArrayOf('.', '!', '?', '।', '॥', ',', ';', ':')
-    return if (wordCount <= 3 && !endsPunct) "$pronounced." else pronounced
+    val wordCount = sanitized.split(Regex("""\s+""")).count { it.isNotEmpty() }
+    val endsPunct = sanitized.last() in charArrayOf('.', '!', '?', '।', '॥', ',', ';', ':')
+    return if (wordCount <= 3 && !endsPunct) "$sanitized." else sanitized
   }
 
   private fun shouldUseKokoroForHindi(forceKokoroHindi: Boolean): Boolean {
