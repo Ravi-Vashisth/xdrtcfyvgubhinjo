@@ -225,4 +225,57 @@ class EpubAndWebExtractorTest {
     assertEquals("https", allowed.protocol)
     assertEquals("93.184.216.34", allowed.host)
   }
+
+  @Test
+  fun `parseWebUrl returns empty string for title-only stub HTML`() {
+    val stubHtml =
+      """
+      <!DOCTYPE html>
+      <html>
+        <head><title>404 Not Found</title></head>
+        <body><nav><a href="/">Home</a></nav><script>var x = 1;</script></body>
+      </html>
+      """.trimIndent()
+    assertEquals("", EpubAndWebExtractor.parseWebUrl(stubHtml))
+  }
+
+  @Test
+  fun `parseEpub rejects archive exceeding uncompressed byte limit`() {
+    val out = ByteArrayOutputStream()
+    ZipOutputStream(out).use { zip ->
+      zip.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+      zip.write(("<html><body><p>" + "A".repeat(4_096) + "</p></body></html>").toByteArray())
+      zip.closeEntry()
+    }
+
+    val error =
+      runCatching {
+        EpubAndWebExtractor.parseEpub(
+          epubInputStream = ByteArrayInputStream(out.toByteArray()),
+          maxUncompressedBytes = 1_024L,
+        )
+      }.exceptionOrNull()
+    assertTrue(error is IllegalStateException)
+    assertTrue(error!!.message!!.contains("100 MB uncompressed safety limit"))
+  }
+
+  @Test
+  fun `parseEpub rejects archive exceeding extracted character limit`() {
+    val out = ByteArrayOutputStream()
+    ZipOutputStream(out).use { zip ->
+      zip.putNextEntry(ZipEntry("OEBPS/ch1.xhtml"))
+      zip.write(("<html><body><p>" + "Word ".repeat(200) + "</p></body></html>").toByteArray())
+      zip.closeEntry()
+    }
+
+    val error =
+      runCatching {
+        EpubAndWebExtractor.parseEpub(
+          epubInputStream = ByteArrayInputStream(out.toByteArray()),
+          maxExtractedChars = 200,
+        )
+      }.exceptionOrNull()
+    assertTrue(error is IllegalStateException)
+    assertTrue(error!!.message!!.contains("15 MB text limit"))
+  }
 }

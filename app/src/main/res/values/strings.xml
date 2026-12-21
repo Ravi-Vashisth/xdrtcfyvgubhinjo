@@ -204,4 +204,15 @@
     <string name="shelf_source_web">Web Article</string>
     <string name="shelf_source_note">Saved Note</string>
     <string name="shelf_source_scanned">Scanned Page</string>
+    <string name="cancel_import_button">Cancel</string>
+    <string name="scanned_pdf_dialog_title">Scanned PDF Detected</string>
+    <string name="scanned_pdf_dialog_body">%1$s has %2$d scanned image pages out of %3$d total pages. Estimated OCR time: %4$s (~1 sec/page).</string>
+    <string name="scanned_pdf_scan_all">Scan All Pages</string>
+    <string name="scanned_pdf_scan_first_50">First 50 Pages</string>
+    <string name="no_matching_books_title">No matching books</string>
+    <string name="no_matching_books_subtitle">Try a different search term or clear your active filter.</string>
+    <string name="clear_filters_button">Clear filters</string>
+    <string name="delete_book_dialog_title">Delete book?</string>
+    <string name="delete_book_dialog_body">Remove \"%1$s\" and its saved bookmarks from your library?</string>
+    <string name="delete_book_confirm">Delete</string>
 </resources>

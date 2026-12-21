@@ -13,6 +13,14 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
 enum class DocumentFileType {
@@ -43,6 +51,106 @@ data class DocumentEntity(
   val castVoiceConfig: String? = null,
   val cleanedSentences: String? = null,
 )
+
+/**
+ * Lightweight projection excluding [DocumentEntity.cachedText] and [DocumentEntity.cleanedSentences]
+ * so the Library screen never triggers Android SQLite CursorWindow overflows on huge books.
+ */
+data class DocumentSummary(
+  val id: Long,
+  val title: String,
+  val sourceUri: String,
+  val fileType: DocumentFileType,
+  val totalSentences: Int = 0,
+  val wordCount: Int = 0,
+  val lastReadIndex: Int = 0,
+  val lastReadTimestamp: Long = System.currentTimeMillis(),
+  val topCropFraction: Float = 0.08f,
+  val bottomCropFraction: Float = 0.08f,
+  val readingStyle: String = "AUTO",
+  val speakerId: Int? = null,
+  val playbackSpeed: Float = 1.0f,
+  val isFullCastEnabled: Boolean = false,
+  val castVoiceConfig: String? = null,
+)
+
+/**
+ * Holds only `@file:` markers returned by SQL `CASE` projection so deleting or updating legacy
+ * multi-MB rows never loads inline blobs into a CursorWindow.
+ */
+data class DocumentContentRefs(
+  val cachedText: String?,
+  val cleanedSentences: String?,
+)
+
+/**
+ * Offloads large (> [MAX_INLINE_CHARS]) UTF-8 document text and TSV sentence caches to
+ * `filesDir/doc_cache/` and stores `"@file:<filename>"` markers in Room (DB v5 compatible).
+ */
+object DocumentContentStore {
+  const val MAX_INLINE_CHARS = 100_000
+  const val FILE_PREFIX = "@file:"
+  const val DOC_CACHE_DIR = "doc_cache"
+
+  fun isFileRef(value: String?): Boolean = value != null && value.startsWith(FILE_PREFIX)
+
+  fun storeIfLarge(context: Context, content: String?, prefix: String): String? {
+    if (content == null) return null
+    if (content.length <= MAX_INLINE_CHARS) return content
+
+    val dir = File(context.applicationContext.filesDir, DOC_CACHE_DIR)
+    if (!dir.exists() && !dir.mkdirs()) {
+      throw IllegalStateException("Unable to create document cache directory")
+    }
+    val safePrefix = prefix.filter { it.isLetterOrDigit() || it == '_' }.ifEmpty { "doc" }
+    val targetFile = File(dir, "${safePrefix}_${UUID.randomUUID()}.txt")
+    val tempFile = File(dir, "${targetFile.name}.tmp")
+    try {
+      BufferedWriter(OutputStreamWriter(FileOutputStream(tempFile), Charsets.UTF_8)).use { writer ->
+        writer.write(content)
+      }
+      if (!tempFile.renameTo(targetFile)) {
+        tempFile.copyTo(targetFile, overwrite = true)
+        tempFile.delete()
+      }
+      return "$FILE_PREFIX${targetFile.name}"
+    } catch (error: Throwable) {
+      tempFile.delete()
+      targetFile.delete()
+      throw error
+    }
+  }
+
+  fun resolve(context: Context, value: String?): String? {
+    if (value == null) return null
+    if (!isFileRef(value)) return value
+    val file = resolveSafeFile(context, value) ?: return null
+    if (!file.isFile || !file.canRead()) return null
+    return runCatching {
+      BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { it.readText() }
+    }.getOrNull()
+  }
+
+  fun deleteIfFileRef(context: Context, value: String?) {
+    if (value == null || !isFileRef(value)) return
+    val file = resolveSafeFile(context, value) ?: return
+    runCatching { file.delete() }
+  }
+
+  private fun resolveSafeFile(context: Context, ref: String): File? {
+    val fileName = ref.removePrefix(FILE_PREFIX).trim()
+    if (fileName.isEmpty() ||
+      fileName.contains('/') ||
+      fileName.contains('\\') ||
+      fileName.contains("..")
+    ) {
+      return null
+    }
+    val dir = File(context.applicationContext.filesDir, DOC_CACHE_DIR)
+    val file = File(dir, fileName)
+    return file.takeIf { it.parentFile?.canonicalPath == dir.canonicalPath }
+  }
+}
 
 @Entity(
   tableName = "audio_bookmarks",
@@ -83,11 +191,24 @@ class DocumentTypeConverters {
 
 @Dao
 interface DocumentDao {
-  @Query("SELECT * FROM documents ORDER BY lastReadTimestamp DESC")
-  fun observeAllDocuments(): Flow<List<DocumentEntity>>
+  @Query(
+    "SELECT id, title, sourceUri, fileType, totalSentences, wordCount, lastReadIndex, " +
+      "lastReadTimestamp, topCropFraction, bottomCropFraction, readingStyle, speakerId, " +
+      "playbackSpeed, isFullCastEnabled, castVoiceConfig " +
+      "FROM documents ORDER BY lastReadTimestamp DESC",
+  )
+  fun observeDocumentSummaries(): Flow<List<DocumentSummary>>
 
   @Query("SELECT * FROM documents WHERE id = :documentId LIMIT 1")
   suspend fun getDocumentById(documentId: Long): DocumentEntity?
+
+  @Query(
+    "SELECT " +
+      "CASE WHEN cachedText LIKE '@file:%' THEN cachedText ELSE NULL END AS cachedText, " +
+      "CASE WHEN cleanedSentences LIKE '@file:%' THEN cleanedSentences ELSE NULL END AS cleanedSentences " +
+      "FROM documents WHERE id = :documentId LIMIT 1",
+  )
+  suspend fun getContentFileRefs(documentId: Long): DocumentContentRefs?
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertDocument(document: DocumentEntity): Long

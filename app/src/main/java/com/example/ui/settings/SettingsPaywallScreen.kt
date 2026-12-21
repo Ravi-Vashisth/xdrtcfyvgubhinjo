@@ -121,6 +121,7 @@ fun SettingsPaywallScreen(
         documentDao = db.documentDao(),
         bookmarkDao = db.audioBookmarkDao(),
         pronunciationRuleDao = db.pronunciationRuleDao(),
+        context = context.applicationContext,
       )
     }
 

@@ -19,6 +19,8 @@
     <init>();
 }
 -keep class com.example.data.AppDatabase_Impl { *; }
+-keep class com.example.data.DocumentSummary { *; }
+-keep class com.example.data.DocumentContentRefs { *; }
 -keep class com.example.data.DocumentTypeConverters { *; }
 -keep enum com.example.data.DocumentFileType { *; }
 

@@ -24,8 +24,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.AppDatabase
 import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
+import com.example.data.DocumentSummary
+import com.example.data.LibraryRepository
 import com.example.data.ReaderPreferences
 import com.example.data.ReaderPrefs
 import com.example.engine.text.CastVoiceConfig
@@ -56,7 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed interface IncomingSource {
-  data class PdfUri(val uri: Uri) : IncomingSource
+  data class DocumentUri(val uri: Uri, val fileType: DocumentFileType? = null) : IncomingSource
   data class WebLink(val url: String) : IncomingSource
   data class PlainText(val text: String, val subject: String? = null) : IncomingSource
 }
@@ -185,15 +188,20 @@ class MainActivity : ComponentActivity() {
       Intent.ACTION_VIEW -> {
         val data = intent.data ?: return null
         when {
+          intent.type == "application/epub+zip" ->
+            IncomingSource.DocumentUri(data, DocumentFileType.EPUB)
           intent.type == "application/pdf" || data.scheme in setOf("content", "file") ->
-            IncomingSource.PdfUri(data)
+            IncomingSource.DocumentUri(data, detectDocumentFileType(intent.type, data))
           data.scheme in setOf("http", "https") -> IncomingSource.WebLink(data.toString())
           else -> null
         }
       }
       Intent.ACTION_SEND -> {
         when (intent.type) {
-          "application/pdf" -> extractStreamUri(intent)?.let { IncomingSource.PdfUri(it) }
+          "application/epub+zip" ->
+            extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.EPUB) }
+          "application/pdf" ->
+            extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.PDF) }
           "text/plain" ->
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared ->
               classifySharedText(
@@ -204,6 +212,18 @@ class MainActivity : ComponentActivity() {
           else -> null
         }
       }
+      else -> null
+    }
+  }
+
+  private fun detectDocumentFileType(mimeType: String?, uri: Uri): DocumentFileType? {
+    val mime = mimeType.orEmpty()
+    val path = uri.lastPathSegment.orEmpty()
+    return when {
+      mime.contains("epub", ignoreCase = true) || path.endsWith(".epub", ignoreCase = true) ->
+        DocumentFileType.EPUB
+      mime.contains("pdf", ignoreCase = true) || path.endsWith(".pdf", ignoreCase = true) ->
+        DocumentFileType.PDF
       else -> null
     }
   }
@@ -251,8 +271,23 @@ private fun FolioVoiceAppShell(
       }
     }
 
+  var coldRestorePreviewLine by remember { mutableStateOf("") }
+  LaunchedEffect(coldRestoreDoc?.id, coldRestoreDoc?.lastReadIndex) {
+    coldRestorePreviewLine =
+      if (coldRestoreDoc != null) {
+        libraryViewModel.getPreviewLine(coldRestoreDoc.id, coldRestoreDoc.lastReadIndex)
+      } else {
+        ""
+      }
+  }
+
   val miniPlayerState =
-    remember(readerUiState, coldRestoreDoc, persistedPrefs.lastActiveDocumentId) {
+    remember(
+      readerUiState,
+      coldRestoreDoc,
+      coldRestorePreviewLine,
+      persistedPrefs.lastActiveDocumentId,
+    ) {
       when {
         readerUiState.sentencesList.isNotEmpty() &&
           (readerUiState.isPlaying ||
@@ -295,19 +330,11 @@ private fun FolioVoiceAppShell(
         coldRestoreDoc != null -> {
           val total = coldRestoreDoc.totalSentences.coerceAtLeast(1).toFloat()
           val fraction = (coldRestoreDoc.lastReadIndex.toFloat() / total).coerceIn(0f, 1f)
-          val previewLine =
-            coldRestoreDoc.cleanedSentences
-              ?.lineSequence()
-              ?.filter { it.isNotEmpty() }
-              ?.drop(coldRestoreDoc.lastReadIndex.coerceAtLeast(0))
-              ?.firstOrNull()
-              ?.let { SpeechChunkCodec.decode(it).firstOrNull()?.text }
-              .orEmpty()
           val savedStyle = ReadingStyle.fromNameOrAuto(coldRestoreDoc.readingStyle)
           val savedCast = CastVoiceConfig.fromStorageString(coldRestoreDoc.castVoiceConfig)
           MiniPlayerState(
             title = coldRestoreDoc.title.ifBlank { "Folio Voice" },
-            currentSentenceText = previewLine,
+            currentSentenceText = coldRestorePreviewLine,
             isPlaying = false,
             isBuffering = false,
             progressFraction = fraction,
@@ -341,8 +368,8 @@ private fun FolioVoiceAppShell(
 
   LaunchedEffect(incomingSource) {
     when (incomingSource) {
-      is IncomingSource.PdfUri -> {
-        libraryViewModel.onImportDocumentUri(incomingSource.uri, DocumentFileType.PDF)
+      is IncomingSource.DocumentUri -> {
+        libraryViewModel.onImportDocumentUri(incomingSource.uri, incomingSource.fileType)
         onConsumeIncomingSource()
       }
       is IncomingSource.WebLink -> {
@@ -526,10 +553,42 @@ private data class LoadedDocumentContent(
 
 private suspend fun loadDocumentChunks(
   context: android.content.Context,
-  doc: DocumentEntity,
+  summary: DocumentSummary,
 ): LoadedDocumentContent =
   withContext(Dispatchers.IO) {
-    // Fast path: load persisted cleaned sentences directly from Room with zero PDF extraction or regex pass.
+    val appContext = context.applicationContext
+    val db = AppDatabase.getInstance(appContext)
+    val repository =
+      LibraryRepository(
+        documentDao = db.documentDao(),
+        bookmarkDao = db.audioBookmarkDao(),
+        pronunciationRuleDao = db.pronunciationRuleDao(),
+        context = appContext,
+      )
+    val doc: DocumentEntity =
+      if (summary.id > 0L) {
+        runCatching { repository.getDocumentById(summary.id) }.getOrNull()
+      } else {
+        null
+      } ?: DocumentEntity(
+        id = summary.id,
+        title = summary.title,
+        sourceUri = summary.sourceUri,
+        fileType = summary.fileType,
+        totalSentences = summary.totalSentences,
+        wordCount = summary.wordCount,
+        lastReadIndex = summary.lastReadIndex,
+        lastReadTimestamp = summary.lastReadTimestamp,
+        topCropFraction = summary.topCropFraction,
+        bottomCropFraction = summary.bottomCropFraction,
+        readingStyle = summary.readingStyle,
+        speakerId = summary.speakerId,
+        playbackSpeed = summary.playbackSpeed,
+        isFullCastEnabled = summary.isFullCastEnabled,
+        castVoiceConfig = summary.castVoiceConfig,
+      )
+
+    // Fast path: load persisted cleaned sentences (resolving @file: transparently) with zero PDF extraction.
     if (!doc.cleanedSentences.isNullOrBlank()) {
       val cachedChunks = SpeechChunkCodec.decode(doc.cleanedSentences)
       if (cachedChunks.isNotEmpty()) {
@@ -549,7 +608,7 @@ private suspend fun loadDocumentChunks(
             DocumentFileType.PDF ->
               runCatching {
                   PdfCleanExtractor.extractPagesWithOcrFallback(
-                    context = context,
+                    context = appContext,
                     uri = Uri.parse(doc.sourceUri),
                     topCropFraction = doc.topCropFraction,
                     bottomCropFraction = doc.bottomCropFraction,
@@ -560,7 +619,7 @@ private suspend fun loadDocumentChunks(
             DocumentFileType.EPUB ->
               runCatching {
                   val uri = Uri.parse(doc.sourceUri)
-                  context.contentResolver.openInputStream(uri)?.use { stream ->
+                  appContext.contentResolver.openInputStream(uri)?.use { stream ->
                     EpubAndWebExtractor.parseEpub(stream).joinToString("\n\n")
                   }.orEmpty()
                 }
@@ -595,11 +654,10 @@ private suspend fun loadDocumentChunks(
         )
       }
 
-    // Backfill persisted cleaned sentences for previously imported documents so future opens are instant.
+    // Backfill persisted cleaned sentences via repository so >100k char payloads stay file-backed.
     if (doc.id > 0L && rawText.isNotBlank() && !doc.sourceUri.startsWith("sample://")) {
       runCatching {
-        val db = com.example.data.AppDatabase.getInstance(context.applicationContext)
-        db.documentDao().updateCleanedContent(
+        repository.updateCleanedContent(
           documentId = doc.id,
           cachedText = rawText,
           cleanedSentences = SpeechChunkCodec.encode(chunks),

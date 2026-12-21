@@ -36,7 +36,8 @@ object PdfCleanExtractor {
 
   const val DEFAULT_TOP_CROP_FRACTION = 0.08f
   const val DEFAULT_BOTTOM_CROP_FRACTION = 0.08f
-  private const val MIN_PRINTABLE_CHARS = 10
+  const val MIN_PRINTABLE_CHARS = 10
+  const val MAX_EXTRACTED_TEXT_CHARS = 15_000_000
   private const val MAX_OCR_RENDER_DIM = 2048
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
 
@@ -126,6 +127,7 @@ object PdfCleanExtractor {
     uri: Uri,
     topCropFraction: Float = DEFAULT_TOP_CROP_FRACTION,
     bottomCropFraction: Float = DEFAULT_BOTTOM_CROP_FRACTION,
+    maxPagesToOcr: Int? = null,
     onOcrProgress: ((current: Int, total: Int) -> Unit)? = null,
   ): List<ExtractedPdfPage> =
     withContext(Dispatchers.IO) {
@@ -136,12 +138,43 @@ object PdfCleanExtractor {
           uri = uri,
           topCropFraction = topCropFraction,
           bottomCropFraction = bottomCropFraction,
-        ).toMutableList()
+        )
+      runOcrOnScannedPages(
+        context = appContext,
+        uri = uri,
+        pages = extracted,
+        maxPagesToOcr = maxPagesToOcr,
+        onOcrProgress = onOcrProgress,
+      )
+    }
 
-      val scannedIndices =
-        extracted.indices.filter { extracted[it].isScannedImage }
-      if (scannedIndices.isEmpty()) return@withContext extracted
+  /**
+   * Runs cancellable ML Kit OCR over pages in [pages] flagged with [ExtractedPdfPage.isScannedImage].
+   * When [maxPagesToOcr] is set, only the first [maxPagesToOcr] scanned pages are processed.
+   */
+  suspend fun runOcrOnScannedPages(
+    context: Context,
+    uri: Uri,
+    pages: List<ExtractedPdfPage>,
+    maxPagesToOcr: Int? = null,
+    maxTotalChars: Int = MAX_EXTRACTED_TEXT_CHARS,
+    onOcrProgress: ((current: Int, total: Int) -> Unit)? = null,
+  ): List<ExtractedPdfPage> =
+    withContext(Dispatchers.IO) {
+      val appContext = context.applicationContext
+      val extracted = pages.toMutableList()
+      val allScannedIndices = extracted.indices.filter { extracted[it].isScannedImage }
+      if (allScannedIndices.isEmpty()) return@withContext extracted
 
+      val targetIndices =
+        if (maxPagesToOcr != null && maxPagesToOcr >= 0) {
+          allScannedIndices.take(maxPagesToOcr)
+        } else {
+          allScannedIndices
+        }
+      if (targetIndices.isEmpty()) return@withContext extracted
+
+      var totalChars = extracted.sumOf { it.text.length }
       var tempCopy: File? = null
       var pfd: ParcelFileDescriptor? = null
       var renderer: PdfRenderer? = null
@@ -178,8 +211,10 @@ object PdfCleanExtractor {
             }
 
         val pageCount = renderer.pageCount
-        for ((progressIdx, listIdx) in scannedIndices.withIndex()) {
+        for ((progressIdx, listIdx) in targetIndices.withIndex()) {
           coroutineContext.ensureActive()
+          onOcrProgress?.invoke(progressIdx + 1, targetIndices.size)
+
           val pageEntry = extracted[listIdx]
           val zeroBasedPage = pageEntry.pageNumber - 1
           if (zeroBasedPage !in 0 until pageCount) continue
@@ -191,10 +226,17 @@ object PdfCleanExtractor {
               ocrExtractor = ocrExtractor,
             )
           if (ocrText.isNotBlank()) {
+            totalChars = totalChars - pageEntry.text.length + ocrText.length
+            if (totalChars > maxTotalChars) {
+              throw IllegalStateException("This PDF exceeds the 15 MB text limit.")
+            }
             extracted[listIdx] = pageEntry.copy(text = ocrText, isScannedImage = false)
           }
-          onOcrProgress?.invoke(progressIdx + 1, scannedIndices.size)
         }
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+      } catch (error: IllegalStateException) {
+        throw error
       } catch (_: Throwable) {
         // Keep whatever PdfBox extracted if PdfRenderer or OCR fails on a malformed PDF page.
       } finally {
@@ -269,12 +311,14 @@ object PdfCleanExtractor {
     bottomCropFraction: Float,
     skipTopLines: Int,
     skipBottomLines: Int,
+    maxTotalChars: Int = MAX_EXTRACTED_TEXT_CHARS,
   ): List<ExtractedPdfPage> {
     val totalPages = document.numberOfPages
     if (totalPages <= 0) return emptyList()
 
     val pages = ArrayList<ExtractedPdfPage>(totalPages)
     val stripper = GlyphCollectorStripper()
+    var totalChars = 0
 
     for (pageNumber in 1..totalPages) {
       coroutineContext.ensureActive()
@@ -311,6 +355,10 @@ object PdfCleanExtractor {
         )
 
       val pageText = TextCleanupHelper.joinLines(orderedLines)
+      totalChars += pageText.length
+      if (totalChars > maxTotalChars) {
+        throw IllegalStateException("This PDF exceeds the 15 MB text limit.")
+      }
       val printableCount = pageText.count { !it.isWhitespace() && !it.isISOControl() }
 
       pages.add(

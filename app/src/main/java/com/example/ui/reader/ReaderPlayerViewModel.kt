@@ -104,6 +104,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       documentDao = db.documentDao(),
       bookmarkDao = db.audioBookmarkDao(),
       pronunciationRuleDao = db.pronunciationRuleDao(),
+      context = appContext,
     )
   }
   val voicePackManager: VoicePackManager =

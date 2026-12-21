@@ -116,8 +116,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
+import com.example.data.DocumentSummary
 import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.FolioVoiceTheme
@@ -149,7 +149,7 @@ private enum class LibraryFilter(val labelRes: Int) {
 @Composable
 fun LibraryScreen(
   viewModel: LibraryViewModel,
-  onOpenDocument: (DocumentEntity) -> Unit,
+  onOpenDocument: (DocumentSummary) -> Unit,
   onCameraScanRequested: () -> Unit,
   modifier: Modifier = Modifier,
   miniPlayerState: MiniPlayerState? = null,
@@ -183,6 +183,9 @@ fun LibraryScreen(
       onImportPdfUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.PDF) },
       onImportEpubUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.EPUB) },
       onImportWebUrl = viewModel::onImportWebArticle,
+      onCancelActiveImport = viewModel::onCancelActiveImport,
+      onConfirmScannedPdfOcr = viewModel::onConfirmScannedPdfOcr,
+      onCancelScannedPdfPrompt = viewModel::onCancelScannedPdfPrompt,
       onCameraScanRequested = onCameraScanRequested,
       onOpenVoicePacks = onOpenVoicePacks,
       onOpenSettings = onOpenSettings,
@@ -200,11 +203,14 @@ private fun LibraryContent(
   dailyListeningSeconds: Int,
   streakDays: Int,
   onToggleSimpleMode: () -> Unit,
-  onOpenDocument: (DocumentEntity) -> Unit,
+  onOpenDocument: (DocumentSummary) -> Unit,
   onDeleteDocument: (Long) -> Unit,
   onImportPdfUri: (Uri) -> Unit,
   onImportEpubUri: (Uri) -> Unit,
   onImportWebUrl: (String) -> Unit,
+  onCancelActiveImport: () -> Unit,
+  onConfirmScannedPdfOcr: (Boolean) -> Unit,
+  onCancelScannedPdfPrompt: () -> Unit,
   onCameraScanRequested: () -> Unit,
   onOpenVoicePacks: () -> Unit,
   onOpenSettings: () -> Unit,
@@ -221,6 +227,7 @@ private fun LibraryContent(
   var searchQuery by remember { mutableStateOf("") }
   var selectedFilter by remember { mutableStateOf(LibraryFilter.ALL) }
   var isShelfView by remember { mutableStateOf(false) }
+  var pendingDeleteDoc by remember { mutableStateOf<DocumentSummary?>(null) }
 
   val pdfPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -399,8 +406,28 @@ private fun LibraryContent(
           onSelectFilter = { selectedFilter = it },
         )
 
+        AnimatedVisibility(
+          visible = uiState.isImporting || uiState.importProgressMessage != null,
+          enter = fadeIn() + expandVertically(),
+          exit = fadeOut() + shrinkVertically(),
+        ) {
+          ImportProgressBanner(
+            message = uiState.importProgressMessage ?: stringResource(R.string.importing_document),
+            onCancel = onCancelActiveImport,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+          )
+        }
+
         if (uiState.documents.isEmpty() && !uiState.isLoading) {
           EmptyLibraryState(
+            modifier = Modifier.fillMaxSize().padding(bottom = 80.dp),
+          )
+        } else if (filteredDocuments.isEmpty() && !uiState.isLoading) {
+          NoMatchingBooksState(
+            onClearFilters = {
+              searchQuery = ""
+              selectedFilter = LibraryFilter.ALL
+            },
             modifier = Modifier.fillMaxSize().padding(bottom = 80.dp),
           )
         } else {
@@ -419,6 +446,7 @@ private fun LibraryContent(
                 themeMode = themeMode,
                 bottomPadding = bottomContentPadding,
                 onOpenDocument = onOpenDocument,
+                onRequestDelete = { pendingDeleteDoc = it },
               )
             } else {
               LibraryListView(
@@ -506,6 +534,96 @@ private fun LibraryContent(
       },
     )
   }
+
+  uiState.pendingScannedPdfPrompt?.let { prompt ->
+    AlertDialog(
+      onDismissRequest = onCancelScannedPdfPrompt,
+      title = { Text(stringResource(R.string.scanned_pdf_dialog_title)) },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(
+            text =
+              stringResource(
+                R.string.scanned_pdf_dialog_body,
+                prompt.title,
+                prompt.scannedPageCount,
+                prompt.totalPageCount,
+                formatOcrEstimate(prompt.scannedPageCount),
+              ),
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Button(
+              onClick = { onConfirmScannedPdfOcr(false) },
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("scanned_pdf_scan_all_button"),
+            ) {
+              Text(stringResource(R.string.scanned_pdf_scan_all))
+            }
+            androidx.compose.material3.OutlinedButton(
+              onClick = { onConfirmScannedPdfOcr(true) },
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("scanned_pdf_first_50_button"),
+            ) {
+              Text(stringResource(R.string.scanned_pdf_scan_first_50))
+            }
+            TextButton(
+              onClick = onCancelScannedPdfPrompt,
+              modifier =
+                Modifier.fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("scanned_pdf_cancel_button"),
+            ) {
+              Text(stringResource(android.R.string.cancel))
+            }
+          }
+        }
+      },
+      confirmButton = {},
+    )
+  }
+
+  pendingDeleteDoc?.let { docToDelete ->
+    AlertDialog(
+      onDismissRequest = { pendingDeleteDoc = null },
+      title = { Text(stringResource(R.string.delete_book_dialog_title)) },
+      text = {
+        Text(
+          text = stringResource(R.string.delete_book_dialog_body, docToDelete.title),
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteDocument(docToDelete.id)
+            pendingDeleteDoc = null
+          },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("confirm_shelf_delete_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.delete_book_confirm),
+            color = MaterialTheme.colorScheme.error,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { pendingDeleteDoc = null },
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+          Text(stringResource(android.R.string.cancel))
+        }
+      },
+    )
+  }
 }
 
 @Composable
@@ -568,11 +686,11 @@ private fun SearchAndFilterSection(
 
 @Composable
 private fun LibraryListView(
-  heroDocument: DocumentEntity?,
-  documents: List<DocumentEntity>,
+  heroDocument: DocumentSummary?,
+  documents: List<DocumentSummary>,
   isSimpleMode: Boolean,
   bottomPadding: androidx.compose.ui.unit.Dp,
-  onOpenDocument: (DocumentEntity) -> Unit,
+  onOpenDocument: (DocumentSummary) -> Unit,
   onDeleteDocument: (Long) -> Unit,
 ) {
   LazyColumn(
@@ -612,11 +730,12 @@ private fun LibraryListView(
 
 @Composable
 private fun BookshelfGridView(
-  heroDocument: DocumentEntity?,
-  documents: List<DocumentEntity>,
+  heroDocument: DocumentSummary?,
+  documents: List<DocumentSummary>,
   themeMode: AppThemeMode,
   bottomPadding: androidx.compose.ui.unit.Dp,
-  onOpenDocument: (DocumentEntity) -> Unit,
+  onOpenDocument: (DocumentSummary) -> Unit,
+  onRequestDelete: (DocumentSummary) -> Unit,
 ) {
   LazyVerticalGrid(
     columns = GridCells.Adaptive(minSize = 140.dp),
@@ -647,6 +766,7 @@ private fun BookshelfGridView(
         document = doc,
         themeMode = themeMode,
         onOpen = { onOpenDocument(doc) },
+        onRequestDelete = { onRequestDelete(doc) },
       )
     }
   }
@@ -654,9 +774,10 @@ private fun BookshelfGridView(
 
 @Composable
 private fun BookshelfBookCell(
-  document: DocumentEntity,
+  document: DocumentSummary,
   themeMode: AppThemeMode,
   onOpen: () -> Unit,
+  onRequestDelete: () -> Unit,
 ) {
   val progressFraction = computeProgressFraction(document)
   val progressPercent = (progressFraction * 100).roundToInt().coerceIn(0, 100)
@@ -756,12 +877,13 @@ private fun BookshelfBookCell(
           Column(
             modifier =
               Modifier.fillMaxSize()
-                .padding(start = 24.dp, end = 12.dp, top = 14.dp, bottom = 16.dp),
+                .padding(start = 24.dp, end = 4.dp, top = 4.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.SpaceBetween,
           ) {
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.End,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
             ) {
               Surface(
                 shape = RoundedCornerShape(6.dp),
@@ -774,6 +896,17 @@ private fun BookshelfBookCell(
                   fontWeight = FontWeight.Bold,
                   color = Color(0xFFFAF3E6),
                   modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+              IconButton(
+                onClick = onRequestDelete,
+                modifier = Modifier.testTag("shelf_delete_document_${document.id}"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Delete,
+                  contentDescription = stringResource(R.string.cd_delete_document, document.title),
+                  tint = Color(0xFFFAF3E6).copy(alpha = 0.85f),
+                  modifier = Modifier.size(18.dp),
                 )
               }
             }
@@ -959,7 +1092,7 @@ private fun ShelfLedgeBar(
 
 @Composable
 private fun HeroContinueCard(
-  document: DocumentEntity,
+  document: DocumentSummary,
   onResume: () -> Unit,
 ) {
   val progressFraction = computeProgressFraction(document)
@@ -1049,7 +1182,7 @@ private fun HeroContinueCard(
 
 @Composable
 private fun LibraryDocumentCard(
-  document: DocumentEntity,
+  document: DocumentSummary,
   onOpen: () -> Unit,
   onDelete: () -> Unit,
 ) {
@@ -1139,7 +1272,7 @@ private fun LibraryDocumentCard(
 
 @Composable
 private fun SimpleDocumentCard(
-  document: DocumentEntity,
+  document: DocumentSummary,
   onOpen: () -> Unit,
 ) {
   val estMinutes = estimateTotalMinutes(document)
@@ -1352,6 +1485,85 @@ private fun FabMenuItem(
 }
 
 @Composable
+private fun ImportProgressBanner(
+  message: String,
+  onCancel: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = MaterialTheme.colorScheme.secondaryContainer,
+    modifier = modifier.fillMaxWidth().testTag("import_progress_banner"),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      CircularProgressIndicator(
+        strokeWidth = 2.dp,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier.size(18.dp),
+      )
+      Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      TextButton(
+        onClick = onCancel,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("cancel_import_button"),
+      ) {
+        Text(text = stringResource(R.string.cancel_import_button))
+      }
+    }
+  }
+}
+
+@Composable
+private fun NoMatchingBooksState(
+  onClearFilters: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.padding(horizontal = 32.dp).testTag("no_matching_books_state"),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.Center,
+  ) {
+    Icon(
+      imageVector = Icons.Rounded.Search,
+      contentDescription = null,
+      tint = MaterialTheme.colorScheme.onSurfaceVariant,
+      modifier = Modifier.size(48.dp),
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    Text(
+      text = stringResource(R.string.no_matching_books_title),
+      style = MaterialTheme.typography.titleMedium,
+      fontWeight = FontWeight.SemiBold,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+      text = stringResource(R.string.no_matching_books_subtitle),
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      textAlign = TextAlign.Center,
+    )
+    Spacer(modifier = Modifier.height(14.dp))
+    TextButton(
+      onClick = onClearFilters,
+      modifier = Modifier.heightIn(min = 48.dp).testTag("clear_library_filters_button"),
+    ) {
+      Text(text = stringResource(R.string.clear_filters_button))
+    }
+  }
+}
+
+@Composable
 private fun EmptyLibraryState(modifier: Modifier = Modifier) {
   Column(
     modifier = modifier.padding(horizontal = 32.dp),
@@ -1390,34 +1602,43 @@ private fun fileTypeIcon(type: DocumentFileType) =
     DocumentFileType.NOTE -> Icons.Rounded.AutoStories
   }
 
-private fun computeProgressFraction(doc: DocumentEntity): Float =
+private fun computeProgressFraction(doc: DocumentSummary): Float =
   if (doc.totalSentences > 0) {
     (doc.lastReadIndex.toFloat() / doc.totalSentences.toFloat()).coerceIn(0f, 1f)
   } else {
     0f
   }
 
-private fun estimateTotalMinutes(doc: DocumentEntity): Int {
+private fun estimateTotalMinutes(doc: DocumentSummary): Int {
   val wordCount =
-    if (doc.sourceUri.startsWith("sample://")) {
-      LibraryViewModel.sampleProseFor(doc.sourceUri)
-        .trim()
-        .split(Regex("\\s+"))
-        .count { it.isNotBlank() }
-    } else {
-      doc.totalSentences.coerceAtLeast(1) * 18
+    when {
+      doc.wordCount > 0 -> doc.wordCount
+      doc.sourceUri.startsWith("sample://") ->
+        LibraryViewModel.sampleProseFor(doc.sourceUri)
+          .trim()
+          .split(Regex("\\s+"))
+          .count { it.isNotBlank() }
+      else -> doc.totalSentences.coerceAtLeast(1) * 18
     }
   return (wordCount / 150f).roundToInt().coerceAtLeast(1)
 }
 
-private fun estimateRemainingMinutes(doc: DocumentEntity): Int {
+private fun estimateRemainingMinutes(doc: DocumentSummary): Int {
   val total = estimateTotalMinutes(doc)
   val remainingFraction = (1f - computeProgressFraction(doc)).coerceIn(0.05f, 1f)
   return (total * remainingFraction).roundToInt().coerceAtLeast(1)
 }
 
+private fun formatOcrEstimate(scannedPages: Int): String =
+  if (scannedPages < 60) {
+    "${scannedPages} sec"
+  } else {
+    val mins = (scannedPages / 60f).roundToInt().coerceAtLeast(1)
+    "$mins min"
+  }
+
 @Composable
-private fun formatShelfAuthorOrSource(doc: DocumentEntity): String {
+private fun formatShelfAuthorOrSource(doc: DocumentSummary): String {
   if (doc.sourceUri.startsWith("sample://")) return stringResource(R.string.shelf_source_classic)
   if (doc.fileType == DocumentFileType.NOTE) return stringResource(R.string.shelf_source_note)
   if (doc.fileType == DocumentFileType.OCR) return stringResource(R.string.shelf_source_scanned)
@@ -1433,7 +1654,7 @@ private fun formatShelfAuthorOrSource(doc: DocumentEntity): String {
   return remember(doc.lastReadTimestamp) { formatDate(doc.lastReadTimestamp) }
 }
 
-private fun bookCoverColor(doc: DocumentEntity): Color {
+private fun bookCoverColor(doc: DocumentSummary): Color {
   val clothPalette =
     listOf(
       Color(0xFF4B2828), // Burgundy cloth

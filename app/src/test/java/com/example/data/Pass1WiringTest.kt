@@ -9,11 +9,14 @@ import com.example.engine.audio.PlaybackForegroundService
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
+import com.example.ui.library.LibraryViewModel
 import com.example.ui.reader.ReaderPlayerViewModel
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -26,14 +29,16 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class Pass1WiringTest {
 
+  private lateinit var appContext: Context
   private lateinit var db: AppDatabase
   private lateinit var repository: LibraryRepository
 
   @Before
   fun setUp() {
-    val context = ApplicationProvider.getApplicationContext<Context>()
+    appContext = ApplicationProvider.getApplicationContext()
+    File(appContext.filesDir, DocumentContentStore.DOC_CACHE_DIR).deleteRecursively()
     db =
-      Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+      Room.inMemoryDatabaseBuilder(appContext, AppDatabase::class.java)
         .allowMainThreadQueries()
         .build()
     repository =
@@ -41,12 +46,14 @@ class Pass1WiringTest {
         documentDao = db.documentDao(),
         bookmarkDao = db.audioBookmarkDao(),
         pronunciationRuleDao = db.pronunciationRuleDao(),
+        context = appContext,
       )
   }
 
   @After
   fun tearDown() {
     db.close()
+    File(appContext.filesDir, DocumentContentStore.DOC_CACHE_DIR).deleteRecursively()
   }
 
   @Test
@@ -233,5 +240,126 @@ class Pass1WiringTest {
       )
     assertEquals(10, sameIdx)
     assertEquals(15_000L, offsetMs)
+  }
+
+  @Test
+  fun `observeDocumentSummaries excludes large text columns and orders by lastReadTimestamp`() =
+    runBlocking {
+      val hugeText = "Chapter prose for a very large book. ".repeat(3_500)
+      assertTrue(hugeText.length > DocumentContentStore.MAX_INLINE_CHARS)
+
+      val olderId =
+        repository.upsertDocument(
+          DocumentEntity(
+            title = "Older Huge Novel",
+            sourceUri = "content://books/older.epub",
+            fileType = DocumentFileType.EPUB,
+            totalSentences = 200,
+            wordCount = 21_000,
+            cachedText = hugeText,
+            lastReadTimestamp = 1_000L,
+          ),
+        )
+      val newerId =
+        repository.upsertDocument(
+          DocumentEntity(
+            title = "Newer Article",
+            sourceUri = "https://example.com/post",
+            fileType = DocumentFileType.WEB,
+            totalSentences = 12,
+            wordCount = 180,
+            cachedText = "Short article body.",
+            lastReadTimestamp = 2_000L,
+          ),
+        )
+
+      val summaries = repository.allDocumentSummaries.first()
+      assertEquals(listOf(newerId, olderId), summaries.map { it.id })
+      assertEquals(listOf("Newer Article", "Older Huge Novel"), summaries.map { it.title })
+      assertEquals(21_000, summaries.last().wordCount)
+      val summaryFields = DocumentSummary::class.java.declaredFields.map { it.name }.toSet()
+      assertFalse(summaryFields.contains("cachedText"))
+      assertFalse(summaryFields.contains("cleanedSentences"))
+    }
+
+  @Test
+  fun `large document text and chunks roundtrip via @file store and delete cleanly`() = runBlocking {
+    val largeText = "Offline narration paragraph with Unicode नमस्ते. ".repeat(2_800)
+    val largeChunks = "1.0\t0\t220\tNARRATION\tLATIN\t1\t0\t0\tSentence chunk line.\n".repeat(2_200)
+    assertTrue(largeText.length > DocumentContentStore.MAX_INLINE_CHARS)
+    assertTrue(largeChunks.length > DocumentContentStore.MAX_INLINE_CHARS)
+
+    val docId =
+      repository.upsertDocument(
+        DocumentEntity(
+          title = "Giant Textbook",
+          sourceUri = "content://books/giant.pdf",
+          fileType = DocumentFileType.PDF,
+          totalSentences = 2_200,
+          wordCount = 16_800,
+          cachedText = largeText,
+          cleanedSentences = largeChunks,
+        ),
+      )
+
+    // Raw DAO row must store @file: markers rather than >100k inline blobs.
+    val rawRow = db.documentDao().getDocumentById(docId)!!
+    assertTrue(DocumentContentStore.isFileRef(rawRow.cachedText))
+    assertTrue(DocumentContentStore.isFileRef(rawRow.cleanedSentences))
+
+    val cacheDir = File(appContext.filesDir, DocumentContentStore.DOC_CACHE_DIR)
+    val textFile = File(cacheDir, rawRow.cachedText!!.removePrefix(DocumentContentStore.FILE_PREFIX))
+    val chunksFile = File(cacheDir, rawRow.cleanedSentences!!.removePrefix(DocumentContentStore.FILE_PREFIX))
+    assertTrue(textFile.isFile)
+    assertTrue(chunksFile.isFile)
+
+    // Repository getDocumentById must resolve full content transparently.
+    val resolved = repository.getDocumentById(docId)!!
+    assertEquals(largeText, resolved.cachedText)
+    assertEquals(largeChunks, resolved.cleanedSentences)
+
+    // Updating to inline/null content must remove orphaned backing files.
+    repository.updateCleanedContent(docId, "Small text", null, 1)
+    assertFalse(textFile.exists())
+    assertFalse(chunksFile.exists())
+
+    // Re-save large content and verify deleteDocument removes backing files too.
+    repository.updateCleanedContent(docId, largeText, largeChunks, 2_200)
+    val updatedRefs = db.documentDao().getContentFileRefs(docId)!!
+    val newTextFile = File(cacheDir, updatedRefs.cachedText!!.removePrefix(DocumentContentStore.FILE_PREFIX))
+    val newChunksFile = File(cacheDir, updatedRefs.cleanedSentences!!.removePrefix(DocumentContentStore.FILE_PREFIX))
+    assertTrue(newTextFile.isFile)
+    assertTrue(newChunksFile.isFile)
+
+    repository.deleteDocument(docId)
+    assertFalse(newTextFile.exists())
+    assertFalse(newChunksFile.exists())
+    assertNull(repository.getDocumentById(docId))
+  }
+
+  @Test
+  fun `requireNonBlankExtractedText rejects blank PDF and web text`() {
+    val blankPdfFailed =
+      runCatching {
+        LibraryViewModel.requireNonBlankExtractedText(
+          text = "   \n\t  ",
+          errorMessage = "No readable text found in this document",
+        )
+      }.exceptionOrNull()
+    assertEquals("No readable text found in this document", blankPdfFailed?.message)
+
+    val blankWebFailed =
+      runCatching {
+        LibraryViewModel.requireNonBlankExtractedText(
+          text = "",
+          errorMessage = "Unable to extract readable article text from this link",
+        )
+      }.exceptionOrNull()
+    assertEquals("Unable to extract readable article text from this link", blankWebFailed?.message)
+
+    assertEquals(
+      "Readable content.",
+      LibraryViewModel.requireNonBlankExtractedText("  Readable content.  ", "err"),
+    )
   }
 }

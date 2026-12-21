@@ -1,5 +1,6 @@
 package com.example.engine.text
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -23,6 +24,8 @@ import org.jsoup.parser.Parser
  */
 object EpubAndWebExtractor {
 
+  const val MAX_UNCOMPRESSED_EPUB_BYTES = 100L * 1024L * 1024L
+  const val MAX_EXTRACTED_TEXT_CHARS = 15_000_000
   private const val IO_BUFFER_BYTES = 8192
   private const val DEFAULT_BASE_URL = "https://localhost/"
   private const val NOISE_SELECTOR = "script, style, noscript, nav, header, footer, aside, form"
@@ -138,7 +141,11 @@ object EpubAndWebExtractor {
         article.textContent?.trim().orEmpty()
       }
 
-    if (bodyText.isBlank()) return articleTitle
+    if (bodyText.isBlank() ||
+      (articleTitle.isNotEmpty() && bodyText.equals(articleTitle, ignoreCase = true))
+    ) {
+      return ""
+    }
 
     return if (articleTitle.isNotEmpty() && !bodyText.startsWith("# $articleTitle") && !bodyText.startsWith(articleTitle)) {
       "# $articleTitle\n\n$bodyText"
@@ -147,7 +154,11 @@ object EpubAndWebExtractor {
     }
   }
 
-  fun parseEpub(epubInputStream: InputStream): List<String> {
+  fun parseEpub(
+    epubInputStream: InputStream,
+    maxUncompressedBytes: Long = MAX_UNCOMPRESSED_EPUB_BYTES,
+    maxExtractedChars: Int = MAX_EXTRACTED_TEXT_CHARS,
+  ): List<String> {
     val tempFile = File.createTempFile("folio_epub_", ".epub")
     try {
       epubInputStream.use { input ->
@@ -155,20 +166,33 @@ object EpubAndWebExtractor {
           input.copyTo(output, bufferSize = IO_BUFFER_BYTES)
         }
       }
-      return parseEpub(tempFile)
+      return parseEpub(
+        epubFile = tempFile,
+        maxUncompressedBytes = maxUncompressedBytes,
+        maxExtractedChars = maxExtractedChars,
+      )
     } finally {
       runCatching { tempFile.delete() }
     }
   }
 
-  fun parseEpub(epubFile: File): List<String> {
+  fun parseEpub(
+    epubFile: File,
+    maxUncompressedBytes: Long = MAX_UNCOMPRESSED_EPUB_BYTES,
+    maxExtractedChars: Int = MAX_EXTRACTED_TEXT_CHARS,
+  ): List<String> {
     if (!epubFile.isFile || !epubFile.canRead()) return emptyList()
 
+    var bytesReadSoFar = 0L
+    var extractedCharsSoFar = 0
+
     ZipFile(epubFile).use { zip ->
-      val opfPath = resolveOpfPath(zip)
+      val opfPath = resolveOpfPath(zip, maxUncompressedBytes) { used -> bytesReadSoFar += used }
       val chapterPaths =
         if (opfPath != null) {
-          resolveSpineChapterPaths(zip, opfPath)
+          resolveSpineChapterPaths(zip, opfPath, maxUncompressedBytes - bytesReadSoFar) { used ->
+            bytesReadSoFar += used
+          }
         } else {
           fallbackHtmlEntryPaths(zip)
         }
@@ -176,12 +200,26 @@ object EpubAndWebExtractor {
       val chapters = ArrayList<String>(chapterPaths.size)
       for (entryPath in chapterPaths) {
         val entry = findZipEntry(zip, entryPath) ?: continue
-        val chapterText =
+        val remainingBytes = maxUncompressedBytes - bytesReadSoFar
+        if (remainingBytes <= 0L) {
+          throw IllegalStateException("This EPUB exceeds the 100 MB uncompressed safety limit.")
+        }
+        val chapterBytes =
           zip.getInputStream(entry).use { chapterStream ->
-            val doc = Jsoup.parse(chapterStream, Charsets.UTF_8.name(), "")
-            extractReadableBlocks(doc)
+            readStreamBounded(
+              stream = chapterStream,
+              maxBytes = remainingBytes,
+              limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
+            )
           }
+        bytesReadSoFar += chapterBytes.size
+        val doc = Jsoup.parse(String(chapterBytes, Charsets.UTF_8), "")
+        val chapterText = extractReadableBlocks(doc)
         if (chapterText.isNotBlank()) {
+          extractedCharsSoFar += chapterText.length
+          if (extractedCharsSoFar > maxExtractedChars) {
+            throw IllegalStateException("This EPUB exceeds the 15 MB text limit.")
+          }
           chapters.add(chapterText)
         }
       }
@@ -189,42 +227,86 @@ object EpubAndWebExtractor {
     }
   }
 
-  private fun resolveOpfPath(zip: ZipFile): String? {
-    val containerEntry = zip.getEntry("META-INF/container.xml") ?: return null
-    return zip.getInputStream(containerEntry).use { stream ->
-      val doc = Jsoup.parse(stream, Charsets.UTF_8.name(), "", Parser.xmlParser())
-      doc.selectFirst("rootfile[full-path]")?.attr("full-path")?.trim()?.takeIf { it.isNotEmpty() }
+  private fun readStreamBounded(
+    stream: InputStream,
+    maxBytes: Long,
+    limitMessage: String,
+  ): ByteArray {
+    if (maxBytes <= 0L) throw IllegalStateException(limitMessage)
+    val buffer = ByteArray(IO_BUFFER_BYTES)
+    val out = ByteArrayOutputStream()
+    var total = 0L
+    while (true) {
+      val read = stream.read(buffer)
+      if (read <= 0) break
+      total += read
+      if (total > maxBytes) {
+        throw IllegalStateException(limitMessage)
+      }
+      out.write(buffer, 0, read)
     }
+    return out.toByteArray()
   }
 
-  private fun resolveSpineChapterPaths(zip: ZipFile, opfPath: String): List<String> {
+  private fun resolveOpfPath(
+    zip: ZipFile,
+    maxBytes: Long,
+    onBytesRead: (Long) -> Unit,
+  ): String? {
+    val containerEntry = zip.getEntry("META-INF/container.xml") ?: return null
+    val containerBytes =
+      zip.getInputStream(containerEntry).use { stream ->
+        readStreamBounded(
+          stream = stream,
+          maxBytes = maxBytes,
+          limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
+        )
+      }
+    onBytesRead(containerBytes.size.toLong())
+    val doc = Jsoup.parse(String(containerBytes, Charsets.UTF_8), "", Parser.xmlParser())
+    return doc.selectFirst("rootfile[full-path]")?.attr("full-path")?.trim()?.takeIf { it.isNotEmpty() }
+  }
+
+  private fun resolveSpineChapterPaths(
+    zip: ZipFile,
+    opfPath: String,
+    maxBytes: Long,
+    onBytesRead: (Long) -> Unit,
+  ): List<String> {
     val opfEntry = findZipEntry(zip, opfPath) ?: return fallbackHtmlEntryPaths(zip)
     val opfBaseDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "")
 
-    return zip.getInputStream(opfEntry).use { stream ->
-      val doc = Jsoup.parse(stream, Charsets.UTF_8.name(), "", Parser.xmlParser())
-
-      val manifestHrefById = HashMap<String, String>()
-      for (item in doc.select("manifest > item")) {
-        val id = item.attr("id").trim()
-        val href = item.attr("href").trim()
-        val mediaType = item.attr("media-type").trim()
-        if (id.isNotEmpty() && href.isNotEmpty() && isHtmlMediaType(mediaType, href)) {
-          manifestHrefById[id] = resolveRelativePath(opfBaseDir, href)
-        }
+    val opfBytes =
+      zip.getInputStream(opfEntry).use { stream ->
+        readStreamBounded(
+          stream = stream,
+          maxBytes = maxBytes,
+          limitMessage = "This EPUB exceeds the 100 MB uncompressed safety limit.",
+        )
       }
+    onBytesRead(opfBytes.size.toLong())
+    val doc = Jsoup.parse(String(opfBytes, Charsets.UTF_8), "", Parser.xmlParser())
 
-      val spinePaths = mutableListOf<String>()
-      for (itemRef in doc.select("spine > itemref")) {
-        val idRef = itemRef.attr("idref").trim()
-        val resolved = manifestHrefById[idRef]
-        if (resolved != null) {
-          spinePaths.add(resolved)
-        }
+    val manifestHrefById = HashMap<String, String>()
+    for (item in doc.select("manifest > item")) {
+      val id = item.attr("id").trim()
+      val href = item.attr("href").trim()
+      val mediaType = item.attr("media-type").trim()
+      if (id.isNotEmpty() && href.isNotEmpty() && isHtmlMediaType(mediaType, href)) {
+        manifestHrefById[id] = resolveRelativePath(opfBaseDir, href)
       }
-
-      spinePaths.ifEmpty { fallbackHtmlEntryPaths(zip) }
     }
+
+    val spinePaths = mutableListOf<String>()
+    for (itemRef in doc.select("spine > itemref")) {
+      val idRef = itemRef.attr("idref").trim()
+      val resolved = manifestHrefById[idRef]
+      if (resolved != null) {
+        spinePaths.add(resolved)
+      }
+    }
+
+    return spinePaths.ifEmpty { fallbackHtmlEntryPaths(zip) }
   }
 
   private fun fallbackHtmlEntryPaths(zip: ZipFile): List<String> {
