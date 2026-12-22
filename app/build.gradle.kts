@@ -179,7 +179,6 @@ dependencies {
   implementation(libs.jsoup)
   implementation(libs.readability4j)
   implementation(libs.androidx.work.runtime.ktx)
-  implementation(libs.androidx.security.crypto)
   implementation(libs.revenuecat.purchases)
   implementation(libs.commons.compress)
   implementation(libs.play.review.ktx)

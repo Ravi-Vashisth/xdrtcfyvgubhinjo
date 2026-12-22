@@ -192,6 +192,9 @@ class AudioSynthesisQueue(
         deleteCacheFolderContents()
       } else {
         deleteStaleSessionFiles(keepSessionId = nextSession)
+        queueScope.launch(Dispatchers.IO) {
+          pruneTtsCacheLru(cacheDir, activeSessionId = activeSessionId.get())
+        }
       }
       pendingStopAndCleanupJob = null
     } else {
@@ -199,10 +202,12 @@ class AudioSynthesisQueue(
         queueScope.launch(Dispatchers.IO) {
           runCatching { previousCleanup?.join() }
           runCatching { previousWorker.cancelAndJoin() }
-          if (deleteAllFiles && activeSessionId.get() == nextSession) {
+          val currentSession = activeSessionId.get()
+          if (deleteAllFiles && currentSession == nextSession) {
             deleteCacheFolderContents()
           } else {
-            deleteStaleSessionFiles(keepSessionId = activeSessionId.get())
+            deleteStaleSessionFiles(keepSessionId = currentSession)
+            pruneTtsCacheLru(cacheDir, activeSessionId = currentSession)
           }
         }
     }
@@ -795,7 +800,67 @@ class AudioSynthesisQueue(
     const val FAST_START_WORD_THRESHOLD = 13
     const val CACHE_FOLDER_NAME = "tts_cache"
     const val SESSION_DIR_PREFIX = "s_"
+    const val MAX_TTS_CACHE_BYTES = 150L * 1024L * 1024L
     private const val SUB_CHUNK_PAUSE_MS = 45L
+
+    fun pruneTtsCacheLru(
+      context: Context,
+      activeSessionId: Long? = null,
+      maxBytes: Long = MAX_TTS_CACHE_BYTES,
+    ) {
+      pruneTtsCacheLru(
+        cacheRoot = File(context.applicationContext.cacheDir, CACHE_FOLDER_NAME),
+        activeSessionId = activeSessionId,
+        maxBytes = maxBytes,
+      )
+    }
+
+    internal fun pruneTtsCacheLru(
+      cacheRoot: File,
+      activeSessionId: Long? = null,
+      maxBytes: Long = MAX_TTS_CACHE_BYTES,
+    ) {
+      if (!cacheRoot.isDirectory) return
+      val entries = cacheRoot.listFiles() ?: return
+      val activeDirName = activeSessionId?.let { "$SESSION_DIR_PREFIX$it" }
+
+      var totalBytes = 0L
+      val prunable = mutableListOf<Triple<File, Long, Long>>()
+      for (entry in entries) {
+        val size = computeEntrySizeBytes(entry)
+        totalBytes += size
+        val isActive =
+          (entry.isDirectory && activeDirName != null && entry.name == activeDirName) ||
+            (entry.isFile && activeSessionId != null &&
+              (parseCacheFileSessionId(entry.name) == activeSessionId ||
+                entry.name.startsWith("raw_${activeSessionId}_")))
+        if (!isActive && (entry.isDirectory && entry.name.startsWith(SESSION_DIR_PREFIX) || entry.isFile)) {
+          prunable.add(Triple(entry, entry.lastModified(), size))
+        }
+      }
+
+      if (totalBytes <= maxBytes) return
+      prunable.sortBy { it.second }
+      for ((entry, _, size) in prunable) {
+        if (totalBytes <= maxBytes) break
+        val deleted = runCatching {
+          if (entry.isDirectory) entry.deleteRecursively() else entry.delete()
+        }.getOrDefault(false)
+        if (deleted) {
+          totalBytes -= size
+        }
+      }
+    }
+
+    private fun computeEntrySizeBytes(entry: File): Long {
+      if (entry.isFile) return entry.length().coerceAtLeast(0L)
+      if (!entry.isDirectory) return 0L
+      var sum = 0L
+      entry.walkTopDown().forEach { child ->
+        if (child.isFile) sum += child.length().coerceAtLeast(0L)
+      }
+      return sum
+    }
 
     private val whitespaceSplitRegex = Regex("""\s+""")
     private val nonSafeBookIdChars = Regex("""[^A-Za-z0-9-]""")

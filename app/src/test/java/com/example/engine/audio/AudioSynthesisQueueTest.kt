@@ -350,4 +350,38 @@ class AudioSynthesisQueueTest {
         scope.cancel()
       }
     }
+
+  @Test
+  fun `pruneTtsCacheLru deletes oldest inactive session dirs and protects active session`() {
+    val context: Context = ApplicationProvider.getApplicationContext()
+    val cacheRoot = File(context.cacheDir, "tts_cache_lru_test").apply {
+      deleteRecursively()
+      mkdirs()
+    }
+    try {
+      val oldest = File(cacheRoot, "s_1").apply { mkdirs() }
+      File(oldest, "a.wav").writeBytes(ByteArray(40))
+      oldest.setLastModified(1_000L)
+
+      val middle = File(cacheRoot, "s_2").apply { mkdirs() }
+      File(middle, "b.wav").writeBytes(ByteArray(40))
+      middle.setLastModified(2_000L)
+
+      val active = File(cacheRoot, "s_3").apply { mkdirs() }
+      File(active, "c.wav").writeBytes(ByteArray(40))
+      active.setLastModified(500L) // Even if active dir has oldest timestamp, it must never be deleted
+
+      AudioSynthesisQueue.pruneTtsCacheLru(
+        cacheRoot = cacheRoot,
+        activeSessionId = 3L,
+        maxBytes = 85L,
+      )
+
+      assertFalse("Oldest inactive dir s_1 must be pruned", oldest.exists())
+      assertTrue("Newer inactive dir s_2 fits under cap and stays", middle.exists())
+      assertTrue("Active session dir s_3 must never be deleted", active.exists())
+    } finally {
+      cacheRoot.deleteRecursively()
+    }
+  }
 }

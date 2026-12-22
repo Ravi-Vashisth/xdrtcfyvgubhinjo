@@ -3,11 +3,17 @@ package com.example.security
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.Immutable
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import com.example.BuildConfig
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.Package
@@ -19,11 +25,26 @@ import com.revenuecat.purchases.getOfferingsWith
 import com.revenuecat.purchases.interfaces.Callback
 import com.revenuecat.purchases.purchaseWith
 import com.revenuecat.purchases.restorePurchasesWith
+import java.io.IOException
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private val Context.entitlementPrefsDataStore: DataStore<Preferences> by
+  preferencesDataStore(
+    name = "folio_voice_entitlements",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+  )
 
 @Immutable
 data class EntitlementUiState(
@@ -49,19 +70,62 @@ data class EntitlementUiState(
 }
 
 /**
- * Manages RevenueCat Pro entitlements backed by EncryptedSharedPreferences for 100% offline
+ * Manages RevenueCat Pro entitlements backed by Preferences DataStore for 100% offline
  * commutes/flights. Keeps all features unlocked during preview until billing activates at launch.
  */
-class IntegrityAndBillingManager(context: Context) {
+class IntegrityAndBillingManager(
+  context: Context,
+  ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
 
   private val appContext = context.applicationContext
-  private val encryptedPrefs: SharedPreferences = createEncryptedPrefs(appContext)
+  private val dataStore = appContext.entitlementPrefsDataStore
+  private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+  private val hasLiveVerification = AtomicBoolean(false)
 
-  private val _state = MutableStateFlow(loadCachedState())
+  private val _state = MutableStateFlow(EntitlementUiState())
   val state: StateFlow<EntitlementUiState> = _state.asStateFlow()
 
   init {
+    loadCachedStateAsync()
     configureBillingIfReady()
+  }
+
+  private fun loadCachedStateAsync() {
+    scope.launch {
+      val prefs =
+        runCatching {
+            dataStore.data
+              .catch { error ->
+                if (error is IOException) {
+                  emit(emptyPreferences())
+                } else {
+                  throw error
+                }
+              }
+              .firstOrNull()
+          }
+          .getOrNull() ?: return@launch
+
+      if (hasLiveVerification.get()) return@launch
+
+      val cachedPro = prefs[KEY_IS_PRO] ?: false
+      val productId = prefs[KEY_ACTIVE_PRODUCT_ID]
+      val verifiedAt = (prefs[KEY_LAST_VERIFIED_MS] ?: 0L).coerceAtLeast(0L)
+
+      _state.update { current ->
+        if (hasLiveVerification.get()) {
+          current
+        } else {
+          current.copy(
+            isPro = cachedPro,
+            isFromOfflineCache = cachedPro,
+            activeProductId = productId,
+            lastVerifiedEpochMs = verifiedAt,
+          )
+        }
+      }
+    }
   }
 
   fun configureBillingIfReady() {
@@ -120,7 +184,7 @@ class IntegrityAndBillingManager(context: Context) {
     if (!Purchases.isConfigured) return
     Purchases.sharedInstance.getOfferingsWith(
       onError = {
-        // Offline or network transient error: keep cached EncryptedSharedPreferences entitlement intact.
+        // Offline or network transient error: keep cached DataStore entitlement intact.
       },
       onSuccess = { offerings ->
         val packages = offerings.current?.availablePackages.orEmpty()
@@ -237,75 +301,74 @@ class IntegrityAndBillingManager(context: Context) {
     _state.update { it.copy(statusMessage = null) }
   }
 
-  private fun applyCustomerInfo(customerInfo: CustomerInfo, successMessage: String) {
+  internal fun applyCustomerInfo(customerInfo: CustomerInfo, successMessage: String) {
     val entitlement = customerInfo.entitlements[PRO_ENTITLEMENT_ID]
     val isPro = entitlement?.isActive == true
     val productId = entitlement?.productIdentifier
     val nowMs = System.currentTimeMillis()
+    applyEntitlementSnapshot(
+      isPro = isPro,
+      productId = productId,
+      verifiedAtMs = nowMs,
+      successMessage = successMessage,
+    )
+  }
 
-    encryptedPrefs
-      .edit()
-      .putBoolean(KEY_IS_PRO, isPro)
-      .putString(KEY_ACTIVE_PRODUCT_ID, productId)
-      .putLong(KEY_LAST_VERIFIED_MS, nowMs)
-      .apply()
+  internal fun applyEntitlementSnapshot(
+    isPro: Boolean,
+    productId: String?,
+    verifiedAtMs: Long,
+    successMessage: String?,
+  ) {
+    hasLiveVerification.set(true)
 
     _state.update {
       it.copy(
         isPro = isPro,
         isFromOfflineCache = false,
         activeProductId = productId,
-        lastVerifiedEpochMs = nowMs,
+        lastVerifiedEpochMs = verifiedAtMs,
         isBusy = false,
         statusMessage = successMessage,
       )
     }
-  }
 
-  private fun loadCachedState(): EntitlementUiState {
-    val cachedPro = encryptedPrefs.getBoolean(KEY_IS_PRO, false)
-    val productId = encryptedPrefs.getString(KEY_ACTIVE_PRODUCT_ID, null)
-    val verifiedAt = encryptedPrefs.getLong(KEY_LAST_VERIFIED_MS, 0L)
-    return EntitlementUiState(
-      isPro = cachedPro,
-      isFromOfflineCache = cachedPro,
-      activeProductId = productId,
-      lastVerifiedEpochMs = verifiedAt,
-    )
-  }
-
-  private fun createEncryptedPrefs(context: Context): SharedPreferences {
-    return try {
-      buildEncryptedPrefs(context)
-    } catch (_: Throwable) {
-      context.deleteSharedPreferences(PREFS_FILE_NAME)
-      runCatching { buildEncryptedPrefs(context) }
-        .getOrElse { context.getSharedPreferences(PREFS_FILE_NAME, Context.MODE_PRIVATE) }
+    scope.launch {
+      persistEntitlementCache(
+        isPro = isPro,
+        productId = productId,
+        verifiedAtMs = verifiedAtMs,
+      )
     }
   }
 
-  private fun buildEncryptedPrefs(context: Context): SharedPreferences {
-    val masterKey =
-      MasterKey.Builder(context)
-        .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-        .build()
-
-    return EncryptedSharedPreferences.create(
-      context,
-      PREFS_FILE_NAME,
-      masterKey,
-      EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-      EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-    )
+  internal suspend fun persistEntitlementCache(
+    isPro: Boolean,
+    productId: String?,
+    verifiedAtMs: Long,
+  ) {
+    runCatching {
+        dataStore.edit { prefs ->
+          prefs[KEY_IS_PRO] = isPro
+          if (productId != null) {
+            prefs[KEY_ACTIVE_PRODUCT_ID] = productId
+          } else {
+            prefs.remove(KEY_ACTIVE_PRODUCT_ID)
+          }
+          prefs[KEY_LAST_VERIFIED_MS] = verifiedAtMs
+        }
+      }
+      .onFailure { error ->
+        Log.w(TAG, "Failed to persist entitlement cache to DataStore", error)
+      }
   }
 
   companion object {
     const val PRO_ENTITLEMENT_ID = "pro"
     private const val TAG = "IntegrityBilling"
-    private const val PREFS_FILE_NAME = "folio_voice_entitlements"
-    private const val KEY_IS_PRO = "is_pro"
-    private const val KEY_ACTIVE_PRODUCT_ID = "active_product_id"
-    private const val KEY_LAST_VERIFIED_MS = "last_verified_ms"
+    private val KEY_IS_PRO = booleanPreferencesKey("is_pro")
+    private val KEY_ACTIVE_PRODUCT_ID = stringPreferencesKey("active_product_id")
+    private val KEY_LAST_VERIFIED_MS = longPreferencesKey("last_verified_ms")
     private const val PLAY_STORE_PACKAGE = "com.android.vending"
     private const val PLAY_BILLING_ACTION = "com.android.vending.billing.InAppBillingService.BIND"
     private const val PREVIEW_BILLING_MESSAGE =

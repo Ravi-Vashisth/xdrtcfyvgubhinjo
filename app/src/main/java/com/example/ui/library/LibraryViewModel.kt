@@ -21,9 +21,12 @@ import com.example.engine.text.LanguageAndProsodyRouter
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.net.UnknownServiceException
+import javax.net.ssl.SSLException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -409,12 +412,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       return
     }
 
-    val normalizedUrl =
-      if (EpubAndWebExtractor.hasExplicitScheme(trimmed)) {
-        trimmed
-      } else {
-        "https://$trimmed"
-      }
+    val normalizedUrl = EpubAndWebExtractor.normalizeWebArticleUrl(trimmed)
 
     activeImportJob?.cancel()
     activeImportJob =
@@ -598,7 +596,25 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         connection.readTimeout = WEB_READ_TIMEOUT_MS
         connection.instanceFollowRedirects = false
         connection.setRequestProperty("User-Agent", "FolioVoice/1.0 (Offline Reader)")
-        val code = connection.responseCode
+        val code =
+          try {
+            connection.responseCode
+          } catch (e: SSLException) {
+            throw IllegalStateException(
+              "This site rejected a secure HTTPS connection and cannot be imported.",
+              e,
+            )
+          } catch (e: UnknownServiceException) {
+            throw IllegalStateException(
+              "Insecure HTTP connections are blocked; this site must support HTTPS.",
+              e,
+            )
+          } catch (e: ConnectException) {
+            throw IllegalStateException(
+              "Unable to connect securely over HTTPS. This site may not support HTTPS.",
+              e,
+            )
+          }
         if (code in REDIRECT_CODES) {
           if (hop == MAX_WEB_REDIRECTS) {
             throw IllegalStateException("Too many redirects while loading web link")
@@ -607,6 +623,11 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             ?.takeIf { it.isNotEmpty() }
             ?: throw IllegalStateException("Web redirect missing Location header")
           val nextUrl = URL(currentUrl, location)
+          if (nextUrl.protocol.equals("http", ignoreCase = true)) {
+            throw IllegalStateException(
+              "This site redirected to an insecure HTTP page, which is blocked.",
+            )
+          }
           currentUrl = EpubAndWebExtractor.validatePublicWebUrl(nextUrl.toString())
           continue
         }

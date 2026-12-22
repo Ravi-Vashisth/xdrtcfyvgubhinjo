@@ -14,19 +14,22 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.FilterInputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * Downloads the Kokoro-82M Studio AI voice pack into app-internal storage (`filesDir/kokoro/`),
- * follows HTTPS redirects safely, optionally verifies [EXPECTED_KOKORO_SHA256], and extracts ZIP
- * archives via streaming I/O with Zip-Slip and executable extension checks.
+ * supports HTTP Range pause/resume, follows HTTPS redirects safely, optionally verifies
+ * [EXPECTED_KOKORO_SHA256], and extracts ZIP archives via streaming I/O with Zip-Slip and
+ * executable extension checks.
  */
 class ModelDownloadWorker(
   appContext: Context,
@@ -40,12 +43,18 @@ class ModelDownloadWorker(
 
   private suspend fun downloadAndInstallKokoroPack(): Result {
     val tempZip = File(applicationContext.cacheDir, KOKORO_ZIP_TMP_NAME)
+    val tempSizeFile = File(applicationContext.cacheDir, KOKORO_ZIP_SIZE_NAME)
     val stagingDir = File(applicationContext.filesDir, KOKORO_TMP_DIR_NAME)
     val targetDir = kokoroDir(applicationContext)
+    var deleteTempZipOnExit = false
 
     try {
-      if (tempZip.exists()) runCatching { tempZip.delete() }
       if (stagingDir.exists()) runCatching { stagingDir.deleteRecursively() }
+
+      val knownTotalBytes = readKnownTotalBytes(tempSizeFile)
+      if (tempZip.isFile && knownTotalBytes != null && tempZip.length() > knownTotalBytes) {
+        deleteTempArtifacts(tempZip, tempSizeFile)
+      }
 
       setProgress(
         workDataOf(
@@ -55,29 +64,39 @@ class ModelDownloadWorker(
         ),
       )
 
-      downloadFileWithRedirects(
-        url = URL(KOKORO_PACK_URL),
-        destination = tempZip,
-        bufferSize = KOKORO_BUFFER_SIZE,
-        maxPercent = 90,
-        onProgress = { percent ->
-          setProgress(
-            workDataOf(
-              KEY_PACK_ID to KOKORO_PACK_ID,
-              KEY_PROGRESS to percent,
-              KEY_STAGE to STAGE_DOWNLOADING,
-            ),
-          )
-        },
-      )
+      val alreadyComplete =
+        tempZip.isFile && knownTotalBytes != null && tempZip.length() == knownTotalBytes
+      if (!alreadyComplete) {
+        downloadFileWithRedirects(
+          url = URL(KOKORO_PACK_URL),
+          destination = tempZip,
+          sizeFile = tempSizeFile,
+          knownTotalBytes = knownTotalBytes,
+          bufferSize = KOKORO_BUFFER_SIZE,
+          maxPercent = 90,
+          onProgress = { percent ->
+            setProgress(
+              workDataOf(
+                KEY_PACK_ID to KOKORO_PACK_ID,
+                KEY_PROGRESS to percent,
+                KEY_STAGE to STAGE_DOWNLOADING,
+              ),
+            )
+          },
+        )
+      }
 
       if (isStopped) {
+        if (userCancelRequested.get()) {
+          deleteTempZipOnExit = true
+        }
         return Result.failure(
           workDataOf(KEY_PACK_ID to KOKORO_PACK_ID, KEY_ERROR to "Download cancelled"),
         )
       }
 
       if (!verifyExpectedSha256(tempZip, EXPECTED_KOKORO_SHA256)) {
+        deleteTempZipOnExit = true
         return Result.failure(
           workDataOf(KEY_PACK_ID to KOKORO_PACK_ID, KEY_ERROR to "Voice pack integrity check failed"),
         )
@@ -91,43 +110,58 @@ class ModelDownloadWorker(
         ),
       )
 
-      stagingDir.mkdirs()
-      val totalZipBytes = tempZip.length().coerceAtLeast(1L)
-      FileInputStream(tempZip).use { fileStream ->
-        val countingStream =
-          object : FilterInputStream(BufferedInputStream(fileStream, KOKORO_BUFFER_SIZE)) {
-            @Volatile var bytesRead: Long = 0L
-            override fun read(): Int {
-              val b = super.read()
-              if (b >= 0) bytesRead++
-              return b
+      try {
+        stagingDir.mkdirs()
+        val totalZipBytes = tempZip.length().coerceAtLeast(1L)
+        FileInputStream(tempZip).use { fileStream ->
+          val countingStream =
+            object : FilterInputStream(BufferedInputStream(fileStream, KOKORO_BUFFER_SIZE)) {
+              @Volatile var bytesRead: Long = 0L
+              override fun read(): Int {
+                val b = super.read()
+                if (b >= 0) bytesRead++
+                return b
+              }
+              override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val n = super.read(b, off, len)
+                if (n > 0) bytesRead += n
+                return n
+              }
             }
-            override fun read(b: ByteArray, off: Int, len: Int): Int {
-              val n = super.read(b, off, len)
-              if (n > 0) bytesRead += n
-              return n
-            }
+          extractKokoroZipFlattened(countingStream, stagingDir) {
+            val ratio = (countingStream.bytesRead.toFloat() / totalZipBytes.toFloat()).coerceIn(0f, 1f)
+            val pct = (90 + (ratio * 9f).toInt()).coerceIn(90, 99)
+            setProgressAsync(
+              workDataOf(
+                KEY_PACK_ID to KOKORO_PACK_ID,
+                KEY_PROGRESS to pct,
+                KEY_STAGE to STAGE_EXTRACTING,
+              ),
+            )
           }
-        extractKokoroZipFlattened(countingStream, stagingDir) {
-          val ratio = (countingStream.bytesRead.toFloat() / totalZipBytes.toFloat()).coerceIn(0f, 1f)
-          val pct = (90 + (ratio * 9f).toInt()).coerceIn(90, 99)
-          setProgressAsync(
-            workDataOf(
-              KEY_PACK_ID to KOKORO_PACK_ID,
-              KEY_PROGRESS to pct,
-              KEY_STAGE to STAGE_EXTRACTING,
-            ),
-          )
         }
+
+        normalizeKokoroModelFile(stagingDir)
+        if (!areKokoroFilesValid(stagingDir)) {
+          error("Voice pack is missing required files (model.onnx, voices.bin, tokens.txt)")
+        }
+
+        atomicReplaceDir(stagingDir, targetDir)
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+      } catch (extractError: Throwable) {
+        // Corrupted or invalid archive: discard partial/corrupt tempZip so next attempt starts fresh.
+        deleteTempZipOnExit = true
+        runCatching { stagingDir.deleteRecursively() }
+        return Result.failure(
+          workDataOf(
+            KEY_PACK_ID to KOKORO_PACK_ID,
+            KEY_ERROR to (extractError.message ?: "Voice pack archive is invalid"),
+          ),
+        )
       }
 
-      normalizeKokoroModelFile(stagingDir)
-      if (!areKokoroFilesValid(stagingDir)) {
-        error("Voice pack is missing required files (model.onnx, voices.bin, tokens.txt)")
-      }
-
-      atomicReplaceDir(stagingDir, targetDir)
-
+      deleteTempZipOnExit = true
       setProgress(
         workDataOf(
           KEY_PACK_ID to KOKORO_PACK_ID,
@@ -144,13 +178,20 @@ class ModelDownloadWorker(
         ),
       )
     } catch (e: kotlinx.coroutines.CancellationException) {
+      if (userCancelRequested.get()) {
+        deleteTempZipOnExit = true
+      }
       runCatching { stagingDir.deleteRecursively() }
       throw e
     } catch (t: Throwable) {
       runCatching { stagingDir.deleteRecursively() }
-      return if (!isStopped && runAttemptCount < MAX_RETRIES && t is java.io.IOException) {
+      return if (!isStopped && runAttemptCount < MAX_RETRIES && t is IOException) {
+        // Preserve tempZip across transient network retries for HTTP Range resume.
         Result.retry()
       } else {
+        if (userCancelRequested.get()) {
+          deleteTempZipOnExit = true
+        }
         Result.failure(
           workDataOf(
             KEY_PACK_ID to KOKORO_PACK_ID,
@@ -159,7 +200,9 @@ class ModelDownloadWorker(
         )
       }
     } finally {
-      runCatching { tempZip.delete() }
+      if (deleteTempZipOnExit || userCancelRequested.get()) {
+        deleteTempArtifacts(tempZip, tempSizeFile)
+      }
       if (stagingDir.exists()) runCatching { stagingDir.deleteRecursively() }
     }
   }
@@ -167,12 +210,22 @@ class ModelDownloadWorker(
   private suspend fun downloadFileWithRedirects(
     url: URL,
     destination: File,
+    sizeFile: File,
+    knownTotalBytes: Long?,
     bufferSize: Int,
     maxPercent: Int,
     onProgress: suspend (Int) -> Unit,
   ) {
     var currentUrl = url
     var redirectCount = 0
+    var hasRetried416 = false
+    var existingBytes =
+      if (destination.isFile) {
+        val len = destination.length().coerceAtLeast(0L)
+        if (knownTotalBytes != null && len >= knownTotalBytes) 0L else len
+      } else {
+        0L
+      }
     var connection: HttpURLConnection? = null
 
     try {
@@ -187,6 +240,9 @@ class ModelDownloadWorker(
           requestMethod = "GET"
           setRequestProperty("Accept-Encoding", "identity")
           setRequestProperty("User-Agent", "FolioVoice/1.0")
+          if (existingBytes > 0L) {
+            setRequestProperty("Range", "bytes=$existingBytes-")
+          }
         }
         connection = conn
 
@@ -200,46 +256,120 @@ class ModelDownloadWorker(
           continue
         }
 
-        if (code !in 200..299) {
-          error("HTTP $code while downloading voice pack")
-        }
+        val action =
+          resolveDownloadResponseAction(
+            statusCode = code,
+            existingBytes = existingBytes,
+            contentLength = conn.contentLengthLong,
+            contentRangeHeader = conn.getHeaderField("Content-Range"),
+            hasRetried416 = hasRetried416,
+          )
 
-        val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: -1L
-        val buffer = ByteArray(bufferSize)
-        var downloaded = 0L
-        var lastReportedPercent = -1
-        var lastReportMs = 0L
+        when (action) {
+          DownloadResponseAction.RetryFromZero -> {
+            conn.disconnect()
+            deleteTempArtifacts(destination, sizeFile)
+            existingBytes = 0L
+            redirectCount = 0
+            currentUrl = url
+            hasRetried416 = true
+            continue
+          }
 
-        conn.inputStream.use { input ->
-          FileOutputStream(destination).use { output ->
-            while (true) {
-              if (isStopped) error("Download cancelled")
-              val read = input.read(buffer)
-              if (read <= 0) break
+          is DownloadResponseAction.Fail -> {
+            if (action.isTransient) {
+              throw IOException(action.message)
+            } else {
+              error(action.message)
+            }
+          }
 
-              output.write(buffer, 0, read)
-              downloaded += read
+          is DownloadResponseAction.WriteStream -> {
+            val totalBytes = action.totalBytes ?: -1L
+            if (totalBytes > 0L) {
+              writeKnownTotalBytes(sizeFile, totalBytes)
+            }
+            val buffer = ByteArray(bufferSize)
+            var downloaded = action.startOffset
+            var lastReportedPercent = -1
+            var lastReportMs = 0L
 
-              if (totalBytes > 0L) {
-                val percent =
-                  ((downloaded * maxPercent.toLong()) / totalBytes).toInt().coerceIn(0, maxPercent)
-                val now = System.currentTimeMillis()
-                if (percent - lastReportedPercent >= 1 || now - lastReportMs >= 200L) {
-                  lastReportedPercent = percent
-                  lastReportMs = now
-                  onProgress(percent)
+            if (downloaded > 0L && totalBytes > 0L) {
+              val initialPct =
+                ((downloaded * maxPercent.toLong()) / totalBytes).toInt().coerceIn(0, maxPercent)
+              lastReportedPercent = initialPct
+              lastReportMs = System.currentTimeMillis()
+              onProgress(initialPct)
+            }
+
+            conn.inputStream.use { input ->
+              FileOutputStream(destination, action.append).use { output ->
+                while (true) {
+                  if (isStopped) error("Download cancelled")
+                  val read = input.read(buffer)
+                  if (read <= 0) break
+
+                  output.write(buffer, 0, read)
+                  downloaded += read
+
+                  if (totalBytes > 0L) {
+                    val percent =
+                      ((downloaded * maxPercent.toLong()) / totalBytes).toInt().coerceIn(0, maxPercent)
+                    val now = System.currentTimeMillis()
+                    if (percent - lastReportedPercent >= 1 || now - lastReportMs >= 200L) {
+                      lastReportedPercent = percent
+                      lastReportMs = now
+                      onProgress(percent)
+                    }
+                  }
                 }
+                output.fd.sync()
               }
             }
-            output.fd.sync()
+            onProgress(maxPercent)
+            break
           }
         }
-        onProgress(maxPercent)
-        break
       }
     } finally {
       connection?.disconnect()
     }
+  }
+
+  private fun readKnownTotalBytes(sizeFile: File): Long? =
+    runCatching {
+        if (sizeFile.isFile) sizeFile.readText().trim().toLongOrNull()?.takeIf { it > 0L } else null
+      }
+      .getOrNull()
+
+  private fun writeKnownTotalBytes(sizeFile: File, totalBytes: Long) {
+    runCatching { sizeFile.writeText(totalBytes.toString()) }
+  }
+
+  private fun deleteTempArtifacts(tempZip: File, sizeFile: File) {
+    if (tempZip.exists()) runCatching { tempZip.delete() }
+    if (sizeFile.exists()) runCatching { sizeFile.delete() }
+  }
+
+  internal data class ContentRangeInfo(
+    val start: Long,
+    val end: Long,
+    val total: Long?,
+  )
+
+  internal sealed interface DownloadResponseAction {
+    data class WriteStream(
+      val append: Boolean,
+      val startOffset: Long,
+      val totalBytes: Long?,
+    ) : DownloadResponseAction
+
+    data object RetryFromZero : DownloadResponseAction
+
+    data class Fail(
+      val message: String,
+      val isTransient: Boolean,
+    ) : DownloadResponseAction
   }
 
   companion object {
@@ -263,6 +393,7 @@ class ModelDownloadWorker(
     const val KOKORO_DIR_NAME = "kokoro"
     private const val KOKORO_TMP_DIR_NAME = "kokoro_tmp"
     private const val KOKORO_ZIP_TMP_NAME = "appengine.zip.tmp"
+    private const val KOKORO_ZIP_SIZE_NAME = "appengine.zip.tmp.size"
     private const val KOKORO_BUFFER_SIZE = 32 * 1024
     private const val MAX_REDIRECTS = 5
 
@@ -274,6 +405,8 @@ class ModelDownloadWorker(
     private const val MAX_EXTRACTED_BYTES = 1_500_000_000L
 
     private val PROHIBITED_CODE_EXTENSIONS = setOf("dex", "jar", "apk", "so")
+    private val CONTENT_RANGE_REGEX = Regex("""(?i)^bytes\s+(\d+)-(\d+)/(\d+|\*)$""")
+    private val userCancelRequested = AtomicBoolean(false)
 
     fun voicesRootDir(context: Context): File = File(context.filesDir, VOICES_DIR_NAME)
 
@@ -292,6 +425,7 @@ class ModelDownloadWorker(
     fun isKokoroInstalled(context: Context): Boolean = areKokoroFilesValid(kokoroDir(context))
 
     fun enqueueKokoroDownload(context: Context): UUID {
+      userCancelRequested.set(false)
       val request =
         OneTimeWorkRequestBuilder<ModelDownloadWorker>()
           .setConstraints(
@@ -309,13 +443,102 @@ class ModelDownloadWorker(
     }
 
     fun cancelKokoroDownload(context: Context) {
+      userCancelRequested.set(true)
       WorkManager.getInstance(context).cancelUniqueWork(KOKORO_WORK_NAME)
+      runCatching { File(context.cacheDir, KOKORO_ZIP_TMP_NAME).delete() }
+      runCatching { File(context.cacheDir, KOKORO_ZIP_SIZE_NAME).delete() }
     }
 
     fun totalVoicesSizeBytes(context: Context): Long {
       val root = voicesRootDir(context)
       if (!root.isDirectory) return 0L
       return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    internal fun parseContentRange(header: String?): ContentRangeInfo? {
+      val match = CONTENT_RANGE_REGEX.matchEntire(header?.trim().orEmpty()) ?: return null
+      val start = match.groupValues[1].toLongOrNull() ?: return null
+      val end = match.groupValues[2].toLongOrNull() ?: return null
+      if (end < start) return null
+      val total = match.groupValues[3].takeIf { it != "*" }?.toLongOrNull()
+      return ContentRangeInfo(start = start, end = end, total = total)
+    }
+
+    internal fun resolveDownloadResponseAction(
+      statusCode: Int,
+      existingBytes: Long,
+      contentLength: Long,
+      contentRangeHeader: String?,
+      hasRetried416: Boolean,
+    ): DownloadResponseAction {
+      val cleanContentLength = contentLength.takeIf { it > 0L }
+      return when (statusCode) {
+        HttpURLConnection.HTTP_PARTIAL -> {
+          val range = parseContentRange(contentRangeHeader)
+          when {
+            existingBytes <= 0L -> {
+              DownloadResponseAction.WriteStream(
+                append = false,
+                startOffset = 0L,
+                totalBytes = range?.total ?: cleanContentLength,
+              )
+            }
+            range != null && range.start == 0L && existingBytes > 0L -> {
+              DownloadResponseAction.WriteStream(
+                append = false,
+                startOffset = 0L,
+                totalBytes = range.total ?: cleanContentLength,
+              )
+            }
+            range != null && range.start != existingBytes -> {
+              if (!hasRetried416) {
+                DownloadResponseAction.RetryFromZero
+              } else {
+                DownloadResponseAction.Fail(
+                  message = "Mismatched partial content range while downloading voice pack",
+                  isTransient = false,
+                )
+              }
+            }
+            else -> {
+              DownloadResponseAction.WriteStream(
+                append = true,
+                startOffset = existingBytes,
+                totalBytes = range?.total ?: cleanContentLength?.let { existingBytes + it },
+              )
+            }
+          }
+        }
+        in 200..299 -> {
+          DownloadResponseAction.WriteStream(
+            append = false,
+            startOffset = 0L,
+            totalBytes = cleanContentLength,
+          )
+        }
+        416 -> {
+          if (!hasRetried416) {
+            DownloadResponseAction.RetryFromZero
+          } else {
+            DownloadResponseAction.Fail(
+              message = "HTTP 416 while downloading voice pack",
+              isTransient = false,
+            )
+          }
+        }
+        in 500..599 -> {
+          DownloadResponseAction.Fail(
+            message = "HTTP $statusCode while downloading voice pack",
+            isTransient = true,
+          )
+        }
+        else -> {
+          DownloadResponseAction.Fail(
+            message = "HTTP $statusCode while downloading voice pack",
+            isTransient = false,
+          )
+        }
+      }
     }
 
     internal fun computeSha256(file: File): String {

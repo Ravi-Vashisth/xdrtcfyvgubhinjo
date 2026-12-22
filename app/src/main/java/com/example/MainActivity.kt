@@ -88,7 +88,7 @@ internal fun resolveViewIncomingSource(
     isContentOrFile && (mime == "text/plain" || (allowExtensionFallback && path.endsWith(".txt"))) ->
       IncomingSource.TextFileUri(data, isHtml = false)
     data.scheme in setOf("http", "https") ->
-      IncomingSource.WebLink(data.toString())
+      IncomingSource.WebLink(EpubAndWebExtractor.normalizeWebArticleUrl(data.toString()))
     else -> null
   }
 }
@@ -98,7 +98,7 @@ internal fun classifySharedText(rawText: String, subject: String? = null): Incom
   if (trimmed.isEmpty()) return null
   val httpUrl = extractFirstHttpUrl(trimmed)
   return if (httpUrl != null && (trimmed.equals(httpUrl, ignoreCase = true) || trimmed.length <= 240)) {
-    IncomingSource.WebLink(httpUrl)
+    IncomingSource.WebLink(EpubAndWebExtractor.normalizeWebArticleUrl(httpUrl))
   } else {
     IncomingSource.PlainText(text = trimmed, subject = subject?.trim()?.takeIf { it.isNotEmpty() })
   }

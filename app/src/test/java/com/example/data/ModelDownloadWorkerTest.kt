@@ -97,4 +97,68 @@ class ModelDownloadWorkerTest {
       destDir.deleteRecursively()
     }
   }
+
+  @Test
+  fun `parseContentRange and resolveDownloadResponseAction handle 206 200 and 416 resume states`() {
+    val parsed = ModelDownloadWorker.parseContentRange("bytes 512-1023/2048")
+    assertEquals(ModelDownloadWorker.ContentRangeInfo(512L, 1023L, 2048L), parsed)
+    assertEquals(
+      ModelDownloadWorker.ContentRangeInfo(0L, 99L, null),
+      ModelDownloadWorker.parseContentRange("bytes 0-99/*"),
+    )
+
+    val partialAppend =
+      ModelDownloadWorker.resolveDownloadResponseAction(
+        statusCode = 206,
+        existingBytes = 512L,
+        contentLength = 1536L,
+        contentRangeHeader = "bytes 512-2047/2048",
+        hasRetried416 = false,
+      )
+    assertEquals(
+      ModelDownloadWorker.DownloadResponseAction.WriteStream(
+        append = true,
+        startOffset = 512L,
+        totalBytes = 2048L,
+      ),
+      partialAppend,
+    )
+
+    val fullOverwrite =
+      ModelDownloadWorker.resolveDownloadResponseAction(
+        statusCode = 200,
+        existingBytes = 512L,
+        contentLength = 2048L,
+        contentRangeHeader = null,
+        hasRetried416 = false,
+      )
+    assertEquals(
+      ModelDownloadWorker.DownloadResponseAction.WriteStream(
+        append = false,
+        startOffset = 0L,
+        totalBytes = 2048L,
+      ),
+      fullOverwrite,
+    )
+
+    val retry416 =
+      ModelDownloadWorker.resolveDownloadResponseAction(
+        statusCode = 416,
+        existingBytes = 512L,
+        contentLength = 0L,
+        contentRangeHeader = null,
+        hasRetried416 = false,
+      )
+    assertEquals(ModelDownloadWorker.DownloadResponseAction.RetryFromZero, retry416)
+
+    val failSecond416 =
+      ModelDownloadWorker.resolveDownloadResponseAction(
+        statusCode = 416,
+        existingBytes = 0L,
+        contentLength = 0L,
+        contentRangeHeader = null,
+        hasRetried416 = true,
+      )
+    assertTrue(failSecond416 is ModelDownloadWorker.DownloadResponseAction.Fail)
+  }
 }

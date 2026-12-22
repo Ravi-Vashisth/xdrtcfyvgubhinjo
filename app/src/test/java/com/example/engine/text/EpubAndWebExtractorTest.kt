@@ -412,4 +412,28 @@ class EpubAndWebExtractorTest {
     assertEquals(1, epub2Chapters.size)
     assertTrue(epub2Chapters[0].startsWith("# Prologue: The First Signal\n\n"))
   }
+
+  @Test
+  fun `normalizeWebArticleUrl upgrades http to https and adds https when scheme is omitted`() {
+    assertEquals(
+      "https://example.com/essay?id=42",
+      EpubAndWebExtractor.normalizeWebArticleUrl("http://example.com/essay?id=42"),
+    )
+    assertEquals(
+      "https://Example.com/Essay",
+      EpubAndWebExtractor.normalizeWebArticleUrl("  HTTP://Example.com/Essay  "),
+    )
+    assertEquals(
+      "https://example.com/post",
+      EpubAndWebExtractor.normalizeWebArticleUrl("example.com/post"),
+    )
+    assertEquals(
+      "https://example.com/secure",
+      EpubAndWebExtractor.normalizeWebArticleUrl("https://example.com/secure"),
+    )
+    assertEquals(
+      "ftp://example.com/file",
+      EpubAndWebExtractor.normalizeWebArticleUrl("ftp://example.com/file"),
+    )
+  }
 }

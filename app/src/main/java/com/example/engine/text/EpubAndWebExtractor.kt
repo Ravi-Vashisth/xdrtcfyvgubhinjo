@@ -38,6 +38,16 @@ object EpubAndWebExtractor {
   fun hasExplicitScheme(rawUrl: String): Boolean =
     EXPLICIT_SCHEME_REGEX.containsMatchIn(rawUrl.trim())
 
+  fun normalizeWebArticleUrl(rawUrl: String): String {
+    val trimmed = rawUrl.trim()
+    return when {
+      trimmed.isEmpty() -> ""
+      trimmed.startsWith("http://", ignoreCase = true) -> "https://" + trimmed.substring(7)
+      hasExplicitScheme(trimmed) -> trimmed
+      else -> "https://$trimmed"
+    }
+  }
+
   /**
    * Validates that [rawUrl] uses http/https and resolves only to public unicast IP addresses.
    * Rejects loopback, private RFC1918, link-local, CGNAT, multicast, reserved, and IPv6 ULA targets.
