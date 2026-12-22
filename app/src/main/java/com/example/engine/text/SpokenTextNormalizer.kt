@@ -25,15 +25,25 @@ object SpokenTextNormalizer {
 
   private val spelloutCache = ConcurrentHashMap<String, MessageFormat>()
   private val hindiIndiaLocale: Locale = Locale.Builder().setLanguage("hi").setRegion("IN").build()
+  private val englishIndiaLocale: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
+  private const val MAX_USER_REGEX_LENGTH = 200
 
   private val markdownLinkRegex = Regex("""\[([^\]]+)\]\((?:https?://|www\.)[^)\s]+\)""")
+  private val markdownBoldAsteriskRegex = Regex("""\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*""")
+  private val markdownBoldUnderscoreRegex = Regex("""(?<!\w)__([^\s_](?:[^_\n]*?[^\s_])?)__(?!\w)""")
   private val urlRegex = Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]"']+""")
+  private val emailRegex = Regex("""\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b""")
   private val emptyParensRegex = Regex("""\(\s*\)""")
   private val wordHyphenDigitRegex = Regex("""([A-Za-z])-?(\d)""")
+  private val digitHyphenWordRegex = Regex("""(\d)-?([A-Za-z])""")
   private val citationRegex = Regex("""\s*\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*]""")
 
   private val markdownSeparatorLineRegex = Regex("""^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$""")
   private val multiSpaceGapRegex = Regex("""\s{2,}""")
+
+  private val indianCommaGroupingRegex = Regex("""\b\d{1,2}(?:,\d{2})+,\d{3}\b""")
+  private val westernMillionGroupingRegex = Regex("""^\d{1,3}(?:,\d{3}){2,}$""")
+  private val indianRsCueRegex = Regex("""(?i)(?:\bRs\.(?!\w)|\bRs(?=\s+\d))""")
 
   private val isoDateRegex = Regex("""\b(1\d{3}|20\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b""")
   private val numericRangeRegex = Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)\b""")
@@ -52,9 +62,9 @@ object SpokenTextNormalizer {
   private val cuedYearRegex =
     Regex("""(?i)\b(in|since|until|before|after|from|by|year|circa|c\.|copyright|©|born|died)\s+(1\d{3}|20\d{2})\b""")
 
-  // Standalone numbers: optional leading negative sign after start/whitespace/delimiter (including '/')
+  // Standalone numbers: optional leading negative sign after start/whitespace/delimiter/opening quote/dash
   private val numberRegex =
-    Regex("""(^|[\s(\[=:,;>/])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
+    Regex("""(^|[\s(\[=:,;>/"\u201C\u2018\u2014\u2013])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
 
   // Slash (/) rules run before numberRegex so dates, units, fractions, year pairs, and alternatives expand cleanly.
   private val slashDateRegex =
@@ -103,7 +113,7 @@ object SpokenTextNormalizer {
   private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
   private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
   private val romanChapterRegex =
-    Regex("""\b(Chapter|Part|Act|Book|Ch\.?)\s+([IVXLCDM]+)\b(?!\s+[a-z])""")
+    Regex("""\b(?i:(Chapter|Part|Act|Book|Section|Volume|Vol\.?|Ch\.?))\s+([IVXLCDM]+)\b""")
   private val timeRegex =
     Regex("""(?i)\b(0?\d|1\d|2[0-3]):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?\b""")
   private val decadeRegex = Regex("""\b(1[89]\d0|20\d0)s\b""")
@@ -163,12 +173,13 @@ object SpokenTextNormalizer {
     if (rawText.isBlank()) return ""
 
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(rawText)
-    val effectiveLocale = if (hasDevanagari) hindiIndiaLocale else locale
+    val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
 
     var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
     text = replaceTableBlocks(text)
     text = dehyphenateAndStripClutter(text)
     text = unwrapSoftNewlines(text)
+    text = stripMarkdownEmphasis(text)
     text = stripUrlsAndCitations(text)
     text = applyCustomPronunciations(text, customPronunciations)
     text = applyPronunciationRules(text, customRules)
@@ -183,12 +194,13 @@ object SpokenTextNormalizer {
     text = expandShortDecades(text, effectiveLocale)
     text = expandIsoDates(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
+    text = expandEmails(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
     text = expandVersionNumbers(text, effectiveLocale)
     text = expandOrdinals(text, effectiveLocale)
     text = expandNumericRanges(text, effectiveLocale)
-    text = wordHyphenDigitRegex.replace(text, "$1 $2")
+    text = separateAlphanumericTokens(text)
     text = expandCuedYears(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
@@ -205,13 +217,21 @@ object SpokenTextNormalizer {
     locale: Locale = Locale.US,
   ): String {
     if (rawText.isBlank()) return ""
-    if (!kokoroDirtyCharRegex.containsMatchIn(rawText)) return rawText.trim()
-    var text = stripFootnoteMarkers(rawText)
-    text = expandDecades(text, locale)
-    text = expandShortDecades(text, locale)
-    text = expandSlashes(text, locale)
-    text = expandSymbols(text, locale)
-    text = expandNumbers(text, locale)
+    if (!kokoroDirtyCharRegex.containsMatchIn(rawText) && !rawText.contains("__")) {
+      return rawText.trim()
+    }
+    val hasDevanagari = HindiDevanagariG2p.containsDevanagari(rawText)
+    val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
+    var text = stripMarkdownEmphasis(rawText)
+    text = stripFootnoteMarkers(text)
+    text = expandDecades(text, effectiveLocale)
+    text = expandShortDecades(text, effectiveLocale)
+    text = expandSlashes(text, effectiveLocale)
+    text = expandEmails(text, effectiveLocale)
+    text = expandSymbols(text, effectiveLocale)
+    text = expandOrdinals(text, effectiveLocale)
+    text = separateAlphanumericTokens(text)
+    text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
@@ -230,10 +250,38 @@ object SpokenTextNormalizer {
     var text = replaceTableBlocks(rawText)
     text = dehyphenateAndStripClutter(text)
     text = unwrapSoftNewlines(text)
+    text = stripMarkdownEmphasis(text)
     text = stripUrlsAndCitations(text)
     text = applyPronunciationRules(text, customRules)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
+  }
+
+  private fun resolveEffectiveLocale(
+    rawText: String,
+    locale: Locale,
+    hasDevanagari: Boolean,
+  ): Locale {
+    if (hasDevanagari) return hindiIndiaLocale
+    val isIndianSignal =
+      locale.country.equals("IN", ignoreCase = true) ||
+        rawText.contains('₹') ||
+        indianRsCueRegex.containsMatchIn(rawText) ||
+        indianCommaGroupingRegex.containsMatchIn(rawText)
+    return if (isIndianSignal && locale.language == "en") englishIndiaLocale else locale
+  }
+
+  private fun stripMarkdownEmphasis(input: String): String {
+    var text = if (input.contains("**")) markdownBoldAsteriskRegex.replace(input, "$1") else input
+    if (text.contains("__")) {
+      text = markdownBoldUnderscoreRegex.replace(text, "$1")
+    }
+    return text
+  }
+
+  private fun separateAlphanumericTokens(input: String): String {
+    val splitRight = wordHyphenDigitRegex.replace(input, "$1 $2")
+    return digitHyphenWordRegex.replace(splitRight, "$1 $2")
   }
 
   /**
@@ -363,6 +411,17 @@ object SpokenTextNormalizer {
     return prev.replace('/', ' ')
   }
 
+  private fun expandEmails(input: String, locale: Locale): String {
+    if (!input.contains('@')) return input
+    val atWord = if (locale.language == "hi") "एट" else "at"
+    val dotWord = if (locale.language == "hi") "डॉट" else "dot"
+    return emailRegex.replace(input) { match ->
+      val local = match.groupValues[1].replace(".", " $dotWord ")
+      val domain = match.groupValues[2].replace(".", " $dotWord ")
+      "$local $atWord $domain"
+    }
+  }
+
   private fun expandSymbols(input: String, locale: Locale): String {
     val isHindi = locale.language == "hi"
     var text = input
@@ -448,8 +507,14 @@ object SpokenTextNormalizer {
   private fun expandRomanChapters(input: String, locale: Locale): String {
     return romanChapterRegex.replace(input) { match ->
       val labelRaw = match.groupValues[1]
-      val label = if (labelRaw.equals("Ch.", true) || labelRaw.equals("Ch", true)) "Chapter" else labelRaw
       val roman = match.groupValues[2]
+      if (roman == "I" && labelRaw.none { it.isUpperCase() }) return@replace match.value
+      val label =
+        when {
+          labelRaw.equals("Ch.", true) || labelRaw.equals("Ch", true) -> "Chapter"
+          labelRaw.equals("Vol.", true) || labelRaw.equals("Vol", true) -> "Volume"
+          else -> labelRaw
+        }
       val number = parseRomanNumeral(roman) ?: return@replace match.value
       "$label ${spellCardinal(number.toLong(), locale)}"
     }
@@ -659,14 +724,55 @@ object SpokenTextNormalizer {
     }
 
     for (rule in rules) {
-      if (!rule.isRegex || rule.pattern.isBlank()) continue
+      if (!rule.isRegex || rule.pattern.isBlank() || rule.pattern.length > MAX_USER_REGEX_LENGTH) continue
+      val compiled = runCatching { Regex(rule.pattern) }.getOrNull() ?: continue
       text =
         runCatching {
-          Regex(rule.pattern).replace(text, rule.replacement)
+          compiled.replace(text) { match ->
+            expandSafeRegexReplacement(rule.replacement, match)
+          }
         }.getOrDefault(text)
     }
 
     return text
+  }
+
+  private fun expandSafeRegexReplacement(
+    replacement: String,
+    match: MatchResult,
+  ): String {
+    if (!replacement.contains('$') && !replacement.contains('\\')) return replacement
+    val maxGroup = match.groupValues.lastIndex
+    val sb = StringBuilder(replacement.length + 16)
+    var i = 0
+    while (i < replacement.length) {
+      val ch = replacement[i]
+      if (ch == '\\' && i + 1 < replacement.length) {
+        sb.append(replacement[i + 1])
+        i += 2
+        continue
+      }
+      if (ch == '$' && i + 1 < replacement.length && replacement[i + 1].isDigit()) {
+        var groupIdx = 0
+        var digitCount = 0
+        var j = i + 1
+        while (j < replacement.length && replacement[j].isDigit()) {
+          val candidate = groupIdx * 10 + (replacement[j] - '0')
+          if (candidate > maxGroup) break
+          groupIdx = candidate
+          digitCount++
+          j++
+        }
+        if (digitCount > 0) {
+          sb.append(match.groupValues[groupIdx])
+          i = j
+          continue
+        }
+      }
+      sb.append(ch)
+      i++
+    }
+    return sb.toString()
   }
 
   private fun expandAbbreviations(input: String): String {
@@ -681,12 +787,15 @@ object SpokenTextNormalizer {
     return currencyRegex.replace(input) { match ->
       val isNegative = match.groupValues[1].isNotEmpty()
       val symbol = match.groupValues[2]
-      val wholeRaw = match.groupValues[3].replace(",", "")
+      val rawWhole = match.groupValues[3]
+      val wholeRaw = rawWhole.replace(",", "")
       val fracRaw = match.groupValues[4]
       val scaleSuffix = match.groupValues[5]
 
       val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
       val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
+      val useIndianGrouping =
+        shouldUseIndianEnglishNumbering(locale, rawWhole, preferIndian = symbol == "₹")
 
       if (scaleSuffix.isNotEmpty()) {
         val scaleWord = scaleSuffixWord(scaleSuffix, locale)
@@ -701,7 +810,10 @@ object SpokenTextNormalizer {
       }
 
       val majorUnit = currencyUnit(symbol, wholeValue, locale)
-      val majorText = "${spellCardinal(wholeValue, locale)} $majorUnit"
+      val majorSpoken =
+        if (useIndianGrouping) spellIndianEnglishCardinal(wholeValue, locale)
+        else spellCardinal(wholeValue, locale)
+      val majorText = "$majorSpoken $majorUnit"
 
       if (fracRaw.isEmpty()) {
         return@replace "$negativePrefix$majorText"
@@ -822,11 +934,46 @@ object SpokenTextNormalizer {
       val spoken =
         if (isStandaloneYear) {
           spellYear(wholeValue, locale)
+        } else if (shouldUseIndianEnglishNumbering(locale, rawWhole)) {
+          spellIndianEnglishCardinal(wholeValue, locale)
         } else {
           spellCardinal(wholeValue, locale)
         }
       "$leading$negativePrefix$spoken"
     }
+  }
+
+  private fun shouldUseIndianEnglishNumbering(
+    locale: Locale,
+    rawWhole: String,
+    preferIndian: Boolean = false,
+  ): Boolean {
+    if (locale.language != "en") return false
+    if (indianCommaGroupingRegex.matches(rawWhole)) return true
+    if (westernMillionGroupingRegex.matches(rawWhole) && !preferIndian) return false
+    return preferIndian || locale.country.equals("IN", ignoreCase = true)
+  }
+
+  private fun spellIndianEnglishCardinal(value: Long, locale: Locale): String {
+    if (value < 100_000L) return spellCardinal(value, locale)
+    val parts = mutableListOf<String>()
+    val crores = value / 10_000_000L
+    if (crores > 0L) {
+      val crorePrefix =
+        if (crores >= 100_000L) spellIndianEnglishCardinal(crores, locale)
+        else spellCardinal(crores, locale)
+      parts.add("$crorePrefix crore")
+    }
+    val afterCrores = value % 10_000_000L
+    val lakhs = afterCrores / 100_000L
+    if (lakhs > 0L) {
+      parts.add("${spellCardinal(lakhs, locale)} lakh")
+    }
+    val remainder = afterCrores % 100_000L
+    if (remainder > 0L) {
+      parts.add(spellCardinal(remainder, locale))
+    }
+    return parts.joinToString(" ")
   }
 
   private fun isFollowedByUnitWord(text: String, afterIndex: Int): Boolean {

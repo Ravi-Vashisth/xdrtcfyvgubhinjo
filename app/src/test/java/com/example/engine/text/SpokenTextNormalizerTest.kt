@@ -188,4 +188,67 @@ class SpokenTextNormalizerTest {
       router.close()
     }
   }
+
+  @Test
+  fun `expands numbers after opening quotes and dashes`() {
+    val input = "He whispered, “1999” —2025"
+    val normalized = SpokenTextNormalizer.normalize(input, Locale.US)
+    assertEquals("He whispered, nineteen ninety-nine, twenty twenty-five", normalized)
+
+    val kokoroSanitized = SpokenTextNormalizer.sanitizeForKokoro(input, Locale.US)
+    assertEquals("He whispered, nineteen ninety-nine, twenty twenty-five", kokoroSanitized)
+  }
+
+  @Test
+  fun `detects Indian context for DD-MM dates and lakh-crore currency while preserving Locale US`() {
+    val indianResult =
+      SpokenTextNormalizer.normalize("Dr. Mehta paid ₹1,25,000 on 12/04/2026.", Locale.US)
+    assertTrue(indianResult, indianResult.contains("Doctor Mehta paid one lakh twenty-five thousand rupees"))
+    assertTrue(indianResult, indianResult.contains("April twelfth, twenty twenty-six"))
+
+    val usResult = SpokenTextNormalizer.normalize("Paid $500 on 12/04/2026.", Locale.US)
+    assertTrue(usResult, usResult.contains("five hundred dollars"))
+    assertTrue(usResult, usResult.contains("December fourth, twenty twenty-six"))
+  }
+
+  @Test
+  fun `separates mid-token alphanumeric boundaries without breaking versions or 24-7`() {
+    val normalized =
+      SpokenTextNormalizer.normalize("B2B on 4G via ChatGPT-5 running v2.0.1 is 24/7.", Locale.US)
+    assertFalse("Should contain no raw digits: $normalized", normalized.any { it.isDigit() })
+    assertTrue(normalized, normalized.contains("B two B on four G via ChatGPT five"))
+    assertTrue(normalized, normalized.contains("version two point zero point one"))
+    assertTrue(normalized, normalized.contains("twenty-four seven"))
+
+    val sanitized = SpokenTextNormalizer.sanitizeForKokoro("B2B on 4G via ChatGPT-5", Locale.US)
+    assertEquals("B two B on four G via ChatGPT five", sanitized)
+  }
+
+  @Test
+  fun `expands case-insensitive Roman headings strips markdown emphasis and speaks emails`() {
+    val normalized =
+      SpokenTextNormalizer.normalize(
+        "CHAPTER IV and Section IV cover **bold** and __italic__ topics. I liked the part I wrote to user@example.com.",
+        Locale.US,
+      )
+    assertTrue(normalized, normalized.contains("CHAPTER four and Section four"))
+    assertTrue(normalized, normalized.contains("cover bold and italic topics."))
+    assertTrue(normalized, normalized.contains("I liked the part I wrote to user at example dot com."))
+  }
+
+  @Test
+  fun `safely handles out-of-range dollar groups and skips oversized regex patterns`() {
+    val oversizedPattern = "a".repeat(201)
+    val rules =
+      listOf(
+        SpokenTextNormalizer.PronunciationRule(pattern = "foo", replacement = "bar $5", isRegex = true),
+        SpokenTextNormalizer.PronunciationRule(pattern = oversizedPattern, replacement = "never", isRegex = true),
+      )
+
+    val systemResult = SpokenTextNormalizer.cleanForSystemTts("Check foo carefully.", customRules = rules)
+    assertEquals("Check bar $5 carefully.", systemResult)
+
+    val normalizedResult = SpokenTextNormalizer.normalize("Check foo carefully.", Locale.US, customRules = rules)
+    assertEquals("Check bar five dollars carefully.", normalizedResult)
+  }
 }
