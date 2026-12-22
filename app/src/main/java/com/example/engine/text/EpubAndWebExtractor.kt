@@ -34,6 +34,12 @@ object EpubAndWebExtractor {
   private val MARKDOWN_HEADING_START_REGEX = Regex("""^\s{0,3}#{1,6}\s+\S""")
   private val GENERIC_TITLE_REGEX =
     Regex("""(?i)^(?:untitled|document|index|page\s*\d*|ch(?:apter)?\s*\d*|sec(?:tion)?\s*\d*|.*\.(?:x?html?|xml))$""")
+  private const val MIN_WEB_ARTICLE_CHARS = 200
+  private const val PAYWALL_CHECK_MAX_CHARS = 600
+  private const val PAYWALL_OR_JS_STUB_ERROR =
+    "This page looks like a paywall or JavaScript-only site. Try pasting the text instead."
+  private val PAYWALL_OR_JS_STUB_REGEX =
+    Regex("""(?i)(?:subscribe to continue|sign in to read|enable javascript|access denied|just a moment|please enable js|javascript is required)""")
 
   fun hasExplicitScheme(rawUrl: String): Boolean =
     EXPLICIT_SCHEME_REGEX.containsMatchIn(rawUrl.trim())
@@ -158,6 +164,15 @@ object EpubAndWebExtractor {
       (articleTitle.isNotEmpty() && bodyText.equals(articleTitle, ignoreCase = true))
     ) {
       return ""
+    }
+
+    val isStub =
+      bodyText.length < MIN_WEB_ARTICLE_CHARS ||
+        (bodyText.length < PAYWALL_CHECK_MAX_CHARS &&
+          (PAYWALL_OR_JS_STUB_REGEX.containsMatchIn(bodyText) ||
+            PAYWALL_OR_JS_STUB_REGEX.containsMatchIn(articleTitle)))
+    if (isStub) {
+      throw IllegalStateException(PAYWALL_OR_JS_STUB_ERROR)
     }
 
     return if (articleTitle.isNotEmpty() && !bodyText.startsWith("# $articleTitle") && !bodyText.startsWith(articleTitle)) {

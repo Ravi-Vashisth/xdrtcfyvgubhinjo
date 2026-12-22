@@ -436,4 +436,58 @@ class EpubAndWebExtractorTest {
       EpubAndWebExtractor.normalizeWebArticleUrl("ftp://example.com/file"),
     )
   }
+
+  @Test
+  fun `parseWebUrl rejects short and paywall or JS stubs while accepting full articles over 600 chars`() {
+    val paywallHtml =
+      """
+      <!DOCTYPE html>
+      <html>
+        <head><title>Exclusive Report</title></head>
+        <body>
+          <article>
+            <h1>Exclusive Report</h1>
+            <p>This story has a lot of introductory context for visitors browsing online today, including a preview summary that is longer than two hundred characters in total length. Subscribe to continue reading the full investigative analysis and member commentary.</p>
+          </article>
+        </body>
+      </html>
+      """.trimIndent()
+    val paywallError = runCatching { EpubAndWebExtractor.parseWebUrl(paywallHtml) }.exceptionOrNull()
+    assertTrue(paywallError is IllegalStateException)
+    assertEquals(
+      "This page looks like a paywall or JavaScript-only site. Try pasting the text instead.",
+      paywallError?.message,
+    )
+
+    val shortHtml =
+      """
+      <!DOCTYPE html>
+      <html>
+        <head><title>Notice</title></head>
+        <body><article><p>Loading page content.</p></article></body>
+      </html>
+      """.trimIndent()
+    val shortError = runCatching { EpubAndWebExtractor.parseWebUrl(shortHtml) }.exceptionOrNull()
+    assertTrue(shortError is IllegalStateException)
+    assertEquals(
+      "This page looks like a paywall or JavaScript-only site. Try pasting the text instead.",
+      shortError?.message,
+    )
+
+    val longBody =
+      "Offline audio reading lets users listen to long technical essays and books privately without relying on remote cloud synthesis servers or intermittent mobile data connections. ".repeat(
+        5,
+      )
+    val validLongHtml =
+      """
+      <!DOCTYPE html>
+      <html>
+        <head><title>Long Technical Essay</title></head>
+        <body><article><h1>Long Technical Essay</h1><p>$longBody</p></article></body>
+      </html>
+      """.trimIndent()
+    val extracted = EpubAndWebExtractor.parseWebUrl(validLongHtml)
+    assertTrue(extracted.length > 600)
+    assertTrue(extracted, extracted.contains("Offline audio reading lets users listen"))
+  }
 }

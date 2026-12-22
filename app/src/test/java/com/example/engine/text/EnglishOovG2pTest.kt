@@ -182,4 +182,36 @@ class EnglishOovG2pTest {
       tokensFile.delete()
     }
   }
+
+  @Test
+  fun `preserves digits attached to OOV tokens and avoids spelling CHAPTER letter by letter`() {
+    val lexicon =
+      mapOf(
+        "chapter" to "tʃæptər",
+        "c" to "siː",
+        "s" to "ɛs",
+        "p" to "piː",
+        "r" to "ɑːr",
+        "n" to "ɛn",
+        "g" to "dʒiː",
+      )
+
+    val chatGpt = EnglishOovG2p.resolve("ChatGPT-5", lexicon)
+    assertTrue("Expected PhonemeFallback for ChatGPT-5, got $chatGpt", chatGpt is EnglishOovG2p.Resolution.PhonemeFallback)
+    val chatGptFallback = chatGpt as EnglishOovG2p.Resolution.PhonemeFallback
+    assertTrue("Expected spoken 'five' IPA preserved in '${chatGptFallback.ipa}'", chatGptFallback.ipa.contains("faɪv"))
+
+    val knownChapter = EnglishOovG2p.resolve("CHAPTER", lexicon)
+    assertTrue(knownChapter is EnglishOovG2p.Resolution.NativeText)
+    assertEquals("CHAPTER", (knownChapter as EnglishOovG2p.Resolution.NativeText).text)
+
+    val oovChapter = EnglishOovG2p.resolve("CHAPTER", mapOf("c" to "siː", "h" to "eɪtʃ"))
+    assertTrue(oovChapter is EnglishOovG2p.Resolution.PhonemeFallback)
+    val oovChapterIpa = (oovChapter as EnglishOovG2p.Resolution.PhonemeFallback).ipa
+    assertTrue("CHAPTER should use wordToIpa rather than letter names: $oovChapterIpa", oovChapterIpa.startsWith("tʃæpt"))
+
+    val consonantAcronym = EnglishOovG2p.resolve("CSPRNG", lexicon)
+    assertTrue(consonantAcronym is EnglishOovG2p.Resolution.NativeText)
+    assertEquals("C S P R N G", (consonantAcronym as EnglishOovG2p.Resolution.NativeText).text)
+  }
 }

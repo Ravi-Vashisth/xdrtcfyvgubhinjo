@@ -30,8 +30,38 @@ object EnglishOovG2p {
 
   private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
   private val whitespaceRegex = Regex("""\s+""")
-  private val wordTokenRegex = Regex("""[A-Za-z]+(?:['\-][A-Za-z]+)*""")
-  private val uppercaseAcronymRegex = Regex("""^[A-Z]{2,5}$""")
+  private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\-][A-Za-z0-9]+)*""")
+  private val alphaDigitBoundaryRegex = Regex("""(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])""")
+  private val uppercaseShortAcronymRegex = Regex("""^[A-Z]{2,5}$""")
+  private val uppercaseConsonantAcronymRegex = Regex("""^[B-DF-HJ-NP-TV-XZ]{6,12}$""")
+
+  private val digitWords: Map<Char, String> =
+    mapOf(
+      '0' to "zero",
+      '1' to "one",
+      '2' to "two",
+      '3' to "three",
+      '4' to "four",
+      '5' to "five",
+      '6' to "six",
+      '7' to "seven",
+      '8' to "eight",
+      '9' to "nine",
+    )
+
+  private val digitFallbackIpa: Map<Char, String> =
+    mapOf(
+      '0' to "zɪroʊ",
+      '1' to "wʌn",
+      '2' to "tuː",
+      '3' to "θriː",
+      '4' to "fɔːr",
+      '5' to "faɪv",
+      '6' to "sɪks",
+      '7' to "sɛvən",
+      '8' to "eɪt",
+      '9' to "naɪn",
+    )
 
   private val letterNamesIpa: Map<Char, String> =
     mapOf(
@@ -235,6 +265,10 @@ object EnglishOovG2p {
     token: String,
     lexicon: Map<String, String>,
   ): TokenResolution {
+    if (token.all { it.isDigit() }) {
+      return resolveDigitRun(token, lexicon)
+    }
+
     val lower = token.lowercase(Locale.ROOT)
     // 1. Direct lexicon hit
     lexicon[lower]?.let { return TokenResolution(token, it, allNative = true) }
@@ -244,8 +278,8 @@ object EnglishOovG2p {
       return TokenResolution(usWord, usIpa, allNative = true)
     }
 
-    // 3. Uppercase acronym (2..5 letters, e.g., AI, PDF, UPSC, RBI, API) -> spaced letters
-    if (uppercaseAcronymRegex.matches(token)) {
+    // 3. Uppercase acronym (2..5 letters, or >5 strictly vowel-less consonants) -> spaced letters
+    if (uppercaseShortAcronymRegex.matches(token) || uppercaseConsonantAcronymRegex.matches(token)) {
       val letters = token.map { it.lowercaseChar() }
       val spacedNative = token.toCharArray().joinToString(" ")
       var allLettersInLexicon = true
@@ -266,9 +300,22 @@ object EnglishOovG2p {
       )
     }
 
-    // 4. Hyphenated compound (e.g., well-known -> well known)
+    // 4. Hyphenated compound (e.g., well-known -> well known, ChatGPT-5 -> ChatGPT five)
     if (token.contains('-')) {
       val parts = token.split('-').filter { it.isNotEmpty() }
+      if (parts.size > 1) {
+        val partResolutions = parts.map { resolveToken(it, lexicon) }
+        return TokenResolution(
+          nativeText = partResolutions.joinToString(" ") { it.nativeText },
+          ipa = partResolutions.joinToString(" ") { it.ipa },
+          allNative = partResolutions.all { it.allNative },
+        )
+      }
+    }
+
+    // 4b. Unhyphenated alphanumeric compound (e.g., ChatGPT5, B2B, 4G)
+    if (token.any { it.isDigit() } && token.any { it.isLetter() }) {
+      val parts = token.split(alphaDigitBoundaryRegex).filter { it.isNotEmpty() }
       if (parts.size > 1) {
         val partResolutions = parts.map { resolveToken(it, lexicon) }
         return TokenResolution(
@@ -299,6 +346,31 @@ object EnglishOovG2p {
       nativeText = token,
       ipa = wordToIpa(token),
       allNative = false,
+    )
+  }
+
+  private fun resolveDigitRun(
+    digits: String,
+    lexicon: Map<String, String>,
+  ): TokenResolution {
+    val words = ArrayList<String>(digits.length)
+    val ipas = ArrayList<String>(digits.length)
+    var allNative = true
+    for (ch in digits) {
+      val word = digitWords[ch] ?: continue
+      words.add(word)
+      val lex = lexicon[word]
+      if (lex != null) {
+        ipas.add(lex)
+      } else {
+        allNative = false
+        ipas.add(digitFallbackIpa[ch].orEmpty())
+      }
+    }
+    return TokenResolution(
+      nativeText = words.joinToString(" "),
+      ipa = ipas.joinToString(" "),
+      allNative = allNative && words.isNotEmpty(),
     )
   }
 
