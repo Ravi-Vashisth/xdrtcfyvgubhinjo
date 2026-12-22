@@ -25,11 +25,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.DropdownMenu
@@ -57,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -1055,6 +1060,207 @@ internal fun ChaptersIndexSheet(
                     ),
                   color = if (isCurrent) accentColor else textColor.copy(alpha = 0.58f),
                 )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+data class BookmarkListEntry(
+  val sentenceIndex: Int,
+  val quoteText: String,
+  val chapterTitle: String?,
+)
+
+internal fun formatBookmarksForExport(
+  bookTitle: String,
+  entries: List<BookmarkListEntry>,
+): String {
+  val safeTitle = bookTitle.trim().ifEmpty { "Folio Voice" }
+  return buildString {
+    append("# ").append(safeTitle).append(" — Bookmarks\n\n")
+    for (entry in entries) {
+      val header =
+        if (!entry.chapterTitle.isNullOrBlank()) {
+          "- **${entry.chapterTitle}** (Sentence #${entry.sentenceIndex + 1})"
+        } else {
+          "- **Sentence #${entry.sentenceIndex + 1}**"
+        }
+      append(header).append('\n')
+      append("  > ").append(entry.quoteText.trim()).append("\n\n")
+    }
+  }.trimEnd()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun BookmarksBottomSheet(
+  bookTitle: String,
+  bookmarks: List<BookmarkListEntry>,
+  surfaceColor: Color,
+  textColor: Color,
+  accentColor: Color,
+  onSelectBookmark: (Int) -> Unit,
+  onRemoveBookmark: (Int) -> Unit,
+  onShareQuote: (String) -> Unit = {},
+  onDismiss: () -> Unit,
+) {
+  val context = LocalContext.current
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = surfaceColor,
+  ) {
+    Column(
+      modifier =
+        Modifier.fillMaxWidth()
+          .heightIn(max = 520.dp)
+          .padding(horizontal = 20.dp)
+          .testTag("bookmarks_sheet"),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (bookmarks.isEmpty()) "Bookmarks" else "Bookmarks (${bookmarks.size})",
+          style = MaterialTheme.typography.titleLarge,
+          fontWeight = FontWeight.Bold,
+          color = textColor,
+          modifier = Modifier.weight(1f),
+        )
+        TextButton(
+          enabled = bookmarks.isNotEmpty(),
+          onClick = {
+            val formatted = formatBookmarksForExport(bookTitle, bookmarks)
+            val sendIntent =
+              Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "$bookTitle — Bookmarks")
+                putExtra(Intent.EXTRA_TEXT, formatted)
+              }
+            runCatching {
+              context.startActivity(Intent.createChooser(sendIntent, "Export bookmarks"))
+            }
+          },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("export_bookmarks_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.size(6.dp))
+          Text(text = "Export / Share")
+        }
+      }
+
+      if (bookmarks.isEmpty()) {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Bookmark,
+            contentDescription = null,
+            tint = textColor.copy(alpha = 0.45f),
+            modifier = Modifier.size(36.dp),
+          )
+          Text(
+            text = "No bookmarks yet",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            textAlign = TextAlign.Center,
+          )
+          Text(
+            text = "Tap the bookmark icon while reading or listening to save quotes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor.copy(alpha = 0.65f),
+            textAlign = TextAlign.Center,
+          )
+        }
+      } else {
+        LazyColumn(
+          modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+          contentPadding = PaddingValues(bottom = 24.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          items(
+            items = bookmarks,
+            key = { it.sentenceIndex },
+          ) { entry ->
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = textColor.copy(alpha = 0.05f),
+              border = BorderStroke(1.dp, textColor.copy(alpha = 0.1f)),
+              modifier =
+                Modifier.fillMaxWidth()
+                  .clip(RoundedCornerShape(12.dp))
+                  .clickable { onSelectBookmark(entry.sentenceIndex) }
+                  .testTag("bookmark_item_${entry.sentenceIndex}"),
+            ) {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Column(
+                  modifier = Modifier.weight(1f),
+                  verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                  val metaLabel =
+                    if (!entry.chapterTitle.isNullOrBlank()) {
+                      "${entry.chapterTitle} • #${entry.sentenceIndex + 1}"
+                    } else {
+                      "Sentence #${entry.sentenceIndex + 1}"
+                    }
+                  Text(
+                    text = metaLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Text(
+                    text = entry.quoteText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = textColor.copy(alpha = 0.9f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                IconButton(
+                  onClick = { onShareQuote(entry.quoteText) },
+                  modifier = Modifier.testTag("share_bookmark_quote_${entry.sentenceIndex}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = stringResource(R.string.cd_share_quote),
+                    tint = accentColor,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                IconButton(
+                  onClick = { onRemoveBookmark(entry.sentenceIndex) },
+                  modifier = Modifier.testTag("remove_bookmark_${entry.sentenceIndex}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = "Remove bookmark",
+                    tint = textColor.copy(alpha = 0.65f),
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
               }
             }
           }

@@ -27,11 +27,12 @@ On EVERY future turn, the AI agent MUST strictly adhere to the following workflo
 ---
 
 ## Technical & Legal Constraints
-- **Platform:** Android 8.0+ (minSdk 26, targetSdk 35). Pure Kotlin + Jetpack Compose (Material Design 3 / M3X). Edge-to-edge UI.
+- **Platform:** Android 9.0+ (`minSdk = 28`, `compileSdk = 36.1`, `targetSdk = 36`). Pure Kotlin + Jetpack Compose (Material Design 3 / M3X). Edge-to-edge UI.
 - **License Safety:** ZERO GPL/AGPL code. Only Apache-2.0, MIT, and Google Play compliant libraries.
   - sherpa-onnx v2.0+ (Apache-2.0, zero espeak-ng).
   - PdfBox-Android 2.0.27.0 (Apache-2.0). MuPDF/PyMuPDF strictly prohibited.
-  - No CC-BY-NC weights (Meta MMS is forbidden). Kokoro-82M int8 and KittenTTS Mini/Nano only.
+  - No CC-BY-NC weights (Meta MMS is forbidden). Kokoro-82M int8 only (KittenTTS not shipped).
+  - Unused `play:integrity` dependency and `google-services` plugin removed.
 - **TTS Normalization:** Because GPL espeak-ng is removed, TTS models drop raw digits. Text MUST be preprocessed using `SpokenTextNormalizer` before feeding synthesis.
 - **Hardware & Memory Budget:** Target 3GB–4GB RAM budget phones. Max 1 ONNX model in RAM at any time. Clean up C++ native memory pointers explicitly. Keep thermal limits safe (`numThreads = 2..4`).
 - **Audio Pipeline:** AndroidX Media3 (ExoPlayer + MediaSessionService) with rolling 3-sentence queue and 5ms PCM boundary fade via `AudioDspProcessor`.

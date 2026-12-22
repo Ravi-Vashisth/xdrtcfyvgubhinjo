@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -133,6 +134,7 @@ fun SettingsPaywallScreen(
   var wordInput by remember { mutableStateOf("") }
   var soundInput by remember { mutableStateOf("") }
   var isRegexInput by remember { mutableStateOf(false) }
+  var editingRule by remember { mutableStateOf<PronunciationRuleEntity?>(null) }
   var showLicensesDialog by remember { mutableStateOf(false) }
 
   LaunchedEffect(manager) {
@@ -270,6 +272,7 @@ fun SettingsPaywallScreen(
           items(rules, key = { it.id }) { rule ->
             PronunciationRuleRow(
               rule = rule,
+              onEdit = { editingRule = rule },
               onDelete = {
                 coroutineScope.launch { repository.deletePronunciationRule(rule.id) }
               },
@@ -314,6 +317,73 @@ fun SettingsPaywallScreen(
           modifier = Modifier.heightIn(min = 48.dp).testTag("close_licenses_dialog_button"),
         ) {
           Text(text = stringResource(R.string.dialog_close))
+        }
+      },
+    )
+  }
+
+  val ruleToEdit = editingRule
+  if (ruleToEdit != null) {
+    var editWord by remember(ruleToEdit.id) { mutableStateOf(ruleToEdit.originalWord) }
+    var editSound by remember(ruleToEdit.id) { mutableStateOf(ruleToEdit.replacementWord) }
+    var editIsRegex by remember(ruleToEdit.id) { mutableStateOf(ruleToEdit.isRegex) }
+    AlertDialog(
+      onDismissRequest = { editingRule = null },
+      title = { Text(text = "Edit pronunciation") },
+      text = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          OutlinedTextField(
+            value = editWord,
+            onValueChange = { editWord = it },
+            singleLine = true,
+            label = { Text(stringResource(R.string.dictionary_word_label)) },
+            modifier = Modifier.fillMaxWidth().testTag("edit_rule_word_input"),
+          )
+          OutlinedTextField(
+            value = editSound,
+            onValueChange = { editSound = it },
+            singleLine = true,
+            label = { Text("Speak as") },
+            modifier = Modifier.fillMaxWidth().testTag("edit_rule_sound_input"),
+          )
+          FilterChip(
+            selected = editIsRegex,
+            onClick = { editIsRegex = !editIsRegex },
+            label = { Text(stringResource(R.string.dictionary_regex_label)) },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("edit_rule_regex_chip"),
+          )
+        }
+      },
+      confirmButton = {
+        Button(
+          onClick = {
+            val cleanWord = editWord.trim()
+            val cleanSound = editSound.trim()
+            if (cleanWord.isNotEmpty() && cleanSound.isNotEmpty()) {
+              coroutineScope.launch {
+                repository.upsertPronunciationRule(
+                  ruleToEdit.copy(
+                    originalWord = cleanWord,
+                    replacementWord = cleanSound,
+                    isRegex = editIsRegex,
+                  ),
+                )
+              }
+              editingRule = null
+            }
+          },
+          enabled = editWord.isNotBlank() && editSound.isNotBlank(),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("edit_rule_save_button"),
+        ) {
+          Text(text = "Save")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { editingRule = null },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("edit_rule_cancel_button"),
+        ) {
+          Text(text = "Cancel")
         }
       },
     )
@@ -713,6 +783,7 @@ private fun PronunciationDictionaryEditor(
 @Composable
 private fun PronunciationRuleRow(
   rule: PronunciationRuleEntity,
+  onEdit: () -> Unit,
   onDelete: () -> Unit,
 ) {
   Surface(
@@ -738,6 +809,17 @@ private fun PronunciationRuleRow(
             color = MaterialTheme.colorScheme.primary,
           )
         }
+      }
+
+      IconButton(
+        onClick = onEdit,
+        modifier = Modifier.testTag("edit_rule_${rule.id}"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Edit,
+          contentDescription = "Edit pronunciation rule for ${rule.originalWord}",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
       }
 
       IconButton(

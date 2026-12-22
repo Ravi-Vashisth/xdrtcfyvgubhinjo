@@ -43,6 +43,9 @@ data class ReaderPrefs(
   val streakDays: Int = 0,
   val lastActiveEpochDay: Long = 0L,
   val lastActiveDocumentId: Long? = null,
+  val totalListeningSeconds: Long = 0L,
+  val firstLaunchEpochDay: Long = 0L,
+  val hasPromptedInAppReview: Boolean = false,
 ) {
   companion object {
     const val DEFAULT_LINE_SPACING = "NORMAL"
@@ -82,6 +85,9 @@ class ReaderPreferences(context: Context) {
           streakDays = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0),
           lastActiveEpochDay = (prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
           lastActiveDocumentId = prefs[KEY_LAST_ACTIVE_DOCUMENT_ID]?.takeIf { it > 0L },
+          totalListeningSeconds = (prefs[KEY_TOTAL_LISTENING_SECONDS] ?: 0L).coerceAtLeast(0L),
+          firstLaunchEpochDay = (prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
+          hasPromptedInAppReview = prefs[KEY_HAS_PROMPTED_IN_APP_REVIEW] ?: false,
         )
       }
 
@@ -119,6 +125,26 @@ class ReaderPreferences(context: Context) {
     }
   }
 
+  suspend fun ensureFirstLaunchEpochDay(todayEpochDay: Long = LocalDate.now().toEpochDay()) {
+    dataStore.edit { prefs ->
+      if ((prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] ?: 0L) <= 0L) {
+        prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] = todayEpochDay
+      }
+    }
+  }
+
+  /** Atomically claims the one-time In-App Review prompt slot so it can never fire twice. */
+  suspend fun tryClaimInAppReviewPrompt(): Boolean {
+    var claimed = false
+    dataStore.edit { prefs ->
+      if (prefs[KEY_HAS_PROMPTED_IN_APP_REVIEW] != true) {
+        prefs[KEY_HAS_PROMPTED_IN_APP_REVIEW] = true
+        claimed = true
+      }
+    }
+    return claimed
+  }
+
   suspend fun recordListeningSeconds(
     deltaSeconds: Int,
     todayEpochDay: Long = LocalDate.now().toEpochDay(),
@@ -128,6 +154,7 @@ class ReaderPreferences(context: Context) {
       val lastDay = prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L
       val prevSeconds = (prefs[KEY_DAILY_LISTENING_SECONDS] ?: 0).coerceAtLeast(0)
       val prevStreak = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0)
+      val prevTotal = (prefs[KEY_TOTAL_LISTENING_SECONDS] ?: 0L).coerceAtLeast(0L)
 
       val (updatedSeconds, updatedStreak) =
         when {
@@ -139,10 +166,16 @@ class ReaderPreferences(context: Context) {
       prefs[KEY_DAILY_LISTENING_SECONDS] = updatedSeconds
       prefs[KEY_STREAK_DAYS] = updatedStreak
       prefs[KEY_LAST_ACTIVE_EPOCH_DAY] = todayEpochDay
+      prefs[KEY_TOTAL_LISTENING_SECONDS] = prevTotal + deltaSeconds.toLong()
+      if ((prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] ?: 0L) <= 0L) {
+        prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] = todayEpochDay
+      }
     }
   }
 
   companion object {
+    const val MIN_REVIEW_LISTENING_SECONDS = 30L * 60L
+
     val KEY_SELECTED_THEME = stringPreferencesKey("selected_theme")
     val KEY_FONT_SCALE = floatPreferencesKey("font_scale")
     val KEY_LINE_SPACING = stringPreferencesKey("line_spacing")
@@ -153,6 +186,9 @@ class ReaderPreferences(context: Context) {
     val KEY_STREAK_DAYS = intPreferencesKey("streak_days")
     val KEY_LAST_ACTIVE_EPOCH_DAY = longPreferencesKey("last_active_epoch_day")
     val KEY_LAST_ACTIVE_DOCUMENT_ID = longPreferencesKey("last_active_document_id")
+    val KEY_TOTAL_LISTENING_SECONDS = longPreferencesKey("total_listening_seconds")
+    val KEY_FIRST_LAUNCH_EPOCH_DAY = longPreferencesKey("first_launch_epoch_day")
+    val KEY_HAS_PROMPTED_IN_APP_REVIEW = booleanPreferencesKey("has_prompted_in_app_review")
 
     /** Returns `(todayListeningSeconds, activeStreakDays)` adjusted for calendar day rollovers. */
     fun resolveTodayStreak(
@@ -166,5 +202,16 @@ class ReaderPreferences(context: Context) {
           0 to prefs.streakDays.coerceAtLeast(0)
         else -> 0 to 0
       }
+
+    fun shouldTriggerInAppReview(
+      prefs: ReaderPrefs,
+      hasCompletedChapterOrBook: Boolean,
+      isPlaybackActive: Boolean,
+      todayEpochDay: Long = LocalDate.now().toEpochDay(),
+    ): Boolean {
+      if (prefs.hasPromptedInAppReview || isPlaybackActive) return false
+      if (prefs.firstLaunchEpochDay <= 0L || todayEpochDay <= prefs.firstLaunchEpochDay) return false
+      return prefs.totalListeningSeconds >= MIN_REVIEW_LISTENING_SECONDS || hasCompletedChapterOrBook
+    }
   }
 }

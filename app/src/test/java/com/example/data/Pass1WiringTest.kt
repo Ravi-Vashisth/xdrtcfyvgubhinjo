@@ -10,7 +10,10 @@ import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
 import com.example.ui.library.LibraryViewModel
+import com.example.ui.reader.QuoteCardSharer
 import com.example.ui.reader.ReaderPlayerViewModel
+import com.example.ui.theme.AppThemeMode
+import android.content.Intent
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -184,6 +187,22 @@ class Pass1WiringTest {
   }
 
   @Test
+  fun `resolveViewIncomingSource supports txt and html and rejects unknown MIME types`() {
+    val pdfUri = android.net.Uri.parse("content://docs/book.pdf")
+    val epubUri = android.net.Uri.parse("content://docs/book.epub")
+    val txtUri = android.net.Uri.parse("file:///storage/notes.txt")
+    val htmlUri = android.net.Uri.parse("content://docs/article.html")
+    val imgUri = android.net.Uri.parse("content://docs/photo.png")
+
+    assertEquals(IncomingSource.DocumentUri(pdfUri, DocumentFileType.PDF), com.example.resolveViewIncomingSource(pdfUri, "application/pdf"))
+    assertEquals(IncomingSource.DocumentUri(epubUri, DocumentFileType.EPUB), com.example.resolveViewIncomingSource(epubUri, "application/epub+zip"))
+    assertEquals(IncomingSource.TextFileUri(txtUri, isHtml = false), com.example.resolveViewIncomingSource(txtUri, "text/plain"))
+    assertEquals(IncomingSource.TextFileUri(htmlUri, isHtml = true), com.example.resolveViewIncomingSource(htmlUri, "text/html"))
+    assertNull(com.example.resolveViewIncomingSource(imgUri, "image/png"))
+    assertNull(com.example.resolveViewIncomingSource(imgUri, null))
+  }
+
+  @Test
   fun `drift and recall wake prefs are readable via Context without bound service`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     PlaybackForegroundService.clearSavedWakePosition(context)
@@ -240,6 +259,26 @@ class Pass1WiringTest {
       )
     assertEquals(10, sameIdx)
     assertEquals(15_000L, offsetMs)
+  }
+
+  @Test
+  fun `computeSmartPauseRewindMs handles short pause normal pause start boundary and double rewind`() {
+    // Short pause (< 5s): no rewind
+    assertNull(ReaderPlayerViewModel.computeSmartPauseRewindMs(pausedDurationMs = 4_999L, currentPositionMs = 8_000L))
+    // Normal pause (>= 5s): step back 2.5s
+    assertEquals(7_500L, ReaderPlayerViewModel.computeSmartPauseRewindMs(pausedDurationMs = 5_000L, currentPositionMs = 10_000L))
+    // Near start of active chunk/chapter (< 2.5s): clamp to 0ms, never jump to previous chapter
+    assertEquals(0L, ReaderPlayerViewModel.computeSmartPauseRewindMs(pausedDurationMs = 12_000L, currentPositionMs = 1_200L))
+    // Already at start of chunk: no redundant seek
+    assertNull(ReaderPlayerViewModel.computeSmartPauseRewindMs(pausedDurationMs = 12_000L, currentPositionMs = 0L))
+    // Guard against double-rewinding
+    assertNull(
+      ReaderPlayerViewModel.computeSmartPauseRewindMs(
+        pausedDurationMs = 12_000L,
+        currentPositionMs = 10_000L,
+        alreadyRewound = true,
+      ),
+    )
   }
 
   @Test
@@ -361,5 +400,109 @@ class Pass1WiringTest {
       "Readable content.",
       LibraryViewModel.requireNonBlankExtractedText("  Readable content.  ", "err"),
     )
+  }
+
+  @Test
+  fun `in-app review gating blocks first launch active playback and repeat prompts`() = runBlocking {
+    val day1 = 20_500L
+    val day2 = 20_501L
+
+    // Day 1 / first launch: blocked even with 30m+ listened or chapter completion
+    assertFalse(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 2_000L, firstLaunchEpochDay = day1),
+        hasCompletedChapterOrBook = true,
+        isPlaybackActive = false,
+        todayEpochDay = day1,
+      ),
+    )
+
+    // Active playback: blocked even on Day 2
+    assertFalse(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 2_000L, firstLaunchEpochDay = day1),
+        hasCompletedChapterOrBook = true,
+        isPlaybackActive = true,
+        todayEpochDay = day2,
+      ),
+    )
+
+    // Day 2, idle, <30m and no chapter completion: blocked
+    assertFalse(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 600L, firstLaunchEpochDay = day1),
+        hasCompletedChapterOrBook = false,
+        isPlaybackActive = false,
+        todayEpochDay = day2,
+      ),
+    )
+
+    // Day 2, idle, >= 30 min listened: allowed
+    assertTrue(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 1_800L, firstLaunchEpochDay = day1),
+        hasCompletedChapterOrBook = false,
+        isPlaybackActive = false,
+        todayEpochDay = day2,
+      ),
+    )
+
+    // Day 2, idle, chapter/book finished: allowed
+    assertTrue(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 120L, firstLaunchEpochDay = day1),
+        hasCompletedChapterOrBook = true,
+        isPlaybackActive = false,
+        todayEpochDay = day2,
+      ),
+    )
+
+    // Already prompted: permanently blocked & atomic claim succeeds once only
+    val prefsStore = ReaderPreferences(appContext)
+    assertTrue(prefsStore.tryClaimInAppReviewPrompt())
+    assertFalse(prefsStore.tryClaimInAppReviewPrompt())
+    assertFalse(
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = ReaderPrefs(totalListeningSeconds = 3_600L, firstLaunchEpochDay = day1, hasPromptedInAppReview = true),
+        hasCompletedChapterOrBook = true,
+        isPlaybackActive = false,
+        todayEpochDay = day2,
+      ),
+    )
+  }
+
+  @Test
+  fun `quote card sharer renders themed Canvas PNG and falls back cleanly without FileProvider`() {
+    val bitmap =
+      QuoteCardSharer.renderQuoteCardBitmap(
+        bookTitle = "Meditations",
+        quoteText = "You have power over your mind - not outside events. Realize this, and you will find strength.",
+        themeMode = AppThemeMode.WARM_PARCHMENT,
+      )
+    assertTrue(bitmap.width > 0 && bitmap.height > 0)
+    bitmap.recycle()
+
+    val savedPng =
+      QuoteCardSharer.saveQuoteCardPng(
+        context = appContext,
+        bookTitle = "Meditations",
+        quoteText = "Realize this, and you will find strength.",
+        themeMode = AppThemeMode.OBSIDIAN,
+      )
+    assertTrue(savedPng != null && savedPng.isFile && savedPng.length() > 0L)
+
+    // No FileProvider is configured in AndroidManifest.xml, so buildShareIntent falls back to text/plain cleanly.
+    val intent =
+      QuoteCardSharer.buildShareIntent(
+        context = appContext,
+        bookTitle = "Meditations",
+        quoteText = "Realize this, and you will find strength.",
+        themeMode = AppThemeMode.OBSIDIAN,
+      )
+    assertEquals(Intent.ACTION_SEND, intent.action)
+    assertEquals("text/plain", intent.type)
+    val sharedBody = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+    assertTrue(sharedBody.contains("Realize this, and you will find strength."))
+    assertTrue(sharedBody.contains("Listened offline on Folio Voice"))
   }
 }

@@ -120,9 +120,8 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         statusMessage,
         seedingCompleted,
       ) { docs, isSimple, importState, status, seeded ->
-        val displayDocs = if (docs.isEmpty() && !seeded) SAMPLE_SUMMARIES else docs
         LibraryUiState(
-          documents = displayDocs,
+          documents = docs,
           isSimpleMode = isSimple,
           isLoading = !seeded && docs.isEmpty(),
           isImporting = importState.isImporting,
@@ -134,7 +133,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = LibraryUiState(documents = SAMPLE_SUMMARIES, isLoading = false),
+        initialValue = LibraryUiState(documents = emptyList(), isLoading = true),
       )
 
   private fun seedSampleDocumentsIfEmpty() {

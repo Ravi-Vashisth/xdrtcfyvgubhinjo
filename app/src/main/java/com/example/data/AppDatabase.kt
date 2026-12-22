@@ -131,6 +131,12 @@ object DocumentContentStore {
     }.getOrNull()
   }
 
+  fun hasMissingFileRef(context: Context, value: String?): Boolean {
+    if (value == null || !isFileRef(value)) return false
+    val file = resolveSafeFile(context, value) ?: return true
+    return !file.isFile || !file.canRead()
+  }
+
   fun deleteIfFileRef(context: Context, value: String?) {
     if (value == null || !isFileRef(value)) return
     val file = resolveSafeFile(context, value) ?: return

@@ -1,6 +1,9 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -51,6 +54,7 @@ import com.example.ui.settings.SettingsPaywallScreen
 import com.example.ui.theme.ReaderTheme
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.VoicePackScreen
+import com.google.android.play.core.review.ReviewManagerFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -59,9 +63,34 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 sealed interface IncomingSource {
-  data class DocumentUri(val uri: Uri, val fileType: DocumentFileType? = null) : IncomingSource
+  data class DocumentUri(val uri: Uri, val fileType: DocumentFileType) : IncomingSource
+  data class TextFileUri(val uri: Uri, val isHtml: Boolean) : IncomingSource
   data class WebLink(val url: String) : IncomingSource
   data class PlainText(val text: String, val subject: String? = null) : IncomingSource
+}
+
+internal fun resolveViewIncomingSource(
+  data: Uri,
+  mimeType: String?,
+): IncomingSource? {
+  val mime = mimeType?.trim()?.substringBefore(';')?.trim().orEmpty().lowercase()
+  val path = data.lastPathSegment.orEmpty().lowercase()
+  val isContentOrFile = data.scheme in setOf("content", "file")
+  val allowExtensionFallback = mime.isEmpty() || mime == "application/octet-stream"
+  return when {
+    isContentOrFile && (mime == "application/epub+zip" || (allowExtensionFallback && path.endsWith(".epub"))) ->
+      IncomingSource.DocumentUri(data, DocumentFileType.EPUB)
+    isContentOrFile && (mime == "application/pdf" || (allowExtensionFallback && path.endsWith(".pdf"))) ->
+      IncomingSource.DocumentUri(data, DocumentFileType.PDF)
+    isContentOrFile && (mime == "text/html" || mime == "application/xhtml+xml" ||
+      (allowExtensionFallback && (path.endsWith(".html") || path.endsWith(".htm")))) ->
+      IncomingSource.TextFileUri(data, isHtml = true)
+    isContentOrFile && (mime == "text/plain" || (allowExtensionFallback && path.endsWith(".txt"))) ->
+      IncomingSource.TextFileUri(data, isHtml = false)
+    data.scheme in setOf("http", "https") ->
+      IncomingSource.WebLink(data.toString())
+    else -> null
+  }
 }
 
 internal fun classifySharedText(rawText: String, subject: String? = null): IncomingSource? {
@@ -112,6 +141,7 @@ class MainActivity : ComponentActivity() {
     extractIncomingSource(intent)?.let { incomingSource.value = it }
 
     val readerPrefs = (application as ReaderApplication).readerPreferences
+    lifecycleScope.launch(Dispatchers.IO) { runCatching { readerPrefs.ensureFirstLaunchEpochDay() } }
     // Emit null until DataStore completes its initial disk read so we never flash or overwrite the saved theme.
     val persistedPrefs =
       readerPrefs.prefsFlow.stateIn(
@@ -187,14 +217,15 @@ class MainActivity : ComponentActivity() {
     return when (intent.action) {
       Intent.ACTION_VIEW -> {
         val data = intent.data ?: return null
-        when {
-          intent.type == "application/epub+zip" ->
-            IncomingSource.DocumentUri(data, DocumentFileType.EPUB)
-          intent.type == "application/pdf" || data.scheme in setOf("content", "file") ->
-            IncomingSource.DocumentUri(data, detectDocumentFileType(intent.type, data))
-          data.scheme in setOf("http", "https") -> IncomingSource.WebLink(data.toString())
-          else -> null
+        val resolved = resolveViewIncomingSource(data, intent.type)
+        if (resolved == null) {
+          android.widget.Toast.makeText(
+            this,
+            "Unsupported file type",
+            android.widget.Toast.LENGTH_SHORT,
+          ).show()
         }
+        resolved
       }
       Intent.ACTION_SEND -> {
         when (intent.type) {
@@ -212,18 +243,6 @@ class MainActivity : ComponentActivity() {
           else -> null
         }
       }
-      else -> null
-    }
-  }
-
-  private fun detectDocumentFileType(mimeType: String?, uri: Uri): DocumentFileType? {
-    val mime = mimeType.orEmpty()
-    val path = uri.lastPathSegment.orEmpty()
-    return when {
-      mime.contains("epub", ignoreCase = true) || path.endsWith(".epub", ignoreCase = true) ->
-        DocumentFileType.EPUB
-      mime.contains("pdf", ignoreCase = true) || path.endsWith(".pdf", ignoreCase = true) ->
-        DocumentFileType.PDF
       else -> null
     }
   }
@@ -255,6 +274,7 @@ private fun FolioVoiceAppShell(
   val readerUiState by readerViewModel.uiState.collectAsStateWithLifecycle()
 
   var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
+  var missingCacheDoc by remember { mutableStateOf<DocumentSummary?>(null) }
 
   val coldRestoreDoc =
     remember(
@@ -366,10 +386,74 @@ private fun FolioVoiceAppShell(
       ReaderPreferences.resolveTodayStreak(persistedPrefs)
     }
 
+  LaunchedEffect(
+    persistedPrefs.hasPromptedInAppReview,
+    persistedPrefs.totalListeningSeconds,
+    persistedPrefs.firstLaunchEpochDay,
+    readerUiState.hasCompletedPositiveMilestone,
+    readerUiState.isPlaying,
+    readerUiState.isBuffering,
+    currentScreen,
+  ) {
+    val isPlaybackActive = readerUiState.isPlaying || readerUiState.isBuffering
+    if (
+      ReaderPreferences.shouldTriggerInAppReview(
+        prefs = persistedPrefs,
+        hasCompletedChapterOrBook = readerUiState.hasCompletedPositiveMilestone,
+        isPlaybackActive = isPlaybackActive,
+      )
+    ) {
+      val activity = context.findActivity()
+      if (activity != null && app != null) {
+        val claimed =
+          withContext(Dispatchers.IO) {
+            runCatching { app.readerPreferences.tryClaimInAppReviewPrompt() }.getOrDefault(false)
+          }
+        if (claimed) {
+          launchInAppReviewSilently(activity)
+        }
+      }
+    }
+  }
+
   LaunchedEffect(incomingSource) {
     when (incomingSource) {
       is IncomingSource.DocumentUri -> {
         libraryViewModel.onImportDocumentUri(incomingSource.uri, incomingSource.fileType)
+        onConsumeIncomingSource()
+      }
+      is IncomingSource.TextFileUri -> {
+        val text =
+          withContext(Dispatchers.IO) {
+            runCatching {
+              val raw =
+                context.contentResolver.openInputStream(incomingSource.uri)?.use { stream ->
+                  stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                    val buffer = CharArray(4096)
+                    val sb = StringBuilder()
+                    while (sb.length < LibraryViewModel.MAX_HTML_CHARS) {
+                      val read = reader.read(buffer)
+                      if (read <= 0) break
+                      sb.append(buffer, 0, read)
+                    }
+                    sb.toString()
+                  }
+                }.orEmpty()
+              if (incomingSource.isHtml) {
+                EpubAndWebExtractor.parseWebUrl(html = raw)
+              } else {
+                raw
+              }
+            }.getOrDefault("")
+          }
+        val title =
+          incomingSource.uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.replace(Regex("""\.(txt|html?)$""", RegexOption.IGNORE_CASE), "")
+            ?.replace('_', ' ')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        libraryViewModel.onImportPlainText(text, title)
         onConsumeIncomingSource()
       }
       is IncomingSource.WebLink -> {
@@ -394,6 +478,11 @@ private fun FolioVoiceAppShell(
         onOpenDocument = { doc ->
           coroutineScope.launch {
             val loaded = loadDocumentChunks(context, doc)
+            if (loaded.isMissingCacheFile) {
+              readerViewModel.stopAndReleaseSession()
+              missingCacheDoc = doc
+              return@launch
+            }
             if (loaded.chunks.isEmpty()) {
               readerViewModel.stopAndReleaseSession()
               return@launch
@@ -530,6 +619,12 @@ private fun FolioVoiceAppShell(
         systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
         onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
         onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
+        activeCacheSessionId =
+          if (readerUiState.isPlaying || readerUiState.isBuffering || readerUiState.sentencesList.isNotEmpty()) {
+            readerViewModel.activeCacheSessionId
+          } else {
+            null
+          },
         onNavigateBack = { currentScreen = AppScreen.Library },
         modifier = Modifier.fillMaxSize(),
       )
@@ -548,11 +643,60 @@ private fun FolioVoiceAppShell(
       )
     }
   }
+  missingCacheDoc?.let { doc ->
+    androidx.compose.material3.AlertDialog(
+      onDismissRequest = { missingCacheDoc = null },
+      title = { androidx.compose.material3.Text("Re-import required") },
+      text = {
+        androidx.compose.material3.Text("This document needs to be re-imported after restore.")
+      },
+      confirmButton = {
+        androidx.compose.material3.TextButton(
+          onClick = { missingCacheDoc = null },
+        ) {
+          androidx.compose.material3.Text("OK")
+        }
+      },
+      dismissButton = {
+        androidx.compose.material3.TextButton(
+          onClick = {
+            libraryViewModel.onDeleteDocument(doc.id)
+            missingCacheDoc = null
+          },
+        ) {
+          androidx.compose.material3.Text("Remove")
+        }
+      },
+    )
+  }
+}
+
+private tailrec fun Context.findActivity(): Activity? =
+  when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+  }
+
+private fun launchInAppReviewSilently(activity: Activity) {
+  runCatching {
+    val manager = ReviewManagerFactory.create(activity)
+    manager.requestReviewFlow().addOnCompleteListener { task ->
+      if (task.isSuccessful) {
+        runCatching {
+          if (!activity.isFinishing && !activity.isDestroyed) {
+            manager.launchReviewFlow(activity, task.result)
+          }
+        }
+      }
+    }
+  }
 }
 
 private data class LoadedDocumentContent(
   val chunks: List<SpeechChunk>,
   val openingText: String,
+  val isMissingCacheFile: Boolean = false,
 )
 
 private suspend fun loadDocumentChunks(
@@ -634,6 +778,21 @@ private suspend fun loadDocumentChunks(
             DocumentFileType.NOTE -> ""
           }
       }
+
+    val hasMissingRef =
+      if (summary.id > 0L) {
+        runCatching { repository.hasMissingContentFile(summary.id) }.getOrDefault(false)
+      } else {
+        false
+      }
+
+    if (rawText.isBlank() && hasMissingRef) {
+      return@withContext LoadedDocumentContent(
+        chunks = emptyList(),
+        openingText = "",
+        isMissingCacheFile = true,
+      )
+    }
 
     val safeText =
       rawText.ifBlank {

@@ -473,6 +473,7 @@ object KokoroVoiceCatalog {
     )
 
   const val DEFAULT_SPEAKER_COUNT: Int = 53
+  const val DEFAULT_ENGLISH_SPEAKER_ID: Int = 3
 
   private val V1_BY_KEY: Map<String, KokoroVoiceMeta> by lazy { V1_VOICES.associateBy { it.key } }
   private val V019_BY_KEY: Map<String, KokoroVoiceMeta> by lazy { V019_VOICES.associateBy { it.key } }
@@ -493,11 +494,24 @@ object KokoroVoiceCatalog {
     return V1_VOICES.filter { it.speakerId < numSpeakers }
   }
 
-  fun groupedVoices(numSpeakers: Int): List<Pair<KokoroVoiceGroup, List<KokoroVoiceMeta>>> {
+  fun groupedVoices(
+    numSpeakers: Int,
+    includeOther: Boolean = false,
+  ): List<Pair<KokoroVoiceGroup, List<KokoroVoiceMeta>>> {
     val available = voicesForSpeakerCount(numSpeakers)
     return KokoroVoiceGroup.entries.mapNotNull { group ->
+      if (!includeOther && group == KokoroVoiceGroup.OTHER) return@mapNotNull null
       val items = available.filter { it.group == group }
       if (items.isEmpty()) null else group to items
+    }
+  }
+
+  fun safeSelectableSpeakerId(speakerId: Int, numSpeakers: Int): Int {
+    val voice = voiceFor(speakerId, numSpeakers)
+    return if (voice == null || voice.group == KokoroVoiceGroup.OTHER) {
+      if (numSpeakers in 1..V019_VOICES.size) 0 else DEFAULT_ENGLISH_SPEAKER_ID
+    } else {
+      voice.speakerId
     }
   }
 

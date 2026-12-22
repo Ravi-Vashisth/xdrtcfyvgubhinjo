@@ -5,6 +5,8 @@
         <include domain="database" path="." />
         <include domain="file" path="datastore/reader_prefs.preferences_pb" />
 
+        <!-- Exclude large offloaded document caches to respect Android's 25 MB Auto Backup quota -->
+        <exclude domain="file" path="doc_cache/" />
         <!-- Exclude large downloaded ONNX weights, ephemeral TTS cache, and Keystore-bound prefs -->
         <exclude domain="file" path="kokoro/" />
         <exclude domain="file" path="voices/" />
@@ -17,6 +19,8 @@
         <include domain="database" path="." />
         <include domain="file" path="datastore/reader_prefs.preferences_pb" />
 
+        <!-- Exclude large offloaded document caches to keep transfers lean and consistent with cloud backup -->
+        <exclude domain="file" path="doc_cache/" />
         <!-- Exclude large downloaded ONNX weights, ephemeral TTS cache, and Keystore-bound prefs -->
         <exclude domain="file" path="kokoro/" />
         <exclude domain="file" path="voices/" />

@@ -659,7 +659,7 @@ private fun SearchAndFilterSection(
           IconButton(onClick = { onSearchQueryChange("") }) {
             Icon(
               imageVector = Icons.Rounded.Clear,
-              contentDescription = null,
+              contentDescription = "Clear search",
             )
           }
         }

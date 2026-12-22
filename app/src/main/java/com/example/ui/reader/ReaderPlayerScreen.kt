@@ -51,11 +51,14 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -291,6 +294,11 @@ fun ReaderPlayerScreen(
   val onSetSleepTimer = remember(viewModel) { viewModel::onSetSleepTimer }
   val onSetSleepEndOfChapter = remember(viewModel) { viewModel::onSetSleepEndOfChapter }
   val onBookmarkQuote = remember(viewModel) { viewModel::onBookmarkQuote }
+  val onRemoveBookmark: (Int) -> Unit = remember(viewModel) { viewModel::removeBookmarkAt }
+  val onSavePronunciationRule: (String, String, Boolean) -> Unit =
+    remember(viewModel) { viewModel::savePronunciationRule }
+  val onPreviewPronunciation: (String) -> Unit =
+    remember(viewModel) { viewModel::previewPronunciation }
   val onCropFractionsChanged = remember(viewModel) { viewModel::onCropFractionsChanged }
   val onClearStatus = remember(viewModel) { viewModel::clearStatusMessage }
   val onDownloadVoice = remember(viewModel) { viewModel.voicePackManager::startDownload }
@@ -318,6 +326,9 @@ fun ReaderPlayerScreen(
     onSetSleepTimer = onSetSleepTimer,
     onSetSleepEndOfChapter = onSetSleepEndOfChapter,
     onBookmarkQuote = onBookmarkQuote,
+    onRemoveBookmark = onRemoveBookmark,
+    onSavePronunciationRule = onSavePronunciationRule,
+    onPreviewPronunciation = onPreviewPronunciation,
     onCropFractionsChanged = onCropFractionsChanged,
     onClearStatusMessage = onClearStatus,
     onDownloadVoice = onDownloadVoice,
@@ -342,6 +353,9 @@ fun ReaderPlayerContent(
   onCropFractionsChanged: (Float, Float) -> Unit,
   onClearStatusMessage: () -> Unit,
   modifier: Modifier = Modifier,
+  onRemoveBookmark: (Int) -> Unit = {},
+  onSavePronunciationRule: (String, String, Boolean) -> Unit = { _, _, _ -> },
+  onPreviewPronunciation: (String) -> Unit = {},
   onReadingStyleSelected: (ReadingStyle) -> Unit = {},
   onSpeakerOverrideSelected: (Int?) -> Unit = {},
   onToggleFullCast: (Boolean) -> Unit = {},
@@ -365,8 +379,11 @@ fun ReaderPlayerContent(
   val docKey = uiState.documentId ?: uiState.documentTitle
   val paragraphLayout = remember(uiState.sentencesList) { buildReaderParagraphs(uiState.sentencesList) }
   val activeParagraphIndex =
-    if (uiState.currentSentenceIndex in paragraphLayout.paragraphIndexForSentence.indices) {
+    if (paragraphLayout.paragraphs.isEmpty()) {
+      0
+    } else if (uiState.currentSentenceIndex in paragraphLayout.paragraphIndexForSentence.indices) {
       paragraphLayout.paragraphIndexForSentence[uiState.currentSentenceIndex]
+        .coerceIn(0, paragraphLayout.paragraphs.lastIndex)
     } else {
       0
     }
@@ -387,8 +404,25 @@ fun ReaderPlayerContent(
   var showSleepSheet by remember { mutableStateOf(false) }
   var showAppearanceSheet by remember { mutableStateOf(false) }
   var showChaptersSheet by remember { mutableStateOf(false) }
+  var showBookmarksSheet by remember { mutableStateOf(false) }
+  var pronunciationTargetWord by remember(docKey) { mutableStateOf<String?>(null) }
   var jumpPillDismissed by remember(docKey) { mutableStateOf(false) }
   val chapterEntries = remember(uiState.sentencesList) { buildChapterIndex(uiState.sentencesList) }
+  val bookmarkEntries =
+    remember(uiState.bookmarkedIndices, uiState.sentencesList, chapterEntries) {
+      uiState.bookmarkedIndices
+        .sorted()
+        .mapNotNull { idx ->
+          val text = uiState.sentencesList.getOrNull(idx)?.text ?: return@mapNotNull null
+          val chPos = findActiveChapterIndex(chapterEntries, idx)
+          val chTitle = chapterEntries.getOrNull(chPos)?.title
+          BookmarkListEntry(
+            sentenceIndex = idx,
+            quoteText = text,
+            chapterTitle = chTitle,
+          )
+        }
+    }
   val jumpToChapterTarget = remember(chapterEntries) {
     findFirstMainChapterTarget(chapterEntries, minChunkIndex = 8)
   }
@@ -407,6 +441,8 @@ fun ReaderPlayerContent(
   val closeAppearanceSheet = remember { { showAppearanceSheet = false } }
   val openChaptersSheet = remember { { showChaptersSheet = true } }
   val closeChaptersSheet = remember { { showChaptersSheet = false } }
+  val openBookmarksSheet = remember { { showBookmarksSheet = true } }
+  val closeBookmarksSheet = remember { { showBookmarksSheet = false } }
 
   val haptic = LocalHapticFeedback.current
 
@@ -597,6 +633,18 @@ fun ReaderPlayerContent(
             )
           }
           IconButton(
+            onClick = openBookmarksSheet,
+            modifier = Modifier.testTag("reader_bookmarks_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Bookmark,
+              contentDescription = "Bookmarks",
+              tint =
+                if (showBookmarksSheet || uiState.bookmarkedIndices.isNotEmpty()) themeState.mode.accentColor
+                else themeState.mode.textColor,
+            )
+          }
+          IconButton(
             onClick = openAppearanceSheet,
             modifier = Modifier.testTag("reading_appearance_button"),
           ) {
@@ -630,6 +678,9 @@ fun ReaderPlayerContent(
       )
     },
     bottomBar = {
+      val currentQuoteText =
+        uiState.sentencesList.getOrNull(uiState.currentSentenceIndex)?.text.orEmpty().trim()
+      val bookTitle = uiState.documentTitle.ifBlank { stringResource(R.string.app_name) }
       BottomPlayerBar(
         isPlaying = uiState.isPlaying,
         isBuffering = uiState.isBuffering,
@@ -649,6 +700,12 @@ fun ReaderPlayerContent(
         onOpenSpeedSheet = openSpeedSheetWithHaptic,
         onOpenSleepSheet = openSleepSheet,
         onBookmarkQuote = onBookmarkQuote,
+        canShareQuote = currentQuoteText.isNotEmpty(),
+        onShareQuote = {
+          uiScope.launch {
+            QuoteCardSharer.shareQuote(context, bookTitle, currentQuoteText, themeState.mode)
+          }
+        },
       )
     },
   ) { innerPadding ->
@@ -775,6 +832,7 @@ fun ReaderPlayerContent(
                 appearance = appearance,
                 themeMode = themeState.mode,
                 onChunkClick = onSentenceClickWithHaptic,
+                onWordLongPress = { word -> pronunciationTargetWord = word },
               )
             }
           }
@@ -852,8 +910,12 @@ fun ReaderPlayerContent(
           onReturnToAudio = {
             isAutoScrollPaused = false
             lastManualScrollTimeMs = 0L
-            uiScope.launch {
-              centerActiveSentence(listState, uiState.currentSentenceIndex, animate = true)
+            if (paragraphLayout.paragraphs.isNotEmpty()) {
+              val targetParagraphIndex =
+                activeParagraphIndex.coerceIn(0, paragraphLayout.paragraphs.lastIndex)
+              uiScope.launch {
+                centerActiveSentence(listState, targetParagraphIndex, animate = true)
+              }
             }
           },
           modifier = Modifier.matchParentSize(),
@@ -877,6 +939,43 @@ fun ReaderPlayerContent(
         onSentenceClickWithHaptic(targetIdx)
       },
       onDismiss = closeChaptersSheet,
+    )
+  }
+
+  if (showBookmarksSheet) {
+    val bookTitle = uiState.documentTitle.ifBlank { stringResource(R.string.app_name) }
+    BookmarksBottomSheet(
+      bookTitle = bookTitle,
+      bookmarks = bookmarkEntries,
+      surfaceColor = themeState.mode.surfaceColor,
+      textColor = themeState.mode.textColor,
+      accentColor = themeState.mode.accentColor,
+      onSelectBookmark = { targetIdx ->
+        closeBookmarksSheet()
+        isAutoScrollPaused = false
+        lastManualScrollTimeMs = 0L
+        onSentenceClickWithHaptic(targetIdx)
+      },
+      onRemoveBookmark = onRemoveBookmark,
+      onShareQuote = { quote ->
+        uiScope.launch {
+          QuoteCardSharer.shareQuote(context, bookTitle, quote, themeState.mode)
+        }
+      },
+      onDismiss = closeBookmarksSheet,
+    )
+  }
+
+  val targetWord = pronunciationTargetWord
+  if (targetWord != null) {
+    FixPronunciationDialog(
+      initialWord = targetWord,
+      onPreview = onPreviewPronunciation,
+      onSave = { word, speakAs ->
+        onSavePronunciationRule(word, speakAs, false)
+        pronunciationTargetWord = null
+      },
+      onDismiss = { pronunciationTargetWord = null },
     )
   }
 
@@ -1119,7 +1218,9 @@ private fun ParagraphBlockRow(
   appearance: ReadingAppearance,
   themeMode: AppThemeMode,
   onChunkClick: (Int) -> Unit,
+  onWordLongPress: (String) -> Unit,
 ) {
+  val haptic = LocalHapticFeedback.current
   val animatedOpacity by animateFloatAsState(
     targetValue = if (isActiveParagraph) 1.0f else 0.60f,
     animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
@@ -1262,23 +1363,32 @@ private fun ParagraphBlockRow(
           style = textStyle,
           onTextLayout = { textLayoutResult = it },
           modifier =
-            Modifier.weight(1f).pointerInput(block, annotatedText, onChunkClick) {
-              detectTapGestures { tapOffset ->
-                val layout = textLayoutResult
-                val targetChunk =
-                  if (layout != null) {
-                    val charOffset = layout.getOffsetForPosition(tapOffset).coerceIn(0, annotatedText.length)
-                    annotatedText
-                      .getStringAnnotations(CHUNK_INDEX_ANNOTATION_TAG, charOffset, charOffset)
-                      .firstOrNull()
-                      ?.item
-                      ?.toIntOrNull()
-                      ?: block.firstChunkIndex
-                  } else {
-                    block.firstChunkIndex
-                  }
-                onChunkClick(targetChunk)
-              }
+            Modifier.weight(1f).pointerInput(block, annotatedText, onChunkClick, onWordLongPress) {
+              detectTapGestures(
+                onTap = { tapOffset ->
+                  val layout = textLayoutResult
+                  val targetChunk =
+                    if (layout != null) {
+                      val charOffset = layout.getOffsetForPosition(tapOffset).coerceIn(0, annotatedText.length)
+                      annotatedText
+                        .getStringAnnotations(CHUNK_INDEX_ANNOTATION_TAG, charOffset, charOffset)
+                        .firstOrNull()
+                        ?.item
+                        ?.toIntOrNull()
+                        ?: block.firstChunkIndex
+                    } else {
+                      block.firstChunkIndex
+                    }
+                  onChunkClick(targetChunk)
+                },
+                onLongPress = { pressOffset ->
+                  val layout = textLayoutResult ?: return@detectTapGestures
+                  val charOffset = layout.getOffsetForPosition(pressOffset).coerceIn(0, annotatedText.length)
+                  val word = extractWordAtOffset(annotatedText, charOffset) ?: return@detectTapGestures
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  onWordLongPress(word)
+                },
+              )
             },
         )
 
@@ -1294,6 +1404,85 @@ private fun ParagraphBlockRow(
       }
     }
   }
+}
+
+private fun isPronunciationWordChar(ch: Char): Boolean =
+  ch.isLetterOrDigit() ||
+    ch.category == CharCategory.NON_SPACING_MARK ||
+    ch.category == CharCategory.COMBINING_SPACING_MARK
+
+internal fun extractWordAtOffset(text: CharSequence, rawOffset: Int): String? {
+  if (text.isEmpty()) return null
+  var idx = rawOffset.coerceIn(0, text.lastIndex)
+  if (text[idx].isWhitespace() && idx > 0) idx -= 1
+  if (text[idx].isWhitespace()) return null
+  var start = idx
+  while (start > 0 && !text[start - 1].isWhitespace()) start--
+  var end = idx + 1
+  while (end < text.length && !text[end].isWhitespace()) end++
+  while (start < end && !isPronunciationWordChar(text[start])) start++
+  while (end > start && !isPronunciationWordChar(text[end - 1])) end--
+  return if (start < end) text.subSequence(start, end).toString().trim().ifEmpty { null } else null
+}
+
+@Composable
+private fun FixPronunciationDialog(
+  initialWord: String,
+  onPreview: (String) -> Unit,
+  onSave: (String, String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var wordInput by remember(initialWord) { mutableStateOf(initialWord) }
+  var soundInput by remember(initialWord) { mutableStateOf("") }
+  val canPreview = soundInput.isNotBlank() || wordInput.isNotBlank()
+  val canSave = wordInput.isNotBlank() && soundInput.isNotBlank()
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Fix pronunciation") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+          value = wordInput,
+          onValueChange = { wordInput = it },
+          singleLine = true,
+          label = { Text(stringResource(R.string.dictionary_word_label)) },
+          modifier = Modifier.fillMaxWidth().testTag("fix_pronunciation_word_input"),
+        )
+        OutlinedTextField(
+          value = soundInput,
+          onValueChange = { soundInput = it },
+          singleLine = true,
+          label = { Text("Speak as") },
+          modifier = Modifier.fillMaxWidth().testTag("fix_pronunciation_sound_input"),
+        )
+        TextButton(
+          onClick = { onPreview(soundInput.ifBlank { wordInput }) },
+          enabled = canPreview,
+          modifier = Modifier.heightIn(min = 48.dp).testTag("fix_pronunciation_preview_button"),
+        ) {
+          Text("Preview")
+        }
+      }
+    },
+    confirmButton = {
+      Button(
+        onClick = { onSave(wordInput, soundInput) },
+        enabled = canSave,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("fix_pronunciation_save_button"),
+      ) {
+        Text("Save")
+      }
+    },
+    dismissButton = {
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("fix_pronunciation_cancel_button"),
+      ) {
+        Text("Cancel")
+      }
+    },
+  )
 }
 
 @Composable

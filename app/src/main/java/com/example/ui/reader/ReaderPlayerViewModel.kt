@@ -29,6 +29,7 @@ import com.example.data.AppDatabase
 import com.example.data.AudioBookmarkEntity
 import com.example.data.HindiVoiceEngine
 import com.example.data.LibraryRepository
+import com.example.data.PronunciationRuleEntity
 import com.example.data.ReaderPreferences
 import com.example.data.VoicePackManager
 import com.example.engine.audio.ActiveTtsEngine
@@ -95,6 +96,7 @@ data class ReaderUiState(
   val isCurrentDocHindi: Boolean = false,
   val isMissingOfflineHindiVoice: Boolean = false,
   val hindiInstallBannerDismissed: Boolean = false,
+  val hasCompletedPositiveMilestone: Boolean = false,
   val statusMessage: String? = null,
 )
 
@@ -148,6 +150,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var loadingDocumentId: Long? = null
   private var pendingWakeSeekSentenceIndex: Int? = null
   private var pendingWakeSeekPositionMs: Long = 0L
+  private var lastPausedAtMs: Long = 0L
+  private var pauseRewindAppliedForPause: Boolean = false
+  private var sessionListenedTransitions: Int = 0
+
+  val activeCacheSessionId: Long
+    get() = activeSessionId.get()
 
   private val playerListener =
     object : Player.Listener {
@@ -180,12 +188,19 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
         val state = _uiState.value
         if (parentIdx != state.currentSentenceIndex && parentIdx in state.sentencesList.indices) {
+          sessionListenedTransitions++
           val nextChunk = state.sentencesList[parentIdx]
           val reachedChapterEnd =
             state.isSleepAtEndOfChapter &&
               (nextChunk.voiceRole == VoiceRole.HEADING || parentIdx == state.sentencesList.lastIndex)
           if (reachedChapterEnd) {
             boundService?.triggerEndOfChapterFade(sessionId = currentSession)
+          }
+          val finishedChapterHeading =
+            sessionListenedTransitions >= 3 &&
+              (nextChunk.voiceRole == VoiceRole.HEADING || nextChunk.isHeading)
+          if (finishedChapterHeading && !state.hasCompletedPositiveMilestone) {
+            _uiState.update { it.copy(hasCompletedPositiveMilestone = true) }
           }
           // Keep Spotlight strictly synced to the parent sentence index until all its sub-chunks finish.
           updateCurrentSentenceIndex(parentIdx, isBuffering = false, sessionId = currentSession)
@@ -209,7 +224,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             val nextAlreadyReady = synthesisQueue.isNextSlotReadyAfter(lastItem, sessionId = currentSession)
             if (!hasNextSlot) {
               playWhenSynthesized = false
-              _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+              val finishedBook =
+                _uiState.value.sentencesList.size >= 3 && sessionListenedTransitions >= 2
+              _uiState.update {
+                it.copy(
+                  isPlaying = false,
+                  isBuffering = false,
+                  hasCompletedPositiveMilestone = it.hasCompletedPositiveMilestone || finishedBook,
+                )
+              }
               return
             }
             if (!nextAlreadyReady) {
@@ -231,7 +254,14 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               synthesisQueue.onSentenceCompleted(finishedIndex)
             } else {
               playWhenSynthesized = false
-              _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+              val finishedBook = state.sentencesList.size >= 3 && sessionListenedTransitions >= 2
+              _uiState.update {
+                it.copy(
+                  isPlaying = false,
+                  isBuffering = false,
+                  hasCompletedPositiveMilestone = it.hasCompletedPositiveMilestone || finishedBook,
+                )
+              }
             }
           }
         }
@@ -432,6 +462,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             }
           }
         if (chunks.isEmpty()) {
+          val hasMissingRef =
+            withContext(Dispatchers.IO) {
+              runCatching { repository.hasMissingContentFile(documentId) }.getOrDefault(false)
+            }
           stopAndReleaseSession()
           _uiState.update {
             it.copy(
@@ -440,6 +474,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               sentencesList = emptyList(),
               isPlaying = false,
               isBuffering = false,
+              statusMessage =
+                if (hasMissingRef) "This document needs to be re-imported after restore."
+                else it.statusMessage,
             )
           }
           return@launch
@@ -510,6 +547,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     stopVoicePreview()
     playWhenSynthesized = false
+    sessionListenedTransitions = 0
     val newSessionId = advanceAndHardStopSession()
 
     ttsEngineManager.configureStyleAndVoice(
@@ -592,6 +630,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     if (isCurrentlyActive) {
       playWhenSynthesized = false
+      lastPausedAtMs = android.os.SystemClock.elapsedRealtime()
+      pauseRewindAppliedForPause = false
       stopAndFlushListeningTracker()
       controller?.pause()
       ttsEngineManager.voiceRouter.stopActiveSynthesis()
@@ -601,6 +641,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       stopVoicePreview()
       val savedWake = PlaybackForegroundService.getSavedWakePosition(appContext, state.documentId)
       if (savedWake != null) {
+        lastPausedAtMs = 0L
+        pauseRewindAppliedForPause = true
         val wakeSentenceIdx = savedWake.first.coerceIn(0, state.sentencesList.lastIndex)
         val wakeOffsetMs = savedWake.second.coerceAtLeast(0L)
         PlaybackForegroundService.clearSavedWakePosition(appContext)
@@ -636,9 +678,28 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           controller.currentMediaItem != null &&
           controller.playbackState != Player.STATE_ENDED
       ) {
+        val pausedDurationMs =
+          if (lastPausedAtMs > 0L) {
+            (android.os.SystemClock.elapsedRealtime() - lastPausedAtMs).coerceAtLeast(0L)
+          } else {
+            0L
+          }
+        val rewindTargetMs =
+          computeSmartPauseRewindMs(
+            pausedDurationMs = pausedDurationMs,
+            currentPositionMs = controller.currentPosition,
+            alreadyRewound = pauseRewindAppliedForPause,
+          )
+        lastPausedAtMs = 0L
+        if (rewindTargetMs != null) {
+          pauseRewindAppliedForPause = true
+          controller.seekTo(rewindTargetMs)
+        }
         controller.play()
         loadedItemId?.let { synthesisQueue.onItemStarted(it, sessionId = currentSession) }
       } else {
+        lastPausedAtMs = 0L
+        pauseRewindAppliedForPause = false
         val newSessionId = advanceAndHardStopSession()
         synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
       }
@@ -955,6 +1016,39 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     stopVoicePreview()
   }
 
+  fun savePronunciationRule(
+    originalWord: String,
+    replacementWord: String,
+    isRegex: Boolean = false,
+  ) {
+    val cleanWord = originalWord.trim()
+    val cleanSound = replacementWord.trim()
+    if (cleanWord.isEmpty() || cleanSound.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+      repository.upsertPronunciationRule(
+        PronunciationRuleEntity(
+          originalWord = cleanWord,
+          replacementWord = cleanSound,
+          isRegex = isRegex,
+        ),
+      )
+      _uiState.update { it.copy(statusMessage = "Saved pronunciation for \"$cleanWord\"") }
+    }
+  }
+
+  fun previewPronunciation(phrase: String) {
+    val cleanPhrase = phrase.trim()
+    if (cleanPhrase.isEmpty()) return
+    val state = _uiState.value
+    val speakerId =
+      ReadingStyleEngine.resolveSpeakerId(
+        style = state.effectiveReadingStyle,
+        manualSpeakerId = state.manualSpeakerId,
+        numSpeakers = state.availableSpeakersCount.coerceAtLeast(1),
+      )
+    onPreviewVoiceBySpeakerId(speakerId, cleanPhrase)
+  }
+
   private fun pauseBookForPreview() {
     val state = _uiState.value
     if (state.isPlaying || playWhenSynthesized) {
@@ -1115,6 +1209,29 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             for (bookmark in existingForSentence) {
               repository.deleteBookmark(bookmark.id)
             }
+          }
+        }
+      }
+    }
+  }
+
+  fun removeBookmarkAt(sentenceIndex: Int) {
+    val state = _uiState.value
+    if (sentenceIndex !in state.bookmarkedIndices) return
+    val docId = state.documentId
+    val updated = state.bookmarkedIndices - sentenceIndex
+    _uiState.update {
+      it.copy(
+        bookmarkedIndices = updated,
+        statusMessage = appContext.getString(R.string.quote_unbookmarked),
+      )
+    }
+    if (docId != null && docId > 0L) {
+      val existingForSentence = persistedBookmarksBySentence[sentenceIndex].orEmpty()
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+          for (bookmark in existingForSentence) {
+            repository.deleteBookmark(bookmark.id)
           }
         }
       }
@@ -1494,6 +1611,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     enqueuedItemIds.clear()
     pendingWakeSeekSentenceIndex = null
     pendingWakeSeekPositionMs = 0L
+    lastPausedAtMs = 0L
+    pauseRewindAppliedForPause = false
     val resetArgs = Bundle().apply { putLong(PlaybackForegroundService.EXTRA_SESSION_ID, newSessionId) }
     mediaController?.sendCustomCommand(
       SessionCommand(PlaybackForegroundService.CMD_RESET_SESSION, Bundle.EMPTY),
@@ -1530,9 +1649,22 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   companion object {
     const val MIN_PLAYBACK_SPEED = 0.75f
     const val MAX_PLAYBACK_SPEED = 2.0f
+    const val SMART_PAUSE_MIN_MS = 5_000L
+    const val SMART_PAUSE_REWIND_MS = 2_500L
     private const val KEY_SESSION_ID = "folio_session_id"
     private const val LISTENING_TICK_MS = 10_000L
     private val whitespaceRegex = Regex("""\s+""")
+
+    internal fun computeSmartPauseRewindMs(
+      pausedDurationMs: Long,
+      currentPositionMs: Long,
+      alreadyRewound: Boolean = false,
+    ): Long? {
+      if (alreadyRewound || pausedDurationMs < SMART_PAUSE_MIN_MS) return null
+      val safePos = currentPositionMs.coerceAtLeast(0L)
+      if (safePos <= 0L) return null
+      return (safePos - SMART_PAUSE_REWIND_MS).coerceAtLeast(0L)
+    }
 
     internal fun computeSleepWakeTarget(
       sentences: List<SpeechChunk>,

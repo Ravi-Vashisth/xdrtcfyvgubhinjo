@@ -26,6 +26,12 @@ class LibraryRepository(
     )
   }
 
+  suspend fun hasMissingContentFile(documentId: Long): Boolean {
+    val refs = documentDao.getContentFileRefs(documentId) ?: return false
+    return DocumentContentStore.hasMissingFileRef(appContext, refs.cachedText) ||
+      DocumentContentStore.hasMissingFileRef(appContext, refs.cleanedSentences)
+  }
+
   suspend fun upsertDocument(document: DocumentEntity): Long {
     val oldRefs = if (document.id > 0L) documentDao.getContentFileRefs(document.id) else null
     val storedText = DocumentContentStore.storeIfLarge(appContext, document.cachedText, "text")

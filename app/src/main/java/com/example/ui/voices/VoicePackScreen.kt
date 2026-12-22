@@ -73,8 +73,10 @@ import com.example.data.HindiVoiceEngine
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
+import com.example.engine.audio.AudioSynthesisQueue
 import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.audio.SystemHindiVoiceStatus
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +96,7 @@ fun VoicePackScreen(
   systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
   onSelectHindiVoiceEngine: (HindiVoiceEngine) -> Unit = {},
   onRefreshSystemHindiVoices: () -> Unit = {},
+  activeCacheSessionId: Long? = null,
 ) {
   BackHandler(onBack = onNavigateBack)
 
@@ -115,11 +118,16 @@ fun VoicePackScreen(
 
   val installedKokoroBytes =
     remember(diskRefreshTick) { manager.installedSizeBytes() }
+  val audioCacheBytes =
+    remember(diskRefreshTick) {
+      directorySizeBytes(File(context.cacheDir, AudioSynthesisQueue.CACHE_FOLDER_NAME))
+    }
   val totalStorageBytes =
     remember(diskRefreshTick, installedKokoroBytes) {
       ModelDownloadWorker.totalVoicesSizeBytes(context) + installedKokoroBytes
     }
   val totalStorageText = Formatter.formatShortFileSize(context, totalStorageBytes)
+  var isClearingCache by remember { mutableStateOf(false) }
 
   if (showDeleteDialog) {
     AlertDialog(
@@ -270,6 +278,37 @@ fun VoicePackScreen(
             onCancel = { manager.cancelDownload() },
             onBrowseAllVoices = { showAllVoicesSheet = true },
             onRequestDelete = { showDeleteDialog = true },
+          )
+        }
+
+        item(key = "audio_cache_card") {
+          AudioCacheCard(
+            sizeLabel = Formatter.formatShortFileSize(context, audioCacheBytes),
+            hasCache = audioCacheBytes > 0L,
+            isClearing = isClearingCache,
+            onClearCache = {
+              isClearingCache = true
+              coroutineScope.launch {
+                val (freedBytes, keptActiveSession) =
+                  withContext(Dispatchers.IO) {
+                    clearInactiveAudioCache(
+                      cacheRoot = File(context.cacheDir, AudioSynthesisQueue.CACHE_FOLDER_NAME),
+                      activeSessionId = activeCacheSessionId,
+                    )
+                  }
+                isClearingCache = false
+                diskRefreshTick++
+                val freedLabel = Formatter.formatShortFileSize(context, freedBytes)
+                val msg =
+                  when {
+                    freedBytes > 0L && keptActiveSession -> "Cleared $freedLabel (active audio kept)"
+                    freedBytes > 0L -> "Cleared $freedLabel of audio cache"
+                    keptActiveSession -> "Only active audio is cached"
+                    else -> "Audio cache is already empty"
+                  }
+                snackbarHostState.showSnackbar(msg)
+              }
+            },
           )
         }
 
@@ -675,4 +714,91 @@ private fun SystemVoiceFallbackCard(
       }
     }
   }
+}
+
+@Composable
+private fun AudioCacheCard(
+  sizeLabel: String,
+  hasCache: Boolean,
+  isClearing: Boolean,
+  onClearCache: () -> Unit,
+) {
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("audio_cache_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          text = "Audio Cache",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+          text = sizeLabel,
+          style = MaterialTheme.typography.labelLarge,
+          fontWeight = FontWeight.SemiBold,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.testTag("audio_cache_size_label"),
+        )
+      }
+      Text(
+        text = "Frees space. Books, highlights & progress are never deleted.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      OutlinedButton(
+        onClick = onClearCache,
+        enabled = hasCache && !isClearing,
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("clear_audio_cache_button"),
+      ) {
+        Icon(
+          imageVector = Icons.Outlined.Delete,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(text = if (isClearing) "Clearing…" else "Clear Audio Cache")
+      }
+    }
+  }
+}
+
+private fun directorySizeBytes(root: File): Long {
+  if (!root.exists()) return 0L
+  if (root.isFile) return root.length()
+  return root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+}
+
+private fun clearInactiveAudioCache(
+  cacheRoot: File,
+  activeSessionId: Long?,
+): Pair<Long, Boolean> {
+  if (!cacheRoot.exists()) return 0L to false
+  val keepDirName =
+    activeSessionId?.takeIf { it > 0L }?.let { "${AudioSynthesisQueue.SESSION_DIR_PREFIX}$it" }
+  var freed = 0L
+  var keptActive = false
+  val children = cacheRoot.listFiles().orEmpty()
+  for (child in children) {
+    if (keepDirName != null && child.name == keepDirName) {
+      keptActive = true
+      continue
+    }
+    freed += directorySizeBytes(child)
+    runCatching { child.deleteRecursively() }
+  }
+  return freed to keptActive
 }

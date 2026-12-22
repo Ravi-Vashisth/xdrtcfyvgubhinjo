@@ -78,6 +78,10 @@ fun AllStudioVoicesSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val grouped = remember(numSpeakers) { KokoroVoiceCatalog.groupedVoices(numSpeakers) }
   val totalVoices = remember(grouped) { grouped.sumOf { it.second.size } }
+  val effectiveSelectedSpeakerId =
+    remember(selectedSpeakerId, numSpeakers) {
+      selectedSpeakerId?.let { KokoroVoiceCatalog.safeSelectableSpeakerId(it, numSpeakers) }
+    }
   var selectedGroupFilter by remember(numSpeakers) { mutableStateOf<KokoroVoiceGroup?>(null) }
 
   val visibleGroups =
@@ -200,7 +204,7 @@ fun AllStudioVoicesSheet(
           items(voices, key = { "voice_${it.speakerId}" }) { voice ->
             VoiceCatalogRow(
               voice = voice,
-              isSelected = selectedSpeakerId == voice.speakerId,
+              isSelected = effectiveSelectedSpeakerId == voice.speakerId,
               isPreviewing = previewingSpeakerId == voice.speakerId,
               contentColor = contentColor,
               accentColor = accentColor,

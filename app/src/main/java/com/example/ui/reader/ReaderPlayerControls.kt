@@ -42,9 +42,11 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -469,6 +471,8 @@ internal fun BottomPlayerBar(
   onOpenSpeedSheet: () -> Unit,
   onOpenSleepSheet: () -> Unit,
   onBookmarkQuote: () -> Unit,
+  onShareQuote: () -> Unit = {},
+  canShareQuote: Boolean = false,
 ) {
   Box(
     modifier =
@@ -508,16 +512,36 @@ internal fun BottomPlayerBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        // Expressive Wavy Progress Scrubber
-        WavyProgressScrubber(
-          currentSentenceIndex = currentSentenceIndex,
-          totalSentences = totalSentences,
-          isPlaying = isPlaying,
-          accentColor = accentColor,
-          textColor = textColor,
-          thumbInnerColor = onAccentColor,
-          onSeek = onSeekToSentence,
-        )
+        // Expressive Wavy Progress Scrubber + compact Share quote action
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          WavyProgressScrubber(
+            currentSentenceIndex = currentSentenceIndex,
+            totalSentences = totalSentences,
+            isPlaying = isPlaying,
+            accentColor = accentColor,
+            textColor = textColor,
+            thumbInnerColor = onAccentColor,
+            onSeek = onSeekToSentence,
+            modifier = Modifier.weight(1f),
+          )
+          if (canShareQuote) {
+            IconButton(
+              onClick = onShareQuote,
+              modifier = Modifier.testTag("share_quote_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Share,
+                contentDescription = stringResource(R.string.cd_share_quote),
+                tint = textColor.copy(alpha = 0.72f),
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
 
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
