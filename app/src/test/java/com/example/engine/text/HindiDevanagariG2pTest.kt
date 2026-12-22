@@ -163,4 +163,20 @@ class HindiDevanagariG2pTest {
     assertEquals("nəməst̪eː", HindiDevanagariG2p.toIpa("\"नमस्ते\""))
     assertEquals("raːm, ʃjaːm", HindiDevanagariG2p.toIpa("\"राम\",\"श्याम\""))
   }
+
+  @Test
+  fun handlesVisargaFinalAnusvaraGyaConjunctSpecialCharsAndInlineEnglish() {
+    assertEquals("ət̪əh", HindiDevanagariG2p.toIpa("अतः"))
+    assertEquals("eːʋəm", HindiDevanagariG2p.toIpa("एवं"))
+    assertEquals("ɡjaːn", HindiDevanagariG2p.toIpa("ज्ञान"))
+    assertEquals("ʋɪɡjaːn", HindiDevanagariG2p.toIpa("विज्ञान"))
+    assertEquals("oːm", HindiDevanagariG2p.toIpa("ॐ"))
+    assertEquals("koːɦəm", HindiDevanagariG2p.toIpa("कोऽहम्"))
+    assertEquals("æp", HindiDevanagariG2p.toIpa("ॲप"))
+    assertEquals("o e", HindiDevanagariG2p.toIpa("ऒ ऎ"))
+
+    val mixed = HindiDevanagariG2p.toIpa("मैंने Doctor को देखा")
+    assertFalse("Inline English should not emit raw ASCII 'c': $mixed", mixed.contains('c'))
+    assertEquals("mɛːnneː dɒktɒr koː d̪eːkʰaː", mixed)
+  }
 }

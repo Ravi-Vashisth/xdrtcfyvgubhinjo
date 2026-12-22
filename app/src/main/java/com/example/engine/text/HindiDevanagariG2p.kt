@@ -43,12 +43,15 @@ object HindiDevanagariG2p {
       'उ' to "ʊ",
       'ऊ' to "uː",
       'ऋ' to "rɪ",
+      'ऎ' to "e",
       'ए' to "eː",
       'ऐ' to "ɛː",
+      'ऒ' to "o",
       'ओ' to "oː",
       'औ' to "ɔː",
       'ऑ' to "ɔː",
       'ऍ' to "æ",
+      '\u0972' to "æ", // Marathi Candra A (ॲ)
     )
 
   private val dependentMatras: Map<Char, String> =
@@ -59,12 +62,14 @@ object HindiDevanagariG2p {
       'ु' to "ʊ",
       'ू' to "uː",
       'ृ' to "rɪ",
+      'ॆ' to "e",
       'े' to "eː",
       'ै' to "ɛː",
-      'ो' to "oː",
-      'ौ' to "ɔː",
       'ॉ' to "ɔː",
       'ॅ' to "æ",
+      'ॊ' to "o",
+      'ो' to "oː",
+      'ौ' to "ɔː",
     )
 
   private val baseConsonants: Map<Char, String> =
@@ -157,12 +162,18 @@ object HindiDevanagariG2p {
     mapOf(
       'ʰ'.code to "h",
       'ʃ'.code to "s",
+      'ʒ'.code to "z",
+      'θ'.code to "t",
+      'ð'.code to "d",
       'ŋ'.code to "n",
       'ə'.code to "a",
+      'ʌ'.code to "a",
       'ɪ'.code to "i",
       'ʊ'.code to "u",
       'ɛ'.code to "e",
+      'æ'.code to "a",
       'ɔ'.code to "o",
+      'ɒ'.code to "o",
     )
 
   private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
@@ -280,8 +291,10 @@ object HindiDevanagariG2p {
   fun toIpa(
     text: String,
     supportedCodepoints: Set<Int>? = null,
+    englishLexicon: Map<String, String> = emptyMap(),
   ): String {
     if (text.isBlank()) return ""
+    val hasDevanagari = containsDevanagari(text)
     val out = StringBuilder(text.length * 2)
     var i = 0
     while (i < text.length) {
@@ -312,6 +325,15 @@ object HindiDevanagariG2p {
             out.append(' ')
           }
           i++
+        }
+        hasDevanagari && (ch in 'a'..'z' || ch in 'A'..'Z') -> {
+          val start = i
+          while (i < text.length && (text[i] in 'a'..'z' || text[i] in 'A'..'Z')) i++
+          val latinWord = text.substring(start, i)
+          val ipa =
+            englishLexicon[latinWord.lowercase(java.util.Locale.ROOT)]
+              ?: EnglishOovG2p.wordToIpa(latinWord)
+          out.append(ipa)
         }
         ch.isDigit() || ch in 'a'..'z' || ch in 'A'..'Z' -> {
           out.append(ch.lowercaseChar())
@@ -455,8 +477,13 @@ object HindiDevanagariG2p {
     if (units.size >= 2) {
       val last = units.lastIndex
       val lastUnit = units[last]
-      // Drop word-final inherent schwa unless preceded by a conjunct cluster (e.g., सत्य, मित्र, शब्द).
-      if (lastUnit.isSchwa && !lastUnit.isAfterConjunct) {
+      // Drop word-final inherent schwa unless preceded by a conjunct cluster, visarga, or final anusvara.
+      if (
+        lastUnit.isSchwa &&
+        !lastUnit.isAfterConjunct &&
+        !lastUnit.hasVisarga &&
+        lastUnit.nasalRaw != ANUSVARA
+      ) {
         keepVowel[last] = false
       }
 
@@ -488,6 +515,8 @@ object HindiDevanagariG2p {
           val homorganic = homorganicNasalFor(nextCons)
           if (homorganic != null) {
             sb.append(homorganic)
+          } else if (nextCons.isEmpty() && u.isSchwa) {
+            sb.append('m')
           } else if (keepVowel[i]) {
             sb.append('\u0303')
           } else {
@@ -510,6 +539,38 @@ object HindiDevanagariG2p {
 
     while (i < word.length) {
       val ch = word[i]
+
+      if (ch == '\u0950') { // ॐ
+        i++
+        units.add(
+          G2pUnit(
+            consonantIpa = "",
+            vowelIpa = "oːm",
+            isSchwa = false,
+            isVowelOnly = true,
+            isAfterConjunct = false,
+          ),
+        )
+        nextAfterConjunct = false
+        continue
+      }
+
+      if (ch == '\u093D') { // Avagraha ऽ
+        i++
+        if (units.isNotEmpty() && !units.last().vowelIpa.endsWith('ː')) {
+          units.add(
+            G2pUnit(
+              consonantIpa = "",
+              vowelIpa = "ː",
+              isSchwa = false,
+              isVowelOnly = true,
+              isAfterConjunct = false,
+            ),
+          )
+        }
+        nextAfterConjunct = false
+        continue
+      }
 
       val independent = independentVowels[ch]
       if (independent != null) {
@@ -536,6 +597,62 @@ object HindiDevanagariG2p {
             isSchwa = independent == INHERENT_SCHWA,
             isVowelOnly = true,
             isAfterConjunct = false,
+            nasalRaw = nasal,
+            hasVisarga = visarga,
+          ),
+        )
+        nextAfterConjunct = false
+        continue
+      }
+
+      // Standard Hindi pronunciation for ज्ञ (ज + ् + ञ) is /ɡj/ rather than /dʒɲ/.
+      if (ch == 'ज' && i + 2 < word.length && word[i + 1] == VIRAMA && word[i + 2] == 'ञ') {
+        var consIpa = "ɡj"
+        i += 3
+        nextAfterConjunct = true
+        if (i < word.length && word[i] == VIRAMA) {
+          i++
+          units.add(
+            G2pUnit(
+              consonantIpa = consIpa,
+              vowelIpa = "",
+              isSchwa = false,
+              isVowelOnly = false,
+              isAfterConjunct = true,
+            ),
+          )
+          nextAfterConjunct = i < word.length && (word[i] in baseConsonants || word[i] in precomposedNukta)
+          continue
+        }
+        var vowelIpa = INHERENT_SCHWA
+        var isSchwa = true
+        if (i < word.length && word[i] in dependentMatras) {
+          vowelIpa = dependentMatras.getValue(word[i])
+          isSchwa = false
+          i++
+        }
+        var nasal: Char? = null
+        var visarga = false
+        while (i < word.length) {
+          when (word[i]) {
+            ANUSVARA, CHANDRABINDU -> {
+              nasal = word[i]
+              i++
+            }
+            VISARGA -> {
+              visarga = true
+              i++
+            }
+            else -> break
+          }
+        }
+        units.add(
+          G2pUnit(
+            consonantIpa = consIpa,
+            vowelIpa = vowelIpa,
+            isSchwa = isSchwa,
+            isVowelOnly = false,
+            isAfterConjunct = true,
             nasalRaw = nasal,
             hasVisarga = visarga,
           ),

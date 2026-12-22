@@ -202,13 +202,8 @@ class SherpaTtsWrapper : Closeable {
       }
     }
     if (parts.isEmpty() || totalLen == 0) return null
-    val merged = FloatArray(totalLen)
-    var cursor = 0
-    for (part in parts) {
-      part.copyInto(merged, destinationOffset = cursor)
-      cursor += part.size
-    }
-    return merged
+    val engineSampleRate = runCatching { engine.sampleRate() }.getOrDefault(0).takeIf { it > 0 } ?: cachedSampleRate
+    return stitchPhonemeAudioChunks(parts, engineSampleRate)
   }
 
   /**
@@ -362,6 +357,47 @@ class SherpaTtsWrapper : Closeable {
     const val DEFAULT_HINDI_SPEAKER_ID = 31
     private const val MAX_SAFE_THREADS = 4
     private const val SHORT_MAX_FLOAT = 32767.0f
+    internal const val SUB_CHUNK_FADE_MS = 5
+    internal const val SUB_CHUNK_GAP_MS = 25L
+
+    /**
+     * Stitches multiple phoneme sub-chunks with a 5ms linear fade-in/out at each sub-chunk boundary
+     * and a 25ms silence gap between consecutive sub-chunks to prevent clicks/pops.
+     */
+    internal fun stitchPhonemeAudioChunks(
+      parts: List<FloatArray>,
+      sampleRate: Int = DEFAULT_SAMPLE_RATE,
+    ): FloatArray? {
+      val nonEmpty = parts.filter { it.isNotEmpty() }
+      if (nonEmpty.isEmpty()) return null
+      if (nonEmpty.size == 1) return nonEmpty[0].copyOf()
+
+      val safeRate = sampleRate.coerceAtLeast(8000)
+      val gapSamples = ((safeRate.toLong() * SUB_CHUNK_GAP_MS) / 1000L).toInt().coerceAtLeast(0)
+      val fadeSamplesRequested = ((safeRate.toLong() * SUB_CHUNK_FADE_MS) / 1000L).toInt().coerceAtLeast(0)
+      val totalSamples = nonEmpty.sumOf { it.size } + (nonEmpty.size - 1) * gapSamples
+      val merged = FloatArray(totalSamples)
+      var cursor = 0
+
+      for ((idx, part) in nonEmpty.withIndex()) {
+        part.copyInto(merged, destinationOffset = cursor)
+        val fadeSamples = minOf(fadeSamplesRequested, part.size / 2)
+        if (fadeSamples > 0) {
+          val denom = fadeSamples.toFloat()
+          val lastIdx = part.size - 1
+          for (i in 0 until fadeSamples) {
+            val gain = i / denom
+            merged[cursor + i] *= gain
+            merged[cursor + lastIdx - i] *= gain
+          }
+        }
+        cursor += part.size
+        if (idx < nonEmpty.lastIndex) {
+          cursor += gapSamples
+        }
+      }
+      return merged
+    }
   }
 }
 

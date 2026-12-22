@@ -194,4 +194,17 @@ class AudioDspProcessorTest {
       tempFile.delete()
     }
   }
+
+  @Test
+  fun `soft limiter protects quiet speech from single loud transient without clipping above 1_0f`() {
+    val pcm = ShortArray(400) { idx -> if (idx == 10) 32000 else if (idx % 2 == 0) 1200 else -1200 }
+    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = 0.2f)
+
+    // Quiet speech should still be boosted ~3.3x (3934 vs 1200) rather than suppressed to 1x by the single spike.
+    assertTrue("Expected boosted quiet speech > 3500, got ${abs(pcm[100].toInt())}", abs(pcm[100].toInt()) > 3500)
+    // Transient spike is soft-limited below 0.98 * 32767 and strictly <= Short.MAX_VALUE (<= 1.0f).
+    val maxSample = pcm.maxOf { abs(it.toInt()) }
+    assertTrue("Expected max peak <= 32767, got $maxSample", maxSample <= Short.MAX_VALUE.toInt())
+    assertTrue("Expected spike softly limited <= 32120, got ${pcm[10]}", pcm[10] <= 32120)
+  }
 }

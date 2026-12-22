@@ -3,6 +3,7 @@ package com.example.engine.audio
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Allocation-efficient, in-place 16-bit PCM DSP utilities for seamless TTS chunk playback.
@@ -14,6 +15,9 @@ object AudioDspProcessor {
   private const val BITS_PER_SAMPLE: Short = 16
   private const val PCM_FORMAT_CODE: Short = 1
   private const val MAX_UPWARD_GAIN = 8.0
+  private const val SOFT_LIMITER_THRESHOLD = 0.85
+  private const val SOFT_LIMITER_CEILING = 0.98
+  private const val SOFT_LIMITER_HEADROOM = SOFT_LIMITER_CEILING - SOFT_LIMITER_THRESHOLD
 
   fun applyBoundaryFade(
     pcmData: ShortArray,
@@ -45,13 +49,24 @@ object AudioDspProcessor {
     if (pcmData.isEmpty() || targetRmsRatio <= 0f) return pcmData
 
     val gain = computeNormalizationGain(pcmData, targetRmsRatio)
-    if (abs(gain - 1.0) < 0.02) return pcmData
+    val applyGain = abs(gain - 1.0) >= 0.02
 
     for (i in pcmData.indices) {
-      val scaled = (pcmData[i] * gain).roundToInt()
-      pcmData[i] = scaled.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+      val scaled = if (applyGain) pcmData[i] * gain else pcmData[i].toDouble()
+      pcmData[i] = softLimitSample(scaled).toShort()
     }
     return pcmData
+  }
+
+  private fun softLimitSample(sampleScaled: Double): Int {
+    val norm = sampleScaled / 32767.0
+    val absNorm = abs(norm)
+    if (absNorm <= SOFT_LIMITER_THRESHOLD) {
+      return sampleScaled.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+    }
+    val limitedMag = SOFT_LIMITER_THRESHOLD + SOFT_LIMITER_HEADROOM * tanh((absNorm - SOFT_LIMITER_THRESHOLD) / SOFT_LIMITER_HEADROOM)
+    val signed = if (norm >= 0.0) limitedMag else -limitedMag
+    return (signed * 32767.0).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
   }
 
   private fun computeNormalizationGain(
@@ -61,23 +76,21 @@ object AudioDspProcessor {
     if (pcmData.isEmpty() || targetRmsRatio <= 0f) return 1.0
 
     var sumSquares = 0.0
-    var peakAbs = 0
+    var hasNonZero = false
 
     for (sample in pcmData) {
       val sampleInt = sample.toInt()
+      if (sampleInt != 0) hasNonZero = true
       val normalized = sampleInt / 32768.0
       sumSquares += normalized * normalized
-      val mag = abs(sampleInt)
-      if (mag > peakAbs) peakAbs = mag
     }
 
-    if (peakAbs == 0) return 1.0
+    if (!hasNonZero) return 1.0
     val rms = sqrt(sumSquares / pcmData.size)
     if (rms < 1e-4) return 1.0
 
     val desiredGain = targetRmsRatio.toDouble() / rms
-    val maxSafeGain = 32767.0 / peakAbs.toDouble()
-    val gain = minOf(desiredGain, maxSafeGain, MAX_UPWARD_GAIN)
+    val gain = minOf(desiredGain, MAX_UPWARD_GAIN)
     return if (abs(gain - 1.0) < 0.02) 1.0 else gain
   }
 
@@ -288,6 +301,7 @@ object AudioDspProcessor {
         sampleRate = safeRate,
         gain = gain,
         fadeDurationMs = fadeDurationMs,
+        enableSoftLimiter = true,
       )
       writeZeroBytes(out, postBytes)
       out.flush()
@@ -408,6 +422,7 @@ object AudioDspProcessor {
     sampleRate: Int,
     gain: Double,
     fadeDurationMs: Int,
+    enableSoftLimiter: Boolean = false,
   ) {
     if (pcm.isEmpty()) return
     val size = pcm.size
@@ -423,10 +438,13 @@ object AudioDspProcessor {
     var bufPos = 0
 
     for (i in 0 until size) {
-      var sample = pcm[i].toDouble()
-      if (applyGain) {
-        sample = (sample * gain).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toDouble()
-      }
+      val scaled = if (applyGain) pcm[i] * gain else pcm[i].toDouble()
+      var sample =
+        if (enableSoftLimiter) {
+          softLimitSample(scaled).toDouble()
+        } else {
+          scaled.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toDouble()
+        }
       if (fadeSamples > 0) {
         val distFromEdge = minOf(i, lastIdx - i)
         if (distFromEdge < fadeSamples) {
