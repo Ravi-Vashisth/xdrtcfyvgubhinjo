@@ -28,107 +28,118 @@ object SpokenTextNormalizer {
   private val englishIndiaLocale: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
   private const val MAX_USER_REGEX_LENGTH = 200
 
-  private val markdownLinkRegex = Regex("""\[([^\]]+)\]\((?:https?://|www\.)[^)\s]+\)""")
-  private val markdownBoldAsteriskRegex = Regex("""\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*""")
-  private val markdownBoldUnderscoreRegex = Regex("""(?<!\w)__([^\s_](?:[^_\n]*?[^\s_])?)__(?!\w)""")
-  private val urlRegex = Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]"']+""")
-  private val emailRegex = Regex("""\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b""")
-  private val emptyParensRegex = Regex("""\(\s*\)""")
-  private val wordHyphenDigitRegex = Regex("""([A-Za-z])-?(\d)""")
-  private val digitHyphenWordRegex = Regex("""(\d)-?([A-Za-z])""")
-  private val citationRegex = Regex("""\s*\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*]""")
+  private val markdownLinkRegex by lazy { Regex("""\[([^\]]+)\]\((?:https?://|www\.)[^)\s]+\)""") }
+  private val markdownBoldAsteriskRegex by lazy { Regex("""\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*""") }
+  private val markdownBoldUnderscoreRegex by lazy { Regex("""(?<!\w)__([^\s_](?:[^_\n]*?[^\s_])?)__(?!\w)""") }
+  private val urlRegex by lazy { Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]"']+""") }
+  private val emailRegex by lazy { Regex("""\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b""") }
+  private val emptyParensRegex by lazy { Regex("""\(\s*\)""") }
+  private val wordHyphenDigitRegex by lazy { Regex("""([A-Za-z])-?(\d)""") }
+  private val digitHyphenWordRegex by lazy { Regex("""(\d)-?([A-Za-z])""") }
+  private val citationRegex by lazy { Regex("""\s*\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*]""") }
 
-  private val markdownSeparatorLineRegex = Regex("""^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$""")
-  private val multiSpaceGapRegex = Regex("""\s{2,}""")
+  private val markdownSeparatorLineRegex by lazy { Regex("""^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$""") }
+  private val multiSpaceGapRegex by lazy { Regex("""\s{2,}""") }
 
-  private val indianCommaGroupingRegex = Regex("""\b\d{1,2}(?:,\d{2})+,\d{3}\b""")
-  private val westernMillionGroupingRegex = Regex("""^\d{1,3}(?:,\d{3}){2,}$""")
-  private val indianRsCueRegex = Regex("""(?i)(?:\bRs\.(?!\w)|\bRs(?=\s+\d))""")
+  private val indianCommaGroupingRegex by lazy { Regex("""\b\d{1,2}(?:,\d{2})+,\d{3}\b""") }
+  private val westernMillionGroupingRegex by lazy { Regex("""^\d{1,3}(?:,\d{3}){2,}$""") }
+  private val indianRsCueRegex by lazy { Regex("""(?i)(?:\bRs\.(?!\w)|\bRs(?=\s+\d))""") }
 
-  private val isoDateRegex = Regex("""\b(1\d{3}|20\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b""")
-  private val numericRangeRegex = Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)\b""")
-  private val versionNumberRegex = Regex("""\b(?:v\.?\s*)?(\d+(?:\.\d+){2,})\b""", RegexOption.IGNORE_CASE)
-  private val ordinalRegex = Regex("""\b(\d+)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE)
+  private val isoDateRegex by lazy { Regex("""\b(1\d{3}|20\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b""") }
+  private val numericRangeRegex by lazy { Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)\b""") }
+  private val versionNumberRegex by lazy { Regex("""\b(?:v\.?\s*)?(\d+(?:\.\d+){2,})\b""", RegexOption.IGNORE_CASE) }
+  private val ordinalRegex by lazy { Regex("""\b(\d+)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE) }
 
   // Currency: optional negative sign, symbol (₹, $, €, £), number with optional commas & decimals, optional K/M/B/T suffix
-  private val currencyRegex =
+  private val currencyRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?([KMBT])?(?![A-Za-z0-9])""")
+  }
 
   // Percentage: optional negative sign, digits with optional commas/decimals, followed by %
-  private val percentRegex =
+  private val percentRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*%""")
+  }
 
   // Year cue context (e.g., "in 2026", "since 1995", "year 2000")
-  private val cuedYearRegex =
+  private val cuedYearRegex by lazy {
     Regex("""(?i)\b(in|since|until|before|after|from|by|year|circa|c\.|copyright|©|born|died)\s+(1\d{3}|20\d{2})\b""")
+  }
 
   // Standalone numbers: optional leading negative sign after start/whitespace/delimiter/opening quote/dash
-  private val numberRegex =
+  private val numberRegex by lazy {
     Regex("""(^|[\s(\[=:,;>/"\u201C\u2018\u2014\u2013])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?(?!\d)(?!\.\d)""")
+  }
 
   // Slash (/) rules run before numberRegex so dates, units, fractions, year pairs, and alternatives expand cleanly.
-  private val slashDateRegex =
+  private val slashDateRegex by lazy {
     Regex("""\b(\d{1,2})/(\d{1,2})/(1\d{3}|20\d{2})\b""")
-  private val twentyFourSevenRegex = Regex("""(?<!\d)24/7(?!\d)""")
-  private val kmPerHourRegex = Regex("""(?i)\bkm/hr?\b""")
-  private val mPerSecRegex = Regex("""(?i)\bm/s\b""")
-  private val kmPerLiterRegex = Regex("""(?i)\bkm/l\b""")
-  private val rupeesPerKgRegex = Regex("""(?i)(?:₹|(?<!\w)rs\.?)\s*/\s*kg\b""")
-  private val yearPairSlashRegex = Regex("""\b(1\d{3}|20\d{2})/(\d{2,4})\b""")
-  private val fractionSlashRegex = Regex("""(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)""")
-  private val andOrRegex = Regex("""(?i)\band/or\b""")
-  private val wordPairSlashRegex = Regex("""([A-Za-z]+)/([A-Za-z]+)""")
-  private val remainingSlashRegex = Regex("""(\S)/(\S)""")
+  }
+  private val twentyFourSevenRegex by lazy { Regex("""(?<!\d)24/7(?!\d)""") }
+  private val kmPerHourRegex by lazy { Regex("""(?i)\bkm/hr?\b""") }
+  private val mPerSecRegex by lazy { Regex("""(?i)\bm/s\b""") }
+  private val kmPerLiterRegex by lazy { Regex("""(?i)\bkm/l\b""") }
+  private val rupeesPerKgRegex by lazy { Regex("""(?i)(?:₹|(?<!\w)rs\.?)\s*/\s*kg\b""") }
+  private val yearPairSlashRegex by lazy { Regex("""\b(1\d{3}|20\d{2})/(\d{2,4})\b""") }
+  private val fractionSlashRegex by lazy { Regex("""(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)""") }
+  private val andOrRegex by lazy { Regex("""(?i)\band/or\b""") }
+  private val wordPairSlashRegex by lazy { Regex("""([A-Za-z]+)/([A-Za-z]+)""") }
+  private val remainingSlashRegex by lazy { Regex("""(\S)/(\S)""") }
 
   // Common spoken symbols
-  private val degreeCelsiusRegex = Regex("""°\s*C\b""")
-  private val degreeFahrenheitRegex = Regex("""°\s*F\b""")
-  private val degreeSymbolRegex = Regex("""°""")
-  private val ampersandRegex = Regex("""\s*&\s*""")
-  private val multiplySymbolRegex = Regex("""\s*×\s*""")
-  private val atSymbolRegex = Regex("""\s*@\s*""")
-  private val plusSymbolRegex = Regex("""\s*\+\s*""")
-  private val equalsSymbolRegex = Regex("""\s*=\s*""")
+  private val degreeCelsiusRegex by lazy { Regex("""°\s*C\b""") }
+  private val degreeFahrenheitRegex by lazy { Regex("""°\s*F\b""") }
+  private val degreeSymbolRegex by lazy { Regex("""°""") }
+  private val ampersandRegex by lazy { Regex("""\s*&\s*""") }
+  private val multiplySymbolRegex by lazy { Regex("""\s*×\s*""") }
+  private val atSymbolRegex by lazy { Regex("""\s*@\s*""") }
+  private val plusSymbolRegex by lazy { Regex("""\s*\+\s*""") }
+  private val equalsSymbolRegex by lazy { Regex("""\s*=\s*""") }
 
   // Spoken punctuation unwrapping (used for Kokoro so attached quotes/brackets never trigger OOV drops)
-  private val doubleQuoteBetweenWordsRegex = Regex("""(?<=\w)["\u201C\u201D](?=\w)""")
-  private val doubleQuoteRegex = Regex("""["\u201C\u201D]""")
-  private val curlySingleQuoteBetweenWordsRegex = Regex("""(?<=\w)\u2019(?=\w)""")
-  private val strayCurlySingleQuoteRegex = Regex("""[\u2018\u2019]""")
+  private val doubleQuoteBetweenWordsRegex by lazy { Regex("""(?<=\w)["\u201C\u201D](?=\w)""") }
+  private val doubleQuoteRegex by lazy { Regex("""["\u201C\u201D]""") }
+  private val curlySingleQuoteBetweenWordsRegex by lazy { Regex("""(?<=\w)\u2019(?=\w)""") }
+  private val strayCurlySingleQuoteRegex by lazy { Regex("""[\u2018\u2019]""") }
   // Keep ASCII apostrophes inside contractions/possessives (don't, children's) and decades ('90s).
-  private val strayAsciiApostropheRegex = Regex("""(?<![A-Za-z])'(?!\d0s\b)|(?<=[A-Za-z])'(?![A-Za-z])""")
-  private val parenOrBracketRegex = Regex("""[()\[\]]""")
-  private val leadingCommaLineRegex = Regex("""(?m)^\s*,\s*""")
-  private val trailingCommaBeforeEndRegex = Regex("""(?m),\s*$""")
+  private val strayAsciiApostropheRegex by lazy { Regex("""(?<![A-Za-z])'(?!\d0s\b)|(?<=[A-Za-z])'(?![A-Za-z])""") }
+  private val parenOrBracketRegex by lazy { Regex("""[()\[\]]""") }
+  private val leadingCommaLineRegex by lazy { Regex("""(?m)^\s*,\s*""") }
+  private val trailingCommaBeforeEndRegex by lazy { Regex("""(?m),\s*$""") }
 
   // Quick guard for sanitizeForKokoro() so already-clean text returns in O(n) with zero allocations.
-  private val kokoroDirtyCharRegex =
+  private val kokoroDirtyCharRegex by lazy {
     Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×@\d\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
+  }
 
-  private val footnoteSuperscriptRegex = Regex("""[¹²³⁴⁵⁶⁷⁸⁹⁰]+""")
-  private val footnoteSymbolRegex = Regex("""(?<=\S)[*†‡§]+|(?<!\S)[*†‡§]+(?!\S)""")
-  private val shortDecadeRegex = Regex("""(?<![A-Za-z0-9])['\u2018\u2019]([0-9]0)s\b""")
-  private val emDashRegex = Regex("""[ \t]*\u2014[ \t]*""")
-  private val enDashWordRegex = Regex("""[ \t]*\u2013[ \t]*""")
-  private val ellipsisEndRegex = Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""")
-  private val ellipsisMidRegex = Regex("""(?:\.\.\.|\u2026)[ \t]*""")
-  private val romanChapterRegex =
+  private val footnoteSuperscriptRegex by lazy { Regex("""[¹²³⁴⁵⁶⁷⁸⁹⁰]+""") }
+  private val footnoteSymbolRegex by lazy { Regex("""(?<=\S)[*†‡§]+|(?<!\S)[*†‡§]+(?!\S)""") }
+  private val shortDecadeRegex by lazy { Regex("""(?<![A-Za-z0-9])['\u2018\u2019]([0-9]0)s\b""") }
+  private val emDashRegex by lazy { Regex("""[ \t]*\u2014[ \t]*""") }
+  private val enDashWordRegex by lazy { Regex("""[ \t]*\u2013[ \t]*""") }
+  private val ellipsisEndRegex by lazy { Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""") }
+  private val ellipsisMidRegex by lazy { Regex("""(?:\.\.\.|\u2026)[ \t]*""") }
+  private val romanChapterRegex by lazy {
     Regex("""\b(?i:(Chapter|Part|Act|Book|Section|Volume|Vol\.?|Ch\.?))\s+([IVXLCDM]+)\b""")
-  private val timeRegex =
+  }
+  private val timeRegex by lazy {
     Regex("""(?i)\b(0?\d|1\d|2[0-3]):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?\b""")
-  private val decadeRegex = Regex("""\b(1[89]\d0|20\d0)s\b""")
-  private val indianUnitCurrencyRegex =
+  }
+  private val decadeRegex by lazy { Regex("""\b(1[89]\d0|20\d0)s\b""") }
+  private val indianUnitCurrencyRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
-  private val standaloneIndianUnitRegex =
+  }
+  private val standaloneIndianUnitRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""")
-  private val saintAbbrevRegex = Regex("""(?<!\w)St\.(?=\s+[A-Z])""")
-  private val trailingUrlPunctuationRegex = Regex("""[.,;:!?]+$""")
-  private val multiHorizontalSpaceRegex = Regex("""[ \t]{2,}""")
-  private val spaceBeforePunctRegex = Regex("""\s+([.,;:!?])""")
-  private val duplicateCommaRegex = Regex(""",\s*,+""")
-  private val commaBeforePeriodRegex = Regex(""",\s*([.!?])""")
+  }
+  private val saintAbbrevRegex by lazy { Regex("""(?<!\w)St\.(?=\s+[A-Z])""") }
+  private val trailingUrlPunctuationRegex by lazy { Regex("""[.,;:!?]+$""") }
+  private val multiHorizontalSpaceRegex by lazy { Regex("""[ \t]{2,}""") }
+  private val spaceBeforePunctRegex by lazy { Regex("""\s+([.,;:!?])""") }
+  private val duplicateCommaRegex by lazy { Regex(""",\s*,+""") }
+  private val commaBeforePeriodRegex by lazy { Regex(""",\s*([.!?])""") }
+  private val multiNewlineRegex by lazy { Regex("""\n{3,}""") }
 
-  private val abbreviationRules: List<Pair<Regex, String>> =
+  private val abbreviationRules: List<Pair<Regex, String>> by lazy {
     listOf(
       Regex("""(?i)(?<!\w)e\.g\.(?!\w),?""") to "for example",
       Regex("""(?i)(?<!\w)i\.e\.(?!\w),?""") to "that is",
@@ -152,6 +163,7 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)pp\.(?=\s*\d)""") to "pages",
       Regex("""(?i)(?<!\w)p\.(?=\s*\d)""") to "page",
     )
+  }
 
   private val unitWordsAfterYear =
     setOf(
@@ -1205,7 +1217,7 @@ object SpokenTextNormalizer {
         cleaned = spaceBeforePunctRegex.replace(cleaned, "$1")
         cleaned
       }
-      .replace(Regex("""\n{3,}"""), "\n\n")
+      .replace(multiNewlineRegex, "\n\n")
       .trim()
   }
 }

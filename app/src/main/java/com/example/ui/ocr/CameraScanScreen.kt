@@ -4,10 +4,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.view.MotionEvent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -34,10 +37,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.FlashAuto
+import androidx.compose.material.icons.rounded.FlashOff
+import androidx.compose.material.icons.rounded.FlashOn
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,7 +80,9 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
 import com.example.engine.text.OcrPageExtractor
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -79,7 +90,8 @@ private const val CROP_LEFT_FRACTION = 0.06f
 private const val CROP_TOP_FRACTION = 0.10f
 private const val CROP_WIDTH_FRACTION = 0.88f
 private const val CROP_HEIGHT_FRACTION = 0.80f
-private const val MAX_OCR_BITMAP_DIM = 2048
+private const val MAX_OCR_BITMAP_DIM = OcrPageExtractor.MAX_IMAGE_DIM_PX
+private const val FOCUS_RING_DURATION_MS = 1_200L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -119,17 +131,33 @@ fun CameraScanScreen(
   }
 
   var isProcessing by remember { mutableStateOf(false) }
+  var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
+  var selectedScript by remember { mutableStateOf(OcrPageExtractor.OcrScript.AUTO_HINDI_EN) }
+  var focusPoint by remember { mutableStateOf<Offset?>(null) }
+
+  LaunchedEffect(focusPoint) {
+    if (focusPoint != null) {
+      delay(FOCUS_RING_DURATION_MS)
+      focusPoint = null
+    }
+  }
+
   val imageCapture = remember {
     ImageCapture.Builder()
       .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+      .setFlashMode(ImageCapture.FLASH_MODE_OFF)
       .build()
+  }
+
+  LaunchedEffect(imageCapture, flashMode) {
+    imageCapture.flashMode = flashMode
   }
 
   val noTextMsg = stringResource(R.string.ocr_no_text_found)
   val captureFailMsg = stringResource(R.string.ocr_capture_failed)
 
   val onSnapPage =
-    remember(context, imageCapture, ocrExtractor) {
+    remember(context, imageCapture, ocrExtractor, selectedScript) {
       {
         if (!isProcessing) {
           isProcessing = true
@@ -141,7 +169,7 @@ fun CameraScanScreen(
                   val extracted =
                     try {
                       withContext(Dispatchers.Default) {
-                        processCapturedImage(image, ocrExtractor)
+                        processCapturedImage(image, ocrExtractor, selectedScript)
                       }
                     } catch (_: Throwable) {
                       null
@@ -199,6 +227,36 @@ fun CameraScanScreen(
             )
           }
         },
+        actions = {
+          if (hasCameraPermission) {
+            val (flashIcon, flashDescRes) =
+              when (flashMode) {
+                ImageCapture.FLASH_MODE_AUTO -> Icons.Rounded.FlashAuto to R.string.cd_flash_auto
+                ImageCapture.FLASH_MODE_ON -> Icons.Rounded.FlashOn to R.string.cd_flash_on
+                else -> Icons.Rounded.FlashOff to R.string.cd_flash_off
+              }
+            FilledTonalIconButton(
+              onClick = {
+                flashMode =
+                  when (flashMode) {
+                    ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_AUTO
+                    ImageCapture.FLASH_MODE_AUTO -> ImageCapture.FLASH_MODE_ON
+                    else -> ImageCapture.FLASH_MODE_OFF
+                  }
+              },
+              colors =
+                IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ),
+              modifier = Modifier.testTag("camera_flash_button"),
+            ) {
+              Icon(
+                imageVector = flashIcon,
+                contentDescription = stringResource(flashDescRes),
+              )
+            }
+          }
+        },
         colors =
           TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.85f),
@@ -219,42 +277,78 @@ fun CameraScanScreen(
         CameraViewfinder(
           lifecycleOwner = lifecycleOwner,
           imageCapture = imageCapture,
+          onTapToFocus = { tapOffset -> focusPoint = tapOffset },
           modifier = Modifier.fillMaxSize().testTag("camera_preview"),
         )
 
         PageFramingGuideOverlay(
           guideColor = MaterialTheme.colorScheme.primary,
+          focusPoint = focusPoint,
           modifier = Modifier.fillMaxSize(),
         )
 
-        Button(
-          onClick = onSnapPage,
-          enabled = !isProcessing,
-          shape = RoundedCornerShape(999.dp),
-          modifier =
-            Modifier.align(Alignment.BottomCenter)
-              .padding(bottom = 28.dp)
-              .heightIn(min = 56.dp)
-              .testTag("snap_page_button"),
+        Column(
+          modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-          if (isProcessing) {
-            CircularProgressIndicator(
-              strokeWidth = 2.5.dp,
-              color = MaterialTheme.colorScheme.onPrimary,
-              modifier = Modifier.size(22.dp),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            FilterChip(
+              selected = selectedScript == OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
+              onClick = { selectedScript = OcrPageExtractor.OcrScript.AUTO_HINDI_EN },
+              enabled = !isProcessing,
+              label = { Text(text = stringResource(R.string.ocr_script_auto)) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                ),
+              modifier = Modifier.testTag("ocr_script_auto_chip"),
             )
-          } else {
-            Icon(
-              imageVector = Icons.Rounded.CameraAlt,
-              contentDescription = null,
-              modifier = Modifier.size(22.dp),
+            FilterChip(
+              selected = selectedScript == OcrPageExtractor.OcrScript.ENGLISH_ONLY,
+              onClick = { selectedScript = OcrPageExtractor.OcrScript.ENGLISH_ONLY },
+              enabled = !isProcessing,
+              label = { Text(text = stringResource(R.string.ocr_script_english)) },
+              colors =
+                FilterChipDefaults.filterChipColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                ),
+              modifier = Modifier.testTag("ocr_script_en_chip"),
             )
           }
-          Spacer(modifier = Modifier.width(10.dp))
-          Text(
-            text = stringResource(R.string.snap_page_button),
-            style = MaterialTheme.typography.labelLarge,
-          )
+
+          Button(
+            onClick = onSnapPage,
+            enabled = !isProcessing,
+            shape = RoundedCornerShape(999.dp),
+            modifier =
+              Modifier.heightIn(min = 56.dp).testTag("snap_page_button"),
+          ) {
+            if (isProcessing) {
+              CircularProgressIndicator(
+                strokeWidth = 2.5.dp,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(22.dp),
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.CameraAlt,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+              text =
+                stringResource(
+                  if (isProcessing) R.string.ocr_scanning_button else R.string.snap_page_button,
+                ),
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
         }
       }
     }
@@ -265,11 +359,13 @@ fun CameraScanScreen(
 private fun CameraViewfinder(
   lifecycleOwner: androidx.lifecycle.LifecycleOwner,
   imageCapture: ImageCapture,
+  onTapToFocus: (Offset) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
   val previewView = remember { PreviewView(context) }
   var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+  var activeCamera by remember { mutableStateOf<Camera?>(null) }
 
   DisposableEffect(lifecycleOwner, previewView, imageCapture) {
     val providerFuture = ProcessCameraProvider.getInstance(context)
@@ -281,17 +377,42 @@ private fun CameraViewfinder(
         val preview =
           Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
         provider.unbindAll()
-        provider.bindToLifecycle(
-          lifecycleOwner,
-          CameraSelector.DEFAULT_BACK_CAMERA,
-          preview,
-          imageCapture,
-        )
+        activeCamera =
+          provider.bindToLifecycle(
+            lifecycleOwner,
+            CameraSelector.DEFAULT_BACK_CAMERA,
+            preview,
+            imageCapture,
+          )
       }
     }
     providerFuture.addListener(listener, executor)
 
+    previewView.setOnTouchListener { view, event ->
+      when (event.action) {
+        MotionEvent.ACTION_DOWN -> true
+        MotionEvent.ACTION_UP -> {
+          view.performClick()
+          val camera = activeCamera ?: return@setOnTouchListener false
+          val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+          val action =
+            FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE,
+              )
+              .setAutoCancelDuration(3, TimeUnit.SECONDS)
+              .build()
+          runCatching { camera.cameraControl.startFocusAndMetering(action) }
+          onTapToFocus(Offset(event.x, event.y))
+          true
+        }
+        else -> false
+      }
+    }
+
     onDispose {
+      previewView.setOnTouchListener(null)
+      activeCamera = null
       cameraProvider?.unbindAll()
       cameraProvider = null
     }
@@ -306,6 +427,7 @@ private fun CameraViewfinder(
 @Composable
 private fun PageFramingGuideOverlay(
   guideColor: Color,
+  focusPoint: Offset? = null,
   modifier: Modifier = Modifier,
 ) {
   Canvas(modifier = modifier) {
@@ -320,6 +442,15 @@ private fun PageFramingGuideOverlay(
       size = Size(frameWidth, frameHeight),
       style = Stroke(width = 2.dp.toPx()),
     )
+
+    if (focusPoint != null) {
+      drawCircle(
+        color = guideColor.copy(alpha = 0.9f),
+        radius = 28.dp.toPx(),
+        center = focusPoint,
+        style = Stroke(width = 2.dp.toPx()),
+      )
+    }
   }
 }
 
@@ -364,6 +495,7 @@ private fun CameraPermissionRationale(
 private suspend fun processCapturedImage(
   imageProxy: ImageProxy,
   ocrExtractor: OcrPageExtractor,
+  script: OcrPageExtractor.OcrScript,
 ): String {
   var rawBitmap: Bitmap? = null
   var rotatedBitmap: Bitmap? = null
@@ -394,7 +526,9 @@ private suspend fun processCapturedImage(
       if (orientedBitmap === rawBitmap) rawBitmap = null
     }
 
-    return ocrExtractor.extractTextFromBitmap(croppedBitmap, rotationDegrees = 0)
+    val rawText =
+      ocrExtractor.extractTextFromBitmap(croppedBitmap, rotationDegrees = 0, script = script)
+    return OcrPageExtractor.cleanOcrText(rawText)
   } finally {
     imageProxy.close()
     croppedBitmap?.takeIf { !it.isRecycled }?.recycle()

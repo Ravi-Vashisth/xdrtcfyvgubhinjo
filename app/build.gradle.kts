@@ -104,7 +104,7 @@ android {
       useLegacyPackaging = false
     }
     resources {
-      excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*")
+      excludes += listOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*", "org/bouncycastle/pqc/**")
     }
   }
   testOptions {
@@ -179,7 +179,6 @@ dependencies {
   implementation(libs.readability4j)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.revenuecat.purchases)
-  implementation(libs.commons.compress)
   implementation(libs.play.review.ktx)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)

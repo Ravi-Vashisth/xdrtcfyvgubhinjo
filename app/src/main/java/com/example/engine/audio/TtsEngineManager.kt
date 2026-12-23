@@ -122,9 +122,10 @@ class TtsEngineManager(
   fun prewarmEngines() {
     voiceRouter.prewarmAndroidTts()
     if (ttsWrapper.isInitialized) return
-    if (!voicePackManager.isKokoroInstalled()) return
     scope.launch(Dispatchers.IO) {
-      ensureKokoroInitialized()
+      if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
+        ensureKokoroInitialized()
+      }
     }
   }
 

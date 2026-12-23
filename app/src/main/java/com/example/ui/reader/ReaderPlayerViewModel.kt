@@ -347,7 +347,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     bindPlaybackService()
     observeSynthesisQueue()
     observeActiveEngine()
-    // Pre-warm both Kokoro OfflineTts (if installed) and Android hi-IN TTS once on startup.
+  }
+
+  /** Warms Kokoro (if installed) and Android hi-IN TTS off the critical cold-start path. */
+  fun prewarmEngines() {
     ttsEngineManager.prewarmEngines()
   }
 

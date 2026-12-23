@@ -18,6 +18,7 @@ import com.example.engine.text.EpubAndWebExtractor
 import com.example.engine.text.ExtractedPdfPage
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.LanguageAndProsodyRouter
+import com.example.engine.text.OcrPageExtractor
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
@@ -31,6 +32,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -531,6 +533,87 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         readingStyle = defaultReadingStyle,
       )
     }
+
+  /**
+   * Imports one or more image URIs (from Photo Picker or Share sheet) offline in exact order,
+   * stitching extracted text into a single [DocumentFileType.OCR] document with progress & cancel.
+   */
+  fun onImportImageUris(
+    uris: List<Uri>,
+    titleHint: String? = null,
+    script: OcrPageExtractor.OcrScript = OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
+    defaultReadingStyle: String = "AUTO",
+    onCompleted: ((DocumentEntity) -> Unit)? = null,
+  ) {
+    if (uris.isEmpty()) return
+    activeImportJob?.cancel()
+    lateinit var currentJob: Job
+    currentJob =
+      viewModelScope.launch {
+        isImporting.value = true
+        importProgressMessage.value = "Scanning image 1 of ${uris.size}…"
+        try {
+          val saved =
+            withContext(Dispatchers.IO) {
+              val pageTexts = ArrayList<String>(uris.size)
+              OcrPageExtractor().use { extractor ->
+                uris.forEachIndexed { index, uri ->
+                  coroutineContext.ensureActive()
+                  importProgressMessage.value = "Scanning image ${index + 1} of ${uris.size}…"
+                  val text =
+                    try {
+                      extractor.extractTextFromImageUri(
+                        context = appContext,
+                        uri = uri,
+                        script = script,
+                      )
+                    } catch (ce: CancellationException) {
+                      throw ce
+                    } catch (error: Throwable) {
+                      Log.w(TAG, "Skipping unreadable image #${index + 1}", error)
+                      ""
+                    }
+                  if (text.isNotBlank()) {
+                    pageTexts.add(text)
+                  }
+                }
+              }
+              val combined = OcrPageExtractor.stitchOcrPages(pageTexts)
+              if (combined.isBlank()) {
+                return@withContext null
+              }
+              val fallbackTitle =
+                titleHint?.trim()?.takeIf { it.isNotEmpty() }
+                  ?: if (uris.size == 1) "Scanned Page" else "Scanned Pages (${uris.size})"
+              persistTextDocument(
+                rawText = combined,
+                fileType = DocumentFileType.OCR,
+                sourceUri = "ocr://${System.currentTimeMillis()}",
+                fallbackTitle = fallbackTitle,
+                readingStyle = defaultReadingStyle,
+              )
+            }
+          if (saved == null) {
+            statusMessage.value = "No readable text found in selected image(s)."
+          } else {
+            val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
+            statusMessage.value = "Saved \"${saved.title}\" (~$estMin min)"
+            onCompleted?.invoke(saved)
+          }
+        } catch (ce: CancellationException) {
+          throw ce
+        } catch (error: Throwable) {
+          statusMessage.value = error.message ?: "Unable to scan selected images"
+        } finally {
+          if (activeImportJob === currentJob) {
+            isImporting.value = false
+            importProgressMessage.value = null
+            activeImportJob = null
+          }
+        }
+      }
+    activeImportJob = currentJob
+  }
 
   private suspend fun persistTextDocument(
     rawText: String,

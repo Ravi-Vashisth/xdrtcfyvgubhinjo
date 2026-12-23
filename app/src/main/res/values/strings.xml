@@ -39,6 +39,7 @@
     <string name="import_pdf">Import PDF</string>
     <string name="import_epub">Import EPUB</string>
     <string name="camera_scan">Camera Scan</string>
+    <string name="import_images">From Gallery</string>
     <string name="paste_web_article">Paste Web Article</string>
     <string name="paste_web_title">Paste Web Article</string>
     <string name="paste_web_hint">https://example.com/article</string>
@@ -50,6 +51,12 @@
 
     <string name="camera_scan_title">Scan Page</string>
     <string name="snap_page_button">Snap Page</string>
+    <string name="ocr_scanning_button">Scanning…</string>
+    <string name="ocr_script_auto">Hindi + EN</string>
+    <string name="ocr_script_english">English</string>
+    <string name="cd_flash_off">Flash off. Tap to enable auto flash.</string>
+    <string name="cd_flash_auto">Flash auto. Tap to turn flash on.</string>
+    <string name="cd_flash_on">Flash on. Tap to turn flash off.</string>
     <string name="cd_back_to_library">Back to library</string>
     <string name="camera_permission_title">Camera access needed</string>
     <string name="camera_permission_rationale">Grant camera permission to photograph a book or document page for offline text extraction.</string>
@@ -90,7 +97,7 @@
     <string name="cd_delete_rule">Delete rule for %1$s</string>
     <string name="about_licenses_button">About &amp; Open-Source Licenses</string>
     <string name="about_licenses_title">About Folio Voice</string>
-    <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.\n\nOpen-Source Licenses (Zero GPL/AGPL):\n• ONNX Runtime (onnxruntime-android) — MIT License\n• Kokoro-82M — Apache-2.0\n• hexgrad/misaki (lexicon-us-en.txt) — Apache-2.0\n• PdfBox-Android 2.0.27.0 — Apache-2.0\n• AndroidX Media3, Room, CameraX, WorkManager, DataStore — Apache-2.0\n• Readability4J &amp; Apache Commons Compress — Apache-2.0\n• Jsoup — MIT License\n• RevenueCat Purchases Android SDK — MIT License\n• Google ML Kit Text Recognition — Google APIs Terms</string>
+    <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.\n\nOpen-Source Licenses (Zero GPL/AGPL):\n• ONNX Runtime (onnxruntime-android) — MIT License\n• Kokoro-82M — Apache-2.0\n• hexgrad/misaki (lexicon-us-en.txt) — Apache-2.0\n• PdfBox-Android 2.0.27.0 — Apache-2.0\n• AndroidX Media3, Room, CameraX, WorkManager, DataStore — Apache-2.0\n• Readability4J — Apache-2.0\n• Jsoup — MIT License\n• RevenueCat Purchases Android SDK — MIT License\n• Google ML Kit Text Recognition — Google APIs Terms</string>
     <string name="dialog_close">Close</string>
     <string name="cd_voice_packs">Offline voice packs</string>
     <string name="cd_settings">Settings and Pro</string>

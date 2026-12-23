@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
@@ -55,6 +56,7 @@ import com.example.ui.theme.ReaderTheme
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.VoicePackScreen
 import com.google.android.play.core.review.ReviewManagerFactory
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,16 +67,20 @@ import kotlinx.coroutines.withContext
 sealed interface IncomingSource {
   data class DocumentUri(val uri: Uri, val fileType: DocumentFileType) : IncomingSource
   data class TextFileUri(val uri: Uri, val isHtml: Boolean) : IncomingSource
+  data class ImageUris(val uris: List<Uri>, val subject: String? = null) : IncomingSource
   data class WebLink(val url: String) : IncomingSource
   data class PlainText(val text: String, val subject: String? = null) : IncomingSource
 }
+
+internal fun normalizeMimeType(mimeType: String?): String =
+  mimeType?.trim()?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
 
 internal fun resolveViewIncomingSource(
   data: Uri,
   mimeType: String?,
 ): IncomingSource? {
-  val mime = mimeType?.trim()?.substringBefore(';')?.trim().orEmpty().lowercase()
-  val path = data.lastPathSegment.orEmpty().lowercase()
+  val mime = normalizeMimeType(mimeType)
+  val path = data.lastPathSegment.orEmpty().lowercase(Locale.ROOT)
   val isContentOrFile = data.scheme in setOf("content", "file")
   val allowExtensionFallback = mime.isEmpty() || mime == "application/octet-stream"
   return when {
@@ -140,7 +146,7 @@ class MainActivity : ComponentActivity() {
     runCatching { enableEdgeToEdge() }
     extractIncomingSource(intent)?.let { incomingSource.value = it }
 
-    val readerPrefs = (application as ReaderApplication).readerPreferences
+    val readerPrefs = (application as? ReaderApplication)?.readerPreferences ?: ReaderPreferences(this)
     lifecycleScope.launch(Dispatchers.IO) { runCatching { readerPrefs.ensureFirstLaunchEpochDay() } }
     // Emit null until DataStore completes its initial disk read so we never flash or overwrite the saved theme.
     val persistedPrefs =
@@ -228,19 +234,33 @@ class MainActivity : ComponentActivity() {
         resolved
       }
       Intent.ACTION_SEND -> {
-        when (intent.type) {
-          "application/epub+zip" ->
+        val mime = normalizeMimeType(intent.type)
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        when {
+          mime == "application/epub+zip" ->
             extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.EPUB) }
-          "application/pdf" ->
+          mime == "application/pdf" ->
             extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.PDF) }
-          "text/plain" ->
+          mime == "text/plain" ->
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared ->
-              classifySharedText(
-                rawText = shared,
-                subject = intent.getStringExtra(Intent.EXTRA_SUBJECT),
-              )
+              classifySharedText(rawText = shared, subject = subject)
             }
+          mime.startsWith("image/") -> {
+            val uri = extractStreamUri(intent) ?: extractClipDataUris(intent).firstOrNull()
+            uri?.let { IncomingSource.ImageUris(listOf(it), subject = subject) }
+          }
           else -> null
+        }
+      }
+      Intent.ACTION_SEND_MULTIPLE -> {
+        val mime = normalizeMimeType(intent.type)
+        if (mime.startsWith("image/")) {
+          val uris = extractStreamUriList(intent).ifEmpty { extractClipDataUris(intent) }
+          uris.takeIf { it.isNotEmpty() }?.let {
+            IncomingSource.ImageUris(it, subject = intent.getStringExtra(Intent.EXTRA_SUBJECT))
+          }
+        } else {
+          null
         }
       }
       else -> null
@@ -254,6 +274,26 @@ class MainActivity : ComponentActivity() {
       @Suppress("DEPRECATION")
       intent.getParcelableExtra(Intent.EXTRA_STREAM)
     }
+
+  private fun extractStreamUriList(intent: Intent): List<Uri> {
+    val extras =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+      } else {
+        @Suppress("DEPRECATION")
+        intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)
+      }
+    return extras.orEmpty().filterNotNull()
+  }
+
+  private fun extractClipDataUris(intent: Intent): List<Uri> {
+    val clip = intent.clipData ?: return emptyList()
+    return buildList(clip.itemCount) {
+      for (i in 0 until clip.itemCount) {
+        clip.getItemAt(i)?.uri?.let(::add)
+      }
+    }
+  }
 }
 
 @Composable
@@ -272,6 +312,12 @@ private fun FolioVoiceAppShell(
   val libraryUiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
   val readerViewModel: ReaderPlayerViewModel = viewModel(factory = viewModelFactory)
   val readerUiState by readerViewModel.uiState.collectAsStateWithLifecycle()
+
+  LaunchedEffect(readerViewModel) {
+    // Wait until the first frame draws so TTS binder/file checks never contend with cold launch.
+    withFrameNanos { }
+    readerViewModel.prewarmEngines()
+  }
 
   var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
   var missingCacheDoc by remember { mutableStateOf<DocumentSummary?>(null) }
@@ -422,6 +468,45 @@ private fun FolioVoiceAppShell(
     }
   }
 
+  val openOcrDocumentInReader =
+    remember(readerViewModel, persistedPrefs.defaultReadingStyle) {
+      { savedDoc: DocumentEntity?, fallbackText: String, fallbackTitle: String ->
+        val defaultStyle = ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
+        val chunks =
+          savedDoc?.cleanedSentences
+            ?.takeIf { it.isNotBlank() }
+            ?.let { SpeechChunkCodec.decode(it) }
+            .orEmpty()
+            .ifEmpty {
+              val prepared =
+                if (HindiDevanagariG2p.containsDevanagari(fallbackText)) {
+                  SpokenTextNormalizer.cleanForSystemTts(fallbackText)
+                } else {
+                  SpokenTextNormalizer.normalize(fallbackText)
+                }
+              LanguageAndProsodyRouter.route(prepared)
+            }
+        val title = savedDoc?.title ?: fallbackTitle
+        val docId = savedDoc?.id
+        val opening = fallbackText.take(1500)
+        readerViewModel.openBook(
+          title = title,
+          sentences = chunks,
+          documentId = docId,
+          readingStyle = defaultStyle,
+          openingText = opening,
+        )
+        currentScreen =
+          AppScreen.Reader(
+            documentId = docId,
+            title = title,
+            chunks = chunks,
+            readingStyle = defaultStyle,
+            openingText = opening,
+          )
+      }
+    }
+
   LaunchedEffect(incomingSource) {
     when (incomingSource) {
       is IncomingSource.DocumentUri -> {
@@ -460,6 +545,16 @@ private fun FolioVoiceAppShell(
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
         libraryViewModel.onImportPlainText(text, title)
+        onConsumeIncomingSource()
+      }
+      is IncomingSource.ImageUris -> {
+        libraryViewModel.onImportImageUris(
+          uris = incomingSource.uris,
+          titleHint = incomingSource.subject,
+          defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+        ) { savedDoc ->
+          openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
+        }
         onConsumeIncomingSource()
       }
       is IncomingSource.WebLink -> {
@@ -532,6 +627,14 @@ private fun FolioVoiceAppShell(
           }
         },
         onCameraScanRequested = { currentScreen = AppScreen.CameraScan },
+        onImportImageUris = { uris ->
+          libraryViewModel.onImportImageUris(
+            uris = uris,
+            defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+          ) { savedDoc ->
+            openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
+          }
+        },
         onOpenVoicePacks = { currentScreen = AppScreen.VoicePacks },
         onOpenSettings = { currentScreen = AppScreen.Settings },
         modifier = Modifier.fillMaxSize(),
@@ -573,39 +676,7 @@ private fun FolioVoiceAppShell(
                 extractedText = extracted,
                 defaultReadingStyle = persistedPrefs.defaultReadingStyle,
               )
-            val defaultStyle = ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
-            val chunks =
-              savedDoc?.cleanedSentences
-                ?.takeIf { it.isNotBlank() }
-                ?.let { SpeechChunkCodec.decode(it) }
-                .orEmpty()
-                .ifEmpty {
-                  val prepared =
-                    if (HindiDevanagariG2p.containsDevanagari(extracted)) {
-                      SpokenTextNormalizer.cleanForSystemTts(extracted)
-                    } else {
-                      SpokenTextNormalizer.normalize(extracted)
-                    }
-                  LanguageAndProsodyRouter.route(prepared)
-                }
-            val title = savedDoc?.title ?: "Scanned Page"
-            val docId = savedDoc?.id
-            val opening = extracted.take(1500)
-            readerViewModel.openBook(
-              title = title,
-              sentences = chunks,
-              documentId = docId,
-              readingStyle = defaultStyle,
-              openingText = opening,
-            )
-            currentScreen =
-              AppScreen.Reader(
-                documentId = docId,
-                title = title,
-                chunks = chunks,
-                readingStyle = defaultStyle,
-                openingText = opening,
-              )
+            openOcrDocumentInReader(savedDoc, extracted, "Scanned Page")
           }
         },
         onNavigateBack = { currentScreen = AppScreen.Library },

@@ -2,6 +2,7 @@ package com.example.ui.library
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -157,6 +159,7 @@ fun LibraryScreen(
   streakDays: Int = 0,
   onOpenVoicePacks: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
+  onImportImageUris: ((List<Uri>) -> Unit)? = null,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val currentThemeState = LocalAppTheme.current
@@ -182,6 +185,13 @@ fun LibraryScreen(
       onDeleteDocument = viewModel::onDeleteDocument,
       onImportPdfUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.PDF) },
       onImportEpubUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.EPUB) },
+      onImportImageUris = { uris ->
+        if (onImportImageUris != null) {
+          onImportImageUris(uris)
+        } else {
+          viewModel.onImportImageUris(uris)
+        }
+      },
       onImportWebUrl = viewModel::onImportWebArticle,
       onCancelActiveImport = viewModel::onCancelActiveImport,
       onConfirmScannedPdfOcr = viewModel::onConfirmScannedPdfOcr,
@@ -207,6 +217,7 @@ private fun LibraryContent(
   onDeleteDocument: (Long) -> Unit,
   onImportPdfUri: (Uri) -> Unit,
   onImportEpubUri: (Uri) -> Unit,
+  onImportImageUris: (List<Uri>) -> Unit,
   onImportWebUrl: (String) -> Unit,
   onCancelActiveImport: () -> Unit,
   onConfirmScannedPdfOcr: (Boolean) -> Unit,
@@ -237,6 +248,11 @@ private fun LibraryContent(
   val epubPickerLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
       if (uri != null) onImportEpubUri(uri)
+    }
+
+  val imagePickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)) { uris ->
+      if (uris.isNotEmpty()) onImportImageUris(uris)
     }
 
   LaunchedEffect(uiState.statusMessage) {
@@ -489,6 +505,12 @@ private fun LibraryContent(
           onCameraScan = {
             isFabExpanded = false
             onCameraScanRequested()
+          },
+          onImportImages = {
+            isFabExpanded = false
+            imagePickerLauncher.launch(
+              PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
           },
           onPasteWeb = {
             isFabExpanded = false
@@ -1394,6 +1416,7 @@ private fun ImportExpandableFab(
   onImportPdf: () -> Unit,
   onImportEpub: () -> Unit,
   onCameraScan: () -> Unit,
+  onImportImages: () -> Unit,
   onPasteWeb: () -> Unit,
 ) {
   Column(
@@ -1426,6 +1449,12 @@ private fun ImportExpandableFab(
           icon = Icons.Rounded.CameraAlt,
           tag = "camera_scan_action",
           onClick = onCameraScan,
+        )
+        FabMenuItem(
+          label = stringResource(R.string.import_images),
+          icon = Icons.Rounded.PhotoLibrary,
+          tag = "import_images_action",
+          onClick = onImportImages,
         )
         FabMenuItem(
           label = stringResource(R.string.paste_web_article),

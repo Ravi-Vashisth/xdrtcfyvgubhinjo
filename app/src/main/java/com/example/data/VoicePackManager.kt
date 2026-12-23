@@ -35,19 +35,17 @@ sealed interface VoicePackState {
 class VoicePackManager(context: Context) {
 
   private val appContext = context.applicationContext
-  private val workManager = WorkManager.getInstance(appContext)
+  private val workManager by lazy { WorkManager.getInstance(appContext) }
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-  private val _state =
-    MutableStateFlow<VoicePackState>(
-      if (isKokoroInstalled()) VoicePackState.Ready else VoicePackState.NotInstalled,
-    )
+  // Start without blocking the main thread on disk stats; observeDownloadWork() resolves real state on IO.
+  private val _state = MutableStateFlow<VoicePackState>(VoicePackState.NotInstalled)
   val state: StateFlow<VoicePackState> = _state.asStateFlow()
 
   private val _justActivated = MutableStateFlow(false)
   val justActivated: StateFlow<Boolean> = _justActivated.asStateFlow()
 
-  private val _detectedSpeakerCount = MutableStateFlow(estimateSpeakerCountFromDisk())
+  private val _detectedSpeakerCount = MutableStateFlow(0)
   val detectedSpeakerCount: StateFlow<Int> = _detectedSpeakerCount.asStateFlow()
 
   private var wasInstalling = false
@@ -175,8 +173,9 @@ class VoicePackManager(context: Context) {
             infos.firstOrNull { !it.state.isFinished }
               ?: infos.maxByOrNull { it.runAttemptCount }
           if (info == null) {
-            _state.value =
-              if (isKokoroInstalled()) VoicePackState.Ready else VoicePackState.NotInstalled
+            val installed = isKokoroInstalled()
+            _detectedSpeakerCount.value = if (installed) estimateSpeakerCountFromDisk() else 0
+            _state.value = if (installed) VoicePackState.Ready else VoicePackState.NotInstalled
             return@collect
           }
 
@@ -216,9 +215,12 @@ class VoicePackManager(context: Context) {
 
             WorkInfo.State.FAILED -> {
               wasInstalling = false
-              if (isKokoroInstalled()) {
+              val installed = isKokoroInstalled()
+              if (installed) {
+                _detectedSpeakerCount.value = estimateSpeakerCountFromDisk()
                 _state.value = VoicePackState.Ready
               } else {
+                _detectedSpeakerCount.value = 0
                 val msg =
                   info.outputData.getString(ModelDownloadWorker.KEY_ERROR)
                     ?: "Download failed. Check your connection and retry."
@@ -228,8 +230,9 @@ class VoicePackManager(context: Context) {
 
             WorkInfo.State.CANCELLED -> {
               wasInstalling = false
-              _state.value =
-                if (isKokoroInstalled()) VoicePackState.Ready else VoicePackState.NotInstalled
+              val installed = isKokoroInstalled()
+              _detectedSpeakerCount.value = if (installed) estimateSpeakerCountFromDisk() else 0
+              _state.value = if (installed) VoicePackState.Ready else VoicePackState.NotInstalled
             }
           }
         }
