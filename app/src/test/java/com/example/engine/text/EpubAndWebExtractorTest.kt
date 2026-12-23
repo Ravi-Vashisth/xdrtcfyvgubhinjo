@@ -490,4 +490,104 @@ class EpubAndWebExtractorTest {
     assertTrue(extracted.length > 600)
     assertTrue(extracted, extracted.contains("Offline audio reading lets users listen"))
   }
+
+  @Test
+  fun `resolveRelativePathWithFragment preserves fragment while blocking Zip-Slip traversal`() {
+    val resolved =
+      EpubAndWebExtractor.resolveRelativePathWithFragment(
+        baseDir = "OEBPS/nav",
+        href = "../../../Text/book.xhtml#ch-2?mode=read",
+      )
+    assertEquals("Text/book.xhtml", resolved.entryPath)
+    assertEquals("ch-2", resolved.fragment)
+    assertEquals("Text/book.xhtml#ch-2", resolved.fullHref)
+
+    // Existing fragment-stripping contract for ZIP lookups stays unchanged.
+    assertEquals(
+      "Text/book.xhtml",
+      EpubAndWebExtractor.resolveRelativePath("OEBPS/nav", "../../../Text/book.xhtml#ch-2"),
+    )
+  }
+
+  @Test
+  fun `parseEpub preserves all #fragment TOC entries inside single-XHTML multi-chapter EPUBs`() {
+    val epubOut = ByteArrayOutputStream()
+    ZipOutputStream(epubOut).use { zip ->
+      zip.putNextEntry(ZipEntry("META-INF/container.xml"))
+      zip.write(
+        """
+        <?xml version="1.0"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles>
+            <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+          </rootfiles>
+        </container>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/content.opf"))
+      zip.write(
+        """
+        <?xml version="1.0" encoding="utf-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+          <manifest>
+            <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+            <item id="book" href="Text/book.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine>
+            <itemref idref="book"/>
+          </spine>
+        </package>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/nav.xhtml"))
+      zip.write(
+        """
+        <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+          <body>
+            <nav epub:type="toc">
+              <ol>
+                <li><a href="Text/book.xhtml#ch1">Chapter 1: Dawn</a></li>
+                <li><a href="Text/book.xhtml#ch2">Chapter 2: Midday Crossing</a></li>
+                <li><a href="Text/book.xhtml#ch3">Chapter 3: Lanterns at Dusk</a></li>
+              </ol>
+            </nav>
+          </body>
+        </html>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+
+      zip.putNextEntry(ZipEntry("OEBPS/Text/book.xhtml"))
+      zip.write(
+        """
+        <html>
+          <body>
+            <section id="ch1"><p>Morning mist drifted over the river.</p></section>
+            <section id="ch2"><p>Sunlit boats crossed the wide channel.</p></section>
+            <section id="ch3"><p>Warm lanterns glowed along the pier.</p></section>
+          </body>
+        </html>
+        """.trimIndent().toByteArray(),
+      )
+      zip.closeEntry()
+    }
+
+    val chapters = EpubAndWebExtractor.parseEpub(ByteArrayInputStream(epubOut.toByteArray()))
+    assertEquals(1, chapters.size)
+    val text = chapters.single()
+    assertTrue(text, text.contains("# Chapter 1: Dawn"))
+    assertTrue(text, text.contains("# Chapter 2: Midday Crossing"))
+    assertTrue(text, text.contains("# Chapter 3: Lanterns at Dusk"))
+
+    val routed = LanguageAndProsodyRouter.route(text)
+    val tocIndex = com.example.ui.reader.buildChapterIndex(routed)
+    assertEquals(3, tocIndex.size)
+    assertEquals(listOf("Chapter 1: Dawn", "Chapter 2: Midday Crossing", "Chapter 3: Lanterns at Dusk"), tocIndex.map { it.title })
+    assertTrue(tocIndex[0].chunkIndex < tocIndex[1].chunkIndex)
+    assertTrue(tocIndex[1].chunkIndex < tocIndex[2].chunkIndex)
+  }
 }

@@ -41,7 +41,7 @@ object LanguageAndProsodyRouter {
   private val markdownHeadingRegex = Regex("""^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$""")
   private val majorChapterHeadingRegex =
     Regex(
-      """^\s*(?:chapter|prologue|epilogue|part\s+|act\s+|book\s+|अध्याय)""",
+      """^\s*(?:chapter|prologue|epilogue|preface|introduction|foreword|conclusion|afterword|appendix|part\s+|act\s+|book\s+|volume\s+|lesson\s+|module\s+|canto\s+|अध्याय|प्रस्तावना|उपसंहार|भाग|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट)""",
       RegexOption.IGNORE_CASE,
     )
 

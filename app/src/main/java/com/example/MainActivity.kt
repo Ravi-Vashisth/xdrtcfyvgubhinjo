@@ -360,13 +360,19 @@ private fun FolioVoiceAppShell(
             progressFraction = fraction,
             onPlayPause = { readerViewModel.openDocumentById(coldRestoreDoc.id, autoPlay = true) },
             onOpenReader = {
-              readerViewModel.openDocumentById(coldRestoreDoc.id)
+              val alreadyLoaded =
+                readerUiState.documentId == coldRestoreDoc.id && readerUiState.sentencesList.isNotEmpty()
+              val preloadedChunks = if (alreadyLoaded) readerUiState.sentencesList else emptyList()
+              if (!alreadyLoaded) {
+                readerViewModel.openDocumentById(coldRestoreDoc.id)
+              }
               currentScreen =
                 AppScreen.Reader(
                   documentId = coldRestoreDoc.id,
                   title = coldRestoreDoc.title,
-                  chunks = emptyList(),
-                  initialSentenceIndex = coldRestoreDoc.lastReadIndex,
+                  chunks = preloadedChunks,
+                  initialSentenceIndex =
+                    if (alreadyLoaded) readerUiState.currentSentenceIndex else coldRestoreDoc.lastReadIndex,
                   readingStyle = savedStyle,
                   speakerId = coldRestoreDoc.speakerId,
                   playbackSpeed = coldRestoreDoc.playbackSpeed,
@@ -536,7 +542,7 @@ private fun FolioVoiceAppShell(
       LaunchedEffect(screen.documentId, screen.title, screen.chunks) {
         if (screen.chunks.isEmpty() && screen.documentId != null) {
           readerViewModel.openDocumentById(screen.documentId)
-        } else {
+        } else if (screen.chunks.isNotEmpty()) {
           readerViewModel.loadDocument(
             title = screen.title,
             sentences = screen.chunks,

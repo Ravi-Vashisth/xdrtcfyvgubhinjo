@@ -222,7 +222,11 @@ object EpubAndWebExtractor {
             bytesReadSoFar += used
           }
         } else {
-          SpineAndToc(chapterPaths = fallbackHtmlEntryPaths(zip), titleByPath = emptyMap())
+          SpineAndToc(
+            chapterPaths = fallbackHtmlEntryPaths(zip),
+            titleByPath = emptyMap(),
+            fragmentTitlesByPath = emptyMap(),
+          )
         }
 
       val chapters = ArrayList<String>(spineInfo.chapterPaths.size)
@@ -242,6 +246,10 @@ object EpubAndWebExtractor {
           }
         bytesReadSoFar += chapterBytes.size
         val doc = Jsoup.parse(String(chapterBytes, Charsets.UTF_8), "")
+        val fragmentTitles = lookupFragmentTitles(spineInfo.fragmentTitlesByPath, entryPath)
+        if (fragmentTitles.isNotEmpty()) {
+          injectFragmentTocHeadings(doc, fragmentTitles)
+        }
         val tocTitle = lookupTocTitle(spineInfo.titleByPath, entryPath)
         val rawTitle = doc.title().trim().takeIf { isMeaningfulFallbackTitle(it) }
         val fallbackTitle = tocTitle ?: rawTitle
@@ -262,6 +270,7 @@ object EpubAndWebExtractor {
   private data class SpineAndToc(
     val chapterPaths: List<String>,
     val titleByPath: Map<String, String>,
+    val fragmentTitlesByPath: Map<String, List<Pair<String, String>>>,
   )
 
   private fun lookupTocTitle(titleByPath: Map<String, String>, entryPath: String): String? {
@@ -269,6 +278,16 @@ object EpubAndWebExtractor {
     titleByPath[entryPath]?.let { return it }
     val decoded = runCatching { URLDecoder.decode(entryPath, Charsets.UTF_8.name()) }.getOrNull()
     return decoded?.let { titleByPath[it] }
+  }
+
+  private fun lookupFragmentTitles(
+    fragmentTitlesByPath: Map<String, List<Pair<String, String>>>,
+    entryPath: String,
+  ): List<Pair<String, String>> {
+    if (fragmentTitlesByPath.isEmpty()) return emptyList()
+    fragmentTitlesByPath[entryPath]?.let { return it }
+    val decoded = runCatching { URLDecoder.decode(entryPath, Charsets.UTF_8.name()) }.getOrNull()
+    return decoded?.let { fragmentTitlesByPath[it] }.orEmpty()
   }
 
   private fun isMeaningfulFallbackTitle(title: String): Boolean {
@@ -338,7 +357,11 @@ object EpubAndWebExtractor {
     onBytesRead: (Long) -> Unit,
   ): SpineAndToc {
     val opfEntry = findZipEntry(zip, opfPath)
-      ?: return SpineAndToc(chapterPaths = fallbackHtmlEntryPaths(zip), titleByPath = emptyMap())
+      ?: return SpineAndToc(
+        chapterPaths = fallbackHtmlEntryPaths(zip),
+        titleByPath = emptyMap(),
+        fragmentTitlesByPath = emptyMap(),
+      )
     val opfBaseDir = opfPath.substringBeforeLast('/', missingDelimiterValue = "")
 
     var remaining = maxBytes
@@ -383,13 +406,14 @@ object EpubAndWebExtractor {
     }
 
     val titleByPath = LinkedHashMap<String, String>()
+    val fragmentTitlesByPath = LinkedHashMap<String, MutableList<Pair<String, String>>>()
     if (navPath != null && remaining > 0L) {
-      val consumed = parseNavXhtmlTitles(zip, navPath, remaining, titleByPath)
+      val consumed = parseNavXhtmlTitles(zip, navPath, remaining, titleByPath, fragmentTitlesByPath)
       remaining -= consumed
       onBytesRead(consumed)
     }
     if (ncxPath != null && remaining > 0L) {
-      val consumed = parseNcxTitles(zip, ncxPath, remaining, titleByPath)
+      val consumed = parseNcxTitles(zip, ncxPath, remaining, titleByPath, fragmentTitlesByPath)
       remaining -= consumed
       onBytesRead(consumed)
     }
@@ -406,14 +430,44 @@ object EpubAndWebExtractor {
     return SpineAndToc(
       chapterPaths = spinePaths.ifEmpty { fallbackHtmlEntryPaths(zip) },
       titleByPath = titleByPath,
+      fragmentTitlesByPath = fragmentTitlesByPath,
     )
+  }
+
+  private fun recordTocTitle(
+    baseDir: String,
+    rawHref: String,
+    label: String,
+    titleByPath: MutableMap<String, String>,
+    fragmentTitlesByPath: MutableMap<String, MutableList<Pair<String, String>>>,
+  ) {
+    val resolved = resolveRelativePathWithFragment(baseDir, rawHref)
+    if (resolved.entryPath.isEmpty()) return
+    titleByPath.putIfAbsent(resolved.entryPath, label)
+    val decodedPath =
+      runCatching { URLDecoder.decode(resolved.entryPath, Charsets.UTF_8.name()) }.getOrNull()
+    if (!decodedPath.isNullOrEmpty()) {
+      titleByPath.putIfAbsent(decodedPath, label)
+    }
+    val frag = resolved.fragment ?: return
+    val list = fragmentTitlesByPath.getOrPut(resolved.entryPath) { mutableListOf() }
+    if (list.none { it.first == frag }) {
+      list.add(frag to label)
+    }
+    if (!decodedPath.isNullOrEmpty() && decodedPath != resolved.entryPath) {
+      val decodedList = fragmentTitlesByPath.getOrPut(decodedPath) { mutableListOf() }
+      if (decodedList.none { it.first == frag }) {
+        decodedList.add(frag to label)
+      }
+    }
   }
 
   private fun parseNavXhtmlTitles(
     zip: ZipFile,
     navPath: String,
     maxBytes: Long,
-    out: MutableMap<String, String>,
+    outTitles: MutableMap<String, String>,
+    outFragments: MutableMap<String, MutableList<Pair<String, String>>>,
   ): Long {
     val entry = findZipEntry(zip, navPath) ?: return 0L
     val navBytes =
@@ -435,12 +489,7 @@ object EpubAndWebExtractor {
         val label = link.text().trim()
         val href = link.attr("href").trim()
         if (label.isEmpty() || href.isEmpty()) continue
-        val resolved = resolveRelativePath(navBaseDir, href)
-        if (resolved.isNotEmpty()) {
-          out.putIfAbsent(resolved, label)
-          val decoded = runCatching { URLDecoder.decode(resolved, Charsets.UTF_8.name()) }.getOrNull()
-          if (!decoded.isNullOrEmpty()) out.putIfAbsent(decoded, label)
-        }
+        recordTocTitle(navBaseDir, href, label, outTitles, outFragments)
       }
     }
     return navBytes.size.toLong()
@@ -450,7 +499,8 @@ object EpubAndWebExtractor {
     zip: ZipFile,
     ncxPath: String,
     maxBytes: Long,
-    out: MutableMap<String, String>,
+    outTitles: MutableMap<String, String>,
+    outFragments: MutableMap<String, MutableList<Pair<String, String>>>,
   ): Long {
     val entry = findZipEntry(zip, ncxPath) ?: return 0L
     val ncxBytes =
@@ -471,12 +521,7 @@ object EpubAndWebExtractor {
         ?: navPoint.selectFirst("content[src]")?.attr("src")?.trim()
         ?: continue
       if (label.isEmpty() || src.isEmpty()) continue
-      val resolved = resolveRelativePath(ncxBaseDir, src)
-      if (resolved.isNotEmpty()) {
-        out.putIfAbsent(resolved, label)
-        val decoded = runCatching { URLDecoder.decode(resolved, Charsets.UTF_8.name()) }.getOrNull()
-        if (!decoded.isNullOrEmpty()) out.putIfAbsent(decoded, label)
-      }
+      recordTocTitle(ncxBaseDir, src, label, outTitles, outFragments)
     }
     return ncxBytes.size.toLong()
   }
@@ -500,6 +545,27 @@ object EpubAndWebExtractor {
         .getOrNull()
         ?.let { decoded -> zip.getEntry(decoded) }
 
+  internal data class ResolvedEpubHref(
+    val entryPath: String,
+    val fragment: String?,
+  ) {
+    val fullHref: String get() = if (fragment != null) "$entryPath#$fragment" else entryPath
+  }
+
+  internal fun resolveRelativePathWithFragment(baseDir: String, href: String): ResolvedEpubHref {
+    val raw = href.trim()
+    val rawFragment =
+      raw.substringAfter('#', missingDelimiterValue = "")
+        .substringBefore('?')
+        .trim()
+        .takeIf { it.isNotEmpty() }
+        ?.let { frag -> runCatching { URLDecoder.decode(frag, Charsets.UTF_8.name()) }.getOrDefault(frag) }
+    return ResolvedEpubHref(
+      entryPath = resolveRelativePath(baseDir, raw),
+      fragment = rawFragment,
+    )
+  }
+
   internal fun resolveRelativePath(baseDir: String, href: String): String {
     val cleanHref = href.substringBefore('#').substringBefore('?').trim()
     if (cleanHref.isEmpty()) return ""
@@ -518,6 +584,47 @@ object EpubAndWebExtractor {
       }
     }
     return segments.joinToString("/")
+  }
+
+  private fun injectFragmentTocHeadings(
+    doc: Document,
+    fragmentTitles: List<Pair<String, String>>,
+  ) {
+    if (fragmentTitles.isEmpty()) return
+    val body = doc.body()
+    val headingSelectors = "h1, h2, h3, h4, h5, h6"
+    for ((fragmentId, tocTitle) in fragmentTitles) {
+      val cleanTitle = tocTitle.trim()
+      if (cleanTitle.isEmpty()) continue
+      val target =
+        doc.getElementById(fragmentId)
+          ?: body.getElementsByAttributeValue("name", fragmentId).firstOrNull()
+          ?: continue
+      val isHeadingTag = target.tagName().startsWith("h") && target.tagName().length == 2
+      if (isHeadingTag) {
+        if (target.text().isBlank()) {
+          target.text(cleanTitle)
+        }
+        continue
+      }
+      val existingHeading = target.selectFirst(headingSelectors)
+      if (existingHeading != null && existingHeading.text().trim().equals(cleanTitle, ignoreCase = true)) {
+        continue
+      }
+      // If target is already at the very start of the body and has no block before it, ensure heading is injected once.
+      val headingEl = Element("h2").text(cleanTitle)
+      val anchorBlock =
+        if (target.tagName() in setOf("a", "span", "em", "strong")) {
+          target.closest(BLOCK_SELECTOR) ?: target
+        } else {
+          target
+        }
+      if (anchorBlock.tagName() in setOf("div", "section", "article", "body")) {
+        anchorBlock.prependChild(headingEl)
+      } else {
+        anchorBlock.before(headingEl)
+      }
+    }
   }
 
   private fun isHtmlMediaType(mediaType: String, href: String): Boolean {

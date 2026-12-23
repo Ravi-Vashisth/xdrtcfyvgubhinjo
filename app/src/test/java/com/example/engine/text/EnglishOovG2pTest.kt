@@ -214,4 +214,42 @@ class EnglishOovG2pTest {
     assertTrue(consonantAcronym is EnglishOovG2p.Resolution.NativeText)
     assertEquals("C S P R N G", (consonantAcronym as EnglishOovG2p.Resolution.NativeText).text)
   }
+
+  @Test
+  fun `keeps in-vocab possessives and contractions native while keeping OOV possessives on fallback`() {
+    val lexicon =
+      mapOf(
+        "john" to "dʒɑn",
+        "book" to "bʊk",
+        "color" to "kʌlər",
+        "we" to "wiː",
+        "they" to "ðeɪ",
+        "she" to "ʃiː",
+        "he" to "hiː",
+        "i" to "aɪ",
+        "is" to "ɪz",
+        "could" to "kʊd",
+        "can" to "kæn",
+      )
+
+    val straightPoss = EnglishOovG2p.resolve("John's book.", lexicon)
+    assertTrue(straightPoss is EnglishOovG2p.Resolution.NativeText)
+    assertEquals("John's book.", (straightPoss as EnglishOovG2p.Resolution.NativeText).text)
+
+    val curlyPoss = EnglishOovG2p.resolve("John\u2019s colour\u2019s book.", lexicon)
+    assertTrue(curlyPoss is EnglishOovG2p.Resolution.NativeText)
+    assertEquals("John's color's book.", (curlyPoss as EnglishOovG2p.Resolution.NativeText).text)
+
+    val contractions = EnglishOovG2p.resolve("I'm sure we\u2019re fine, she'll see they've, he'd, couldn't, isn't.", lexicon + ("sure" to "ʃʊr") + ("fine" to "faɪn") + ("see" to "siː"))
+    assertTrue(contractions is EnglishOovG2p.Resolution.NativeText)
+    assertEquals("I'm sure we're fine, she'll see they've, he'd, couldn't, isn't.", (contractions as EnglishOovG2p.Resolution.NativeText).text)
+
+    // Irregular n't not in lexicon and OOV proper noun possessives remain on PhonemeFallback
+    val wontOov = EnglishOovG2p.resolve("He won't.", lexicon)
+    assertTrue(wontOov is EnglishOovG2p.Resolution.PhonemeFallback)
+
+    val oovPoss = EnglishOovG2p.resolve("Vashisth\u2019s book.", lexicon)
+    assertTrue(oovPoss is EnglishOovG2p.Resolution.PhonemeFallback)
+    assertTrue((oovPoss as EnglishOovG2p.Resolution.PhonemeFallback).ipa.contains("bʊk"))
+  }
 }

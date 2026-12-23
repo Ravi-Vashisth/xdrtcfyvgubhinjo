@@ -20,12 +20,12 @@ object TextCleanupHelper {
   private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
   val clearHeadingLineRegex =
     Regex(
-      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Part|Act|Book|Section|Unit)\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+)""",
+      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Conclusion|Afterword|Appendix(?:\s+(?:[A-Za-z]|\d+|[IVXLCDM]+))?|Glossary|Bibliography|Acknowledgements?|Dedication|Part\s+(?:\d+|[IVXLCDM]+|one|two|three|four|five|six|seven|eight|nine|ten)|Book\s+(?:\d+|[IVXLCDM]+)|Act\s+(?:\d+|[IVXLCDM]+)|Section\s+\d+(?:\.\d+)*|Unit\s+\d+|Volume\s+(?:\d+|[IVXLCDM]+)|Lesson\s+(?:\d+|[IVXLCDM]+)|Module\s+(?:\d+|[IVXLCDM]+)|Canto\s+(?:\d+|[IVXLCDM]+))\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट)""",
       RegexOption.IGNORE_CASE,
     )
   val headingOrMarkerLineRegex =
     Regex(
-      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Part|Act|Book|Section|Unit)\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|\[\[SCENE_BREAK]]|There is a data table here\.)""",
+      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Conclusion|Afterword|Appendix(?:\s+(?:[A-Za-z]|\d+|[IVXLCDM]+))?|Glossary|Bibliography|Acknowledgements?|Dedication|Part\s+(?:\d+|[IVXLCDM]+|one|two|three|four|five|six|seven|eight|nine|ten)|Book\s+(?:\d+|[IVXLCDM]+)|Act\s+(?:\d+|[IVXLCDM]+)|Section\s+\d+(?:\.\d+)*|Unit\s+\d+|Volume\s+(?:\d+|[IVXLCDM]+)|Lesson\s+(?:\d+|[IVXLCDM]+)|Module\s+(?:\d+|[IVXLCDM]+)|Canto\s+(?:\d+|[IVXLCDM]+))\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट|\[\[SCENE_BREAK]]|There is a data table here\.)""",
       RegexOption.IGNORE_CASE,
     )
 
@@ -38,6 +38,15 @@ object TextCleanupHelper {
       "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
     )
 
+  private fun endsWithHeadingDisqualifier(line: String): Boolean =
+    line.endsWith(',') ||
+      line.endsWith('.') ||
+      line.endsWith(';') ||
+      line.endsWith('।') ||
+      line.endsWith('॥') ||
+      line.endsWith('?') ||
+      line.endsWith('!')
+
   fun isClearHeading(
     line: String,
     includeMarkers: Boolean = false,
@@ -45,10 +54,10 @@ object TextCleanupHelper {
     if (includeMarkers && line.startsWith(TABLE_SPOKEN_CUE)) return true
     if (markdownHeadingPrefixRegex.containsMatchIn(line) && line.length <= 160) return true
     val regex = if (includeMarkers) headingOrMarkerLineRegex else clearHeadingLineRegex
-    if (regex.containsMatchIn(line) && line.length <= 80 && !line.endsWith(",") && !line.endsWith(".")) {
+    if (regex.containsMatchIn(line) && line.length <= 80 && !endsWithHeadingDisqualifier(line)) {
       return true
     }
-    if (line.length in 2..80 && !line.endsWith(",") && !line.endsWith(";") && !line.endsWith(".")) {
+    if (line.length in 2..80 && !endsWithHeadingDisqualifier(line)) {
       var letters = 0
       var allUpper = true
       var i = 0
@@ -149,8 +158,27 @@ object TextCleanupHelper {
       if (current.isEmpty()) {
         current.append(cleanedLine)
       } else if (current.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
-        current.deleteCharAt(current.length - 1)
-        current.append(cleanedLine)
+        val prevChar = current.getOrNull(current.length - 2)
+        val nextFirst = cleanedLine.first()
+        val isAsciiSplit =
+          prevChar != null &&
+            (prevChar in 'A'..'Z' || prevChar in 'a'..'z') &&
+            (nextFirst in 'A'..'Z' || nextFirst in 'a'..'z')
+        val isDevanagariCompound =
+          prevChar != null &&
+            (prevChar in '\u0900'..'\u097F' || nextFirst in '\u0900'..'\u097F')
+        when {
+          isAsciiSplit -> {
+            current.deleteCharAt(current.length - 1)
+            current.append(cleanedLine)
+          }
+          isDevanagariCompound -> {
+            current.append(cleanedLine)
+          }
+          else -> {
+            current.append(' ').append(cleanedLine)
+          }
+        }
       } else if (shouldStartNewParagraph(current.toString(), cleanedLine, splitOnShortSentence, includeMarkers)) {
         flushCurrent()
         current.append(cleanedLine)
@@ -180,7 +208,7 @@ object TextCleanupHelper {
       return trimmedEnd.endsWith(':') && prevLine.length < 60
     }
     val nextFirst = nextLine.firstOrNull() ?: return false
-    val nextStartsParagraph = nextFirst.isUpperCase() || nextFirst in '\u0900'..'\u097F'
+    val nextStartsParagraph = nextFirst.isUpperCase()
     return prevLine.endsWith(':') || (nextStartsParagraph && prevLine.length < 58)
   }
 }

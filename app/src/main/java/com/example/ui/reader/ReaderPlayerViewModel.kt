@@ -147,7 +147,18 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var hasLoadedPronunciationRules = false
   private var listeningTrackerJob: Job? = null
   private var activePlaySegmentStartMs: Long = 0L
+  private data class PendingPlaylistRequest(
+    val items: List<SynthesizedItem>,
+    val startIndex: Int,
+    val startPositionMs: Long,
+    val autoPlay: Boolean,
+    val sessionId: Long,
+  )
+
   private var loadingDocumentId: Long? = null
+  private var loadingDocumentJob: Job? = null
+  private var pendingAutoPlayDocumentId: Long? = null
+  private var pendingPlaylistRequest: PendingPlaylistRequest? = null
   private var pendingWakeSeekSentenceIndex: Int? = null
   private var pendingWakeSeekPositionMs: Long = 0L
   private var lastPausedAtMs: Long = 0L
@@ -374,19 +385,31 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
    * Restores a document and all of its saved voice/cast/speed settings plus cached sentences
    * directly from Room when reopening from the mini-player or after process recreation.
    */
-  fun openDocumentById(documentId: Long, autoPlay: Boolean = false) {
+  fun openDocumentById(
+    documentId: Long,
+    autoPlay: Boolean = false,
+    forceReload: Boolean = false,
+  ) {
     val current = _uiState.value
-    if (current.documentId == documentId && current.sentencesList.isNotEmpty()) {
-      if (autoPlay && !current.isPlaying && !current.isBuffering) {
+    if (!forceReload && current.documentId == documentId && current.sentencesList.isNotEmpty()) {
+      if (autoPlay && !current.isPlaying && !current.isBuffering && !playWhenSynthesized) {
         onPlayPauseClicked()
       }
       return
     }
-    if (loadingDocumentId == documentId && !autoPlay) return
+    if (!forceReload && loadingDocumentId == documentId) {
+      if (autoPlay) {
+        pendingAutoPlayDocumentId = documentId
+      }
+      return
+    }
+    loadingDocumentJob?.cancel()
     loadingDocumentId = documentId
+    pendingAutoPlayDocumentId = if (autoPlay) documentId else null
 
-    viewModelScope.launch {
-      try {
+    loadingDocumentJob =
+      viewModelScope.launch {
+        try {
         val doc = withContext(Dispatchers.IO) { repository.getDocumentById(documentId) }
         if (doc == null) {
           stopAndReleaseSession()
@@ -497,12 +520,19 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           castConfig = castCfg,
           openingText = opening,
         )
-        if (autoPlay) {
+        val shouldAutoPlay = autoPlay || (pendingAutoPlayDocumentId == documentId)
+        if (pendingAutoPlayDocumentId == documentId) {
+          pendingAutoPlayDocumentId = null
+        }
+        if (shouldAutoPlay) {
           onPlayPauseClicked()
         }
       } finally {
         if (loadingDocumentId == documentId) {
           loadingDocumentId = null
+        }
+        if (pendingAutoPlayDocumentId == documentId) {
+          pendingAutoPlayDocumentId = null
         }
       }
     }
@@ -630,6 +660,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     if (isCurrentlyActive) {
       playWhenSynthesized = false
+      pendingPlaylistRequest = null
       lastPausedAtMs = android.os.SystemClock.elapsedRealtime()
       pauseRewindAppliedForPause = false
       stopAndFlushListeningTracker()
@@ -1331,6 +1362,18 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           mediaController = controller
           controller.addListener(playerListener)
           applyStylePlaybackParameters(controller, _uiState.value.currentSentenceIndex)
+          val pending = pendingPlaylistRequest
+          pendingPlaylistRequest = null
+          if (pending != null && pending.sessionId == activeSessionId.get() && (!pending.autoPlay || playWhenSynthesized)) {
+            executePlaylistRequest(
+              controller = controller,
+              items = pending.items,
+              startIndex = pending.startIndex,
+              startPositionMs = pending.startPositionMs,
+              autoPlay = pending.autoPlay,
+              sessionId = pending.sessionId,
+            )
+          }
         }
       },
       ContextCompat.getMainExecutor(appContext),
@@ -1349,8 +1392,19 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         effectiveStyle = state.effectiveReadingStyle,
         chunkSpeedFactor = chunkSpeed,
       )
-    controller?.playbackParameters = PlaybackParameters(effectiveSpeed, stylePitch)
-    boundService?.setPlaybackParameters(effectiveSpeed, stylePitch)
+    val desired = PlaybackParameters(effectiveSpeed, stylePitch)
+    if (controller != null) {
+      val current = controller.playbackParameters
+      val differs =
+        kotlin.math.abs(current.speed - desired.speed) > 0.001f ||
+          kotlin.math.abs(current.pitch - desired.pitch) > 0.001f
+      if (differs) {
+        controller.playbackParameters = desired
+        boundService?.setPlaybackParameters(effectiveSpeed, stylePitch)
+      }
+    } else {
+      boundService?.setPlaybackParameters(effectiveSpeed, stylePitch)
+    }
   }
 
   private fun bindPlaybackService() {
@@ -1537,25 +1591,62 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   private fun startPlaylistWithItems(items: List<SynthesizedItem>, sessionId: Long) {
     if (sessionId != activeSessionId.get()) return
-    val controller = mediaController ?: return
     val validItems = items.filter { it.sessionId == sessionId && it.wavFile.isFile }
     if (validItems.isEmpty()) return
-    val mediaItems = validItems.map(::buildMediaItem)
-    enqueuedItemIds.clear()
-    validItems.forEach { enqueuedItemIds.add(it.itemId) }
-    loadedItemId = validItems.first().itemId
     val startPositionMs =
       if (pendingWakeSeekSentenceIndex == validItems.first().parentSentenceIndex && pendingWakeSeekPositionMs > 0L) {
         pendingWakeSeekPositionMs
       } else {
         0L
       }
+    val controller = mediaController
+    if (controller == null) {
+      pendingPlaylistRequest =
+        PendingPlaylistRequest(
+          items = validItems,
+          startIndex = 0,
+          startPositionMs = startPositionMs,
+          autoPlay = playWhenSynthesized,
+          sessionId = sessionId,
+        )
+      return
+    }
+    pendingPlaylistRequest = null
+    executePlaylistRequest(
+      controller = controller,
+      items = validItems,
+      startIndex = 0,
+      startPositionMs = startPositionMs,
+      autoPlay = playWhenSynthesized,
+      sessionId = sessionId,
+    )
+  }
+
+  private fun executePlaylistRequest(
+    controller: MediaController,
+    items: List<SynthesizedItem>,
+    startIndex: Int,
+    startPositionMs: Long,
+    autoPlay: Boolean,
+    sessionId: Long,
+  ) {
+    if (sessionId != activeSessionId.get()) return
+    val validItems = items.filter { it.sessionId == sessionId && it.wavFile.isFile }
+    if (validItems.isEmpty()) return
+    val mediaItems = validItems.map(::buildMediaItem)
+    val safeStartIndex = startIndex.coerceIn(0, mediaItems.lastIndex)
+    enqueuedItemIds.clear()
+    validItems.forEach { enqueuedItemIds.add(it.itemId) }
+    loadedItemId = validItems[safeStartIndex].itemId
     pendingWakeSeekSentenceIndex = null
     pendingWakeSeekPositionMs = 0L
-    applyStylePlaybackParameters(controller, validItems.first().parentSentenceIndex)
-    controller.setMediaItems(mediaItems, /* startIndex= */ 0, /* startPositionMs= */ startPositionMs)
+    applyStylePlaybackParameters(controller, validItems[safeStartIndex].parentSentenceIndex)
+    controller.setMediaItems(mediaItems, /* startIndex= */ safeStartIndex, /* startPositionMs= */ startPositionMs)
     controller.prepare()
-    controller.play()
+    if (autoPlay) {
+      controller.play()
+    }
+    appendContiguousReadyItems(mediaItemIdAnchor = validItems.first().itemId, sessionId = sessionId)
   }
 
   private fun appendContiguousReadyItems(
@@ -1608,6 +1699,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private fun advanceAndHardStopSession(): Long {
     val newSessionId = activeSessionId.incrementAndGet()
     loadedItemId = null
+    pendingPlaylistRequest = null
     enqueuedItemIds.clear()
     pendingWakeSeekSentenceIndex = null
     pendingWakeSeekPositionMs = 0L
@@ -1626,6 +1718,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   override fun onCleared() {
+    loadingDocumentJob?.cancel()
+    loadingDocumentJob = null
+    pendingAutoPlayDocumentId = null
+    pendingPlaylistRequest = null
     stopAndFlushListeningTracker()
     bookmarksObserverJob?.cancel()
     bookmarksObserverJob = null

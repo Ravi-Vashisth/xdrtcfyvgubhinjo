@@ -33,10 +33,30 @@ class ReadingStyleAndHumanTextTest {
 
   @Test
   fun `maps Kokoro speaker IDs safely for both v1 53-speaker and v019 11-speaker models`() {
+    val v1Auto = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.AUTO, null, numSpeakers = 53)
+    val v1Narrator = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.NARRATOR, null, numSpeakers = 53)
+    val v019Narrator = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.NARRATOR, null, numSpeakers = 11)
     val v1Story = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.STORYTELLER, null, numSpeakers = 53)
     val v019Story = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.STORYTELLER, null, numSpeakers = 11)
+    val v1ReporterHeading =
+      ReadingStyleEngine.resolveSpeakerId(ReadingStyle.REPORTER, null, numSpeakers = 53, VoiceRole.HEADING)
+    val v019ReporterHeading =
+      ReadingStyleEngine.resolveSpeakerId(ReadingStyle.REPORTER, null, numSpeakers = 11, VoiceRole.HEADING)
+
+    assertEquals(3, v1Auto) // af_heart
+    assertEquals(3, v1Narrator) // af_heart
+    assertEquals(0, v019Narrator) // af_heart
     assertEquals(3, v1Story) // af_heart
-    assertEquals(1, v019Story) // af_bella
+    assertEquals(0, v019Story) // af_heart
+    assertEquals(26, v1ReporterHeading) // bm_george
+    assertEquals(9, v019ReporterHeading) // bm_george
+
+    val keys = ReadingStyleEngine.VOICE_OPTIONS.map { it.key }
+    assertFalse(keys.contains("am_adam"))
+    assertEquals("af_heart", keys.first())
+    assertEquals(16, ReadingStyleEngine.voiceOptionForKey("am_adam").speakerIdFor(53))
+    assertEquals(6, ReadingStyleEngine.voiceOptionForKey("am_adam").speakerIdFor(11))
+    assertEquals(3, ReadingStyleEngine.voiceOptionForKey("unknown_legacy").speakerIdFor(53))
 
     val clamped = ReadingStyleEngine.resolveSpeakerId(ReadingStyle.NARRATOR, manualSpeakerId = 42, numSpeakers = 11)
     assertEquals(10, clamped)

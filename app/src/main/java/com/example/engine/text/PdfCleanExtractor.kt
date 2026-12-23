@@ -45,14 +45,23 @@ object PdfCleanExtractor {
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
   private const val HEADING_FONT_RATIO = 1.22f
   private const val MAX_HEADING_CHARS = 80
+  private const val MAX_OUTLINE_TITLE_CHARS = 160
+  private const val MAX_BOLD_HEADING_CHARS = 64
   private const val MIN_BODY_GLYPHS_FOR_FONT_HEADING = 40
-  private const val MAX_OUTLINE_DEPTH = 4
+  private const val MAX_OUTLINE_DEPTH_SAFETY = 32
   private const val MAX_OUTLINE_ITEMS = 500
+  private val boldFontNameRegex = Regex("""(?i)(?:bold|semibold|demi|black|heavy)""")
   private val pdfChapterPatternRegex =
     Regex(
-      """^\s*(?:chapter\b|prologue\b|epilogue\b|preface\b|introduction\b|foreword\b|part\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|book\s+(?:\d+|[ivxlcdm]+)\b|act\s+(?:\d+|[ivxlcdm]+)\b|unit\s+\d+\b|section\s+\d+(?:\.\d+)*\b|अध्याय\s*[\d०-९]*|प्रस्तावना|उपसंहार|भाग\s*[\d०-९]*)""",
+      """^\s*(?:chapter\b|prologue\b|epilogue\b|preface\b|introduction\b|foreword\b|(?:conclusion|afterword|glossary|bibliography|acknowledgements?|dedication)(?:\s*[:\-–—]|\s*$)|appendix(?:\s+(?:[a-z]|\d+|[ivxlcdm]+))?(?:\s*[:\-–—]|\s*$)|(?:part|book|act|volume|lesson|module|canto)\s+(?:\d+|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b|unit\s+\d+\b|section\s+\d+(?:\.\d+)*\b|(?:अध्याय|प्रस्तावना|उपसंहार|भाग|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट)(?:\s*[\d०-९]*\s*$|\s*[:\-–—]|\s+[\d०-९]+))""",
       RegexOption.IGNORE_CASE,
     )
+  private val standaloneRomanOnlyRegex =
+    Regex("""^\s*(?:[IVXL]\.|(?=[IVXL]{2,})L?X{0,3}(?:IX|IV|V?I{0,3})\.?)\s*$""")
+  private val romanWithTitleRegex =
+    Regex("""^\s*(?:[IVXL]|(?=[IVXL]{2,})L?X{0,3}(?:IX|IV|V?I{0,3}))(?:\.|\s*[:\-–—])\s+([\p{Lu}\u0900-\u097F][^\n]{1,70})$""")
+  private val numberedHeadingRegex =
+    Regex("""^\s*(\d{1,3})\.\s+([\p{Lu}\u0900-\u097F][^\n]{1,70})$""")
   private val whitespaceRegex = Regex("""\s+""")
 
   private val initLock = Any()
@@ -357,12 +366,32 @@ object PdfCleanExtractor {
       val maxY = pageHeight * (1f - bottomCropFraction)
 
       val croppedGlyphs =
-        glyphs.filter { glyph ->
-          glyph.unicode.isNotEmpty() && glyph.yDirAdj >= minY && glyph.yDirAdj <= maxY
+        glyphs.mapNotNull { glyph ->
+          if (glyph.unicode.isNotEmpty() && glyph.yDirAdj >= minY && glyph.yDirAdj <= maxY) {
+            val fName = runCatching { glyph.font?.name }.getOrNull().orEmpty()
+            val desc = runCatching { glyph.font?.fontDescriptor }.getOrNull()
+            val bold =
+              isBoldFontName(fName) ||
+                desc?.isForceBold == true ||
+                (desc?.fontWeight ?: 0f) >= 600f
+            PdfGlyph(
+              unicode = glyph.unicode,
+              xDirAdj = glyph.xDirAdj,
+              yDirAdj = glyph.yDirAdj,
+              widthDirAdj = glyph.widthDirAdj,
+              heightDir = glyph.heightDir,
+              fontSizeInPt = glyph.fontSizeInPt,
+              widthOfSpace = glyph.widthOfSpace,
+              fontName = fName,
+              isBold = bold,
+            )
+          } else {
+            null
+          }
         }
 
       val orderedLines =
-        extractReadingOrderLines(
+        extractLinesFromGlyphs(
           glyphs = croppedGlyphs,
           pageWidth = pageWidth,
           skipTopLines = skipTopLines,
@@ -388,18 +417,86 @@ object PdfCleanExtractor {
     return pages
   }
 
-  private fun extractReadingOrderLines(
-    glyphs: List<TextPosition>,
+  internal data class PdfGlyph(
+    val unicode: String,
+    val xDirAdj: Float,
+    val yDirAdj: Float,
+    val widthDirAdj: Float,
+    val heightDir: Float,
+    val fontSizeInPt: Float = 10f,
+    val widthOfSpace: Float = 0f,
+    val fontName: String = "",
+    val isBold: Boolean = isBoldFontName(fontName),
+  )
+
+  private data class IndexedGlyph(
+    val glyph: PdfGlyph,
+    val streamOrder: Int,
+  )
+
+  private class BaseRow(first: IndexedGlyph) {
+    val baseGlyphs = mutableListOf(first)
+    val attachedMarks = mutableListOf<IndexedGlyph>()
+    private val sortedYs = mutableListOf(first.glyph.yDirAdj)
+    private val heights = mutableListOf<Float>().apply {
+      if (first.glyph.heightDir > 0f) add(first.glyph.heightDir)
+    }
+
+    fun addBase(item: IndexedGlyph) {
+      baseGlyphs.add(item)
+      sortedYs.add(item.glyph.yDirAdj)
+      if (item.glyph.heightDir > 0f) {
+        heights.add(item.glyph.heightDir)
+      }
+    }
+
+    // sortedByYThenX inserts yDirAdj monotonically, so the middle element is the running median.
+    fun anchorY(): Float = sortedYs[sortedYs.size / 2]
+
+    fun medianHeight(fallback: Float): Float {
+      if (heights.isEmpty()) return fallback
+      val sorted = heights.sorted()
+      return sorted[sorted.size / 2]
+    }
+  }
+
+  private data class GlyphCluster(
+    val base: IndexedGlyph,
+    val marks: MutableList<IndexedGlyph>,
+    val text: String,
+    val minX: Float,
+    val maxX: Float,
+    val widthOfSpace: Float,
+    val fontSizeInPt: Float,
+    val isBold: Boolean,
+  )
+
+  internal fun extractLinesFromGlyphs(
+    glyphs: List<PdfGlyph>,
     pageWidth: Float,
-    skipTopLines: Int,
-    skipBottomLines: Int,
+    skipTopLines: Int = 0,
+    skipBottomLines: Int = 0,
     outlineTitles: Set<String> = emptySet(),
   ): List<String> {
     if (glyphs.isEmpty()) return emptyList()
 
+    val baseHeights =
+      glyphs.mapNotNull { g ->
+        if (g.unicode.any { !it.isWhitespace() } && !isCombiningMarkGlyph(g.unicode) && g.heightDir > 0f) {
+          g.heightDir
+        } else {
+          null
+        }
+      }.sorted()
+    val medianBaseHeight = if (baseHeights.isNotEmpty()) baseHeights[baseHeights.size / 2] else 0f
+
     val bodyFontSizes =
       glyphs.mapNotNull { g ->
-        if (g.unicode.any { !it.isWhitespace() } && g.fontSizeInPt > 0f) g.fontSizeInPt else null
+        if (g.unicode.any { !it.isWhitespace() } && !isCombiningMarkGlyph(g.unicode) && g.fontSizeInPt > 0f) {
+          g.fontSizeInPt
+        } else {
+          null
+        }
       }.sorted()
     val bodyMedianFontSizePt =
       if (bodyFontSizes.size >= MIN_BODY_GLYPHS_FOR_FONT_HEADING) {
@@ -408,89 +505,360 @@ object PdfCleanExtractor {
         0f
       }
 
-    val sortedByYThenX =
-      glyphs.sortedWith(compareBy<TextPosition> { it.yDirAdj }.thenBy { it.xDirAdj })
+    val indexed = glyphs.mapIndexedNotNull { idx, g ->
+      if (g.unicode.isBlank()) null else IndexedGlyph(g, idx)
+    }
+    if (indexed.isEmpty()) return emptyList()
 
-    val rows = mutableListOf<MutableList<TextPosition>>()
-    for (glyph in sortedByYThenX) {
+    val baseGlyphs = mutableListOf<IndexedGlyph>()
+    val markGlyphs = mutableListOf<IndexedGlyph>()
+    for (item in indexed) {
+      if (isMarkOrTinyOrphan(item.glyph, medianBaseHeight)) {
+        markGlyphs.add(item)
+      } else {
+        baseGlyphs.add(item)
+      }
+    }
+    // Never emit phantom rows for marks alone when a page has zero real base glyphs.
+    if (baseGlyphs.isEmpty()) return emptyList()
+
+    val sortedBase =
+      baseGlyphs.sortedWith(
+        compareBy<IndexedGlyph> { it.glyph.yDirAdj }
+          .thenBy { it.glyph.xDirAdj }
+          .thenBy { it.streamOrder },
+      )
+
+    val rows = mutableListOf<BaseRow>()
+    for (item in sortedBase) {
       val currentRow = rows.lastOrNull()
       if (currentRow == null) {
-        rows.add(mutableListOf(glyph))
+        rows.add(BaseRow(item))
       } else {
-        val rowY = currentRow.first().yDirAdj
-        val tolerance = maxOf(glyph.heightDir * 0.55f, currentRow.first().heightDir * 0.55f, 3.5f)
-        if (abs(glyph.yDirAdj - rowY) <= tolerance) {
-          currentRow.add(glyph)
+        val rowY = currentRow.anchorY()
+        val refH = maxOf(item.glyph.heightDir, currentRow.medianHeight(medianBaseHeight), medianBaseHeight)
+        val tolerance = maxOf(refH * 0.55f, 3.5f)
+        if (abs(item.glyph.yDirAdj - rowY) <= tolerance) {
+          currentRow.addBase(item)
         } else {
-          rows.add(mutableListOf(glyph))
+          rows.add(BaseRow(item))
         }
       }
     }
 
+    for (mark in markGlyphs) {
+      val targetRow = findBestRowForMark(mark.glyph, rows, medianBaseHeight)
+      targetRow?.attachedMarks?.add(mark)
+    }
+
     val segments = mutableListOf<TextSegment>()
     for (row in rows) {
-      row.sortBy { it.xDirAdj }
+      val orderedBases =
+        row.baseGlyphs.sortedWith(
+          compareBy<IndexedGlyph> { it.glyph.xDirAdj }.thenBy { it.streamOrder },
+        )
       val avgFontSize =
-        row.map { it.fontSizeInPt }.filter { it > 0f }.average().takeIf { !it.isNaN() }?.toFloat()
-          ?: 10f
-      val columnGapThreshold = maxOf(avgFontSize * 2.2f, pageWidth * 0.04f)
+        orderedBases.map { it.glyph.fontSizeInPt }
+          .filter { it > 0f }
+          .average()
+          .takeIf { !it.isNaN() }
+          ?.toFloat() ?: 10f
+      val lineH = maxOf(row.medianHeight(medianBaseHeight), medianBaseHeight, avgFontSize, 8f)
+      val clusters = buildRowClusters(orderedBases, row.attachedMarks, lineH)
+      if (clusters.isEmpty()) continue
 
-      val rowSegments = mutableListOf<MutableList<TextPosition>>()
-      for (glyph in row) {
+      val columnGapThreshold = maxOf(avgFontSize * 2.2f, pageWidth * 0.04f)
+      val rowSegments = mutableListOf<MutableList<GlyphCluster>>()
+      for (cluster in clusters) {
         val active = rowSegments.lastOrNull()
         if (active == null) {
-          rowSegments.add(mutableListOf(glyph))
+          rowSegments.add(mutableListOf(cluster))
         } else {
           val prev = active.last()
-          val gap = glyph.xDirAdj - (prev.xDirAdj + prev.widthDirAdj)
+          val gap = cluster.minX - prev.maxX
           if (gap > columnGapThreshold) {
-            rowSegments.add(mutableListOf(glyph))
+            rowSegments.add(mutableListOf(cluster))
           } else {
-            active.add(glyph)
+            active.add(cluster)
           }
         }
       }
 
-      for (segGlyphs in rowSegments) {
-        val text = buildSegmentText(segGlyphs, avgFontSize).trim()
-        if (text.isNotEmpty()) {
-          val minX = segGlyphs.first().xDirAdj
-          val lastGlyph = segGlyphs.last()
-          val maxX = lastGlyph.xDirAdj + lastGlyph.widthDirAdj
-          val avgY = segGlyphs.map { it.yDirAdj }.average().toFloat()
-          val segFontSize =
-            segGlyphs.mapNotNull { g ->
-              if (g.unicode.any { !it.isWhitespace() } && g.fontSizeInPt > 0f) g.fontSizeInPt else null
-            }.average().takeIf { !it.isNaN() }?.toFloat() ?: avgFontSize
-          segments.add(
-            TextSegment(
-              minX = minX,
-              maxX = maxX,
-              y = avgY,
-              text = text,
-              fontSizeInPt = segFontSize,
-            ),
-          )
+      for (segClusters in rowSegments) {
+        val text = buildClusterSegmentText(segClusters, avgFontSize).trim()
+        if (text.isEmpty() || text.none { !isMarkChar(it) && Character.isLetterOrDigit(it) || it in "-–—*•" }) {
+          continue
         }
+        val minX = segClusters.first().minX
+        val maxX = segClusters.last().maxX
+        val avgY = segClusters.map { it.base.glyph.yDirAdj }.average().toFloat()
+        val segFontSize =
+          segClusters.mapNotNull { c ->
+            if (c.fontSizeInPt > 0f) c.fontSizeInPt else null
+          }.average().takeIf { !it.isNaN() }?.toFloat() ?: avgFontSize
+        val boldCount = segClusters.count { it.isBold }
+        val isBoldSeg = segClusters.isNotEmpty() && boldCount * 5 >= segClusters.size * 4
+        val baseAlnumCount = text.count { !isMarkChar(it) && Character.isLetterOrDigit(it) }
+        segments.add(
+          TextSegment(
+            minX = minX,
+            maxX = maxX,
+            y = avgY,
+            text = text,
+            fontSizeInPt = segFontSize,
+            isBold = isBoldSeg,
+            baseLetterOrDigitCount = baseAlnumCount,
+          ),
+        )
       }
     }
 
     if (segments.isEmpty()) return emptyList()
 
     val orderedSegments = sortColumnsReadingOrder(segments, pageWidth)
-    val lines =
-      orderedSegments.map { seg ->
-        formatPdfHeadingLine(
-          line = seg.text,
-          lineFontSizePt = seg.fontSizeInPt,
-          bodyMedianFontSizePt = bodyMedianFontSizePt,
-          outlineTitles = outlineTitles,
+    val lines = ArrayList<String>(orderedSegments.size)
+    var i = 0
+    while (i < orderedSegments.size) {
+      val seg = orderedSegments[i]
+      val mergedOutline =
+        if (outlineTitles.isNotEmpty()) {
+          tryMergeWrappedOutlineHeading(orderedSegments, i, outlineTitles)
+        } else {
+          null
+        }
+      if (mergedOutline != null) {
+        val (mergedText, consumedCount) = mergedOutline
+        lines.add("# $mergedText")
+        i += consumedCount
+      } else {
+        lines.add(
+          formatPdfHeadingLine(
+            line = seg.text,
+            lineFontSizePt = seg.fontSizeInPt,
+            bodyMedianFontSizePt = bodyMedianFontSizePt,
+            outlineTitles = outlineTitles,
+            isBoldLine = seg.isBold,
+          ),
         )
+        i++
       }
+    }
 
     val startIdx = skipTopLines.coerceAtMost(lines.size)
     val endIdx = (lines.size - skipBottomLines).coerceAtLeast(startIdx)
     return lines.subList(startIdx, endIdx)
+  }
+
+  private fun tryMergeWrappedOutlineHeading(
+    orderedSegments: List<TextSegment>,
+    startIndex: Int,
+    outlineTitles: Set<String>,
+  ): Pair<String, Int>? {
+    val first = orderedSegments[startIndex]
+    val firstTrimmed = first.text.trim()
+    val firstKey = normalizeHeadingKey(firstTrimmed)
+    if (firstKey.isEmpty() || firstKey in outlineTitles) return null
+    if (firstKey.length < 6 || !firstKey.contains(' ')) return null
+    if (outlineTitles.none { it.startsWith("$firstKey ") }) return null
+
+    var combined = firstTrimmed
+    for (extra in 1..2) {
+      val next = orderedSegments.getOrNull(startIndex + extra) ?: break
+      val nextText = next.text.trim()
+      if (nextText.isEmpty()) break
+      combined = "$combined $nextText"
+      val combinedKey = normalizeHeadingKey(combined)
+      if (combinedKey in outlineTitles && combined.length <= MAX_OUTLINE_TITLE_CHARS) {
+        return combined to (extra + 1)
+      }
+      if (outlineTitles.none { it.startsWith("$combinedKey ") }) break
+    }
+    return null
+  }
+
+  private fun findBestRowForMark(
+    mark: PdfGlyph,
+    rows: List<BaseRow>,
+    medianBaseHeight: Float,
+  ): BaseRow? {
+    var bestRow: BaseRow? = null
+    var bestScore = Float.MAX_VALUE
+    val mLeft = mark.xDirAdj
+    val mRight = mark.xDirAdj + mark.widthDirAdj
+    val isAbove = isAboveBaselineMark(mark.unicode)
+    val isBelow = isBelowBaselineMark(mark.unicode)
+
+    for (row in rows) {
+      val rowY = row.anchorY()
+      val lineH = maxOf(row.medianHeight(medianBaseHeight), medianBaseHeight, mark.fontSizeInPt, 8f)
+      if (mark.yDirAdj < rowY - lineH * 1.15f || mark.yDirAdj > rowY + lineH * 0.65f) {
+        continue
+      }
+
+      var minHorizDist = Float.MAX_VALUE
+      for (item in row.baseGlyphs) {
+        val bLeft = item.glyph.xDirAdj
+        val bRight = item.glyph.xDirAdj + item.glyph.widthDirAdj
+        val d =
+          when {
+            mRight < bLeft -> bLeft - mRight
+            mLeft > bRight -> mLeft - bRight
+            else -> 0f
+          }
+        if (d < minHorizDist) {
+          minHorizDist = d
+          if (d == 0f) break
+        }
+      }
+      if (minHorizDist > lineH * 3.0f) continue
+
+      val bodyTop = rowY - lineH * 0.65f
+      val bodyBottom = rowY + lineH * 0.15f
+      val vDist =
+        when {
+          mark.yDirAdj < bodyTop -> bodyTop - mark.yDirAdj
+          mark.yDirAdj > bodyBottom -> mark.yDirAdj - bodyBottom
+          else -> 0f
+        }
+      val sidePenalty =
+        when {
+          isAbove && mark.yDirAdj > rowY + lineH * 0.05f -> lineH * 0.55f
+          isBelow && mark.yDirAdj < rowY - lineH * 0.25f -> lineH * 0.55f
+          else -> 0f
+        }
+      val score = vDist + sidePenalty + minHorizDist * 2.0f
+      if (score < bestScore) {
+        bestScore = score
+        bestRow = row
+      }
+    }
+    return bestRow
+  }
+
+  private fun buildRowClusters(
+    orderedBases: List<IndexedGlyph>,
+    attachedMarks: List<IndexedGlyph>,
+    lineH: Float,
+  ): List<GlyphCluster> {
+    if (orderedBases.isEmpty()) return emptyList()
+    val marksByBaseIdx = Array(orderedBases.size) { mutableListOf<IndexedGlyph>() }
+    val tol = maxOf(lineH * 0.18f, 1.5f)
+
+    for (markItem in attachedMarks) {
+      val mark = markItem.glyph
+      val markCenter = mark.xDirAdj + mark.widthDirAdj * 0.5f
+
+      // Handle visually-reordered left-drawn 'ि' (\u093F) cleanly without stealing logical '\u093F' from a preceding consonant.
+      if (mark.unicode == "\u093F") {
+        val rightIdx = orderedBases.indexOfFirst { it.glyph.xDirAdj >= mark.xDirAdj - mark.widthDirAdj * 0.25f }
+        if (rightIdx >= 0) {
+          val rightBase = orderedBases[rightIdx]
+          val gapToRight = rightBase.glyph.xDirAdj - (mark.xDirAdj + mark.widthDirAdj)
+          val leftBase = orderedBases.getOrNull(rightIdx - 1)
+          val leftEnd = leftBase?.let { it.glyph.xDirAdj + it.glyph.widthDirAdj } ?: Float.NEGATIVE_INFINITY
+          val gapFromLeft = mark.xDirAdj - leftEnd
+          val rightIsDevConsonant = startsWithDevanagariConsonant(rightBase.glyph.unicode)
+          val leftIsDev = leftBase != null && containsDevanagariChar(leftBase.glyph.unicode)
+          val visuallyReorderedBeforeRight =
+            rightIsDevConsonant &&
+              gapToRight <= lineH * 0.28f &&
+              (leftBase == null || !leftIsDev || gapFromLeft > lineH * 0.08f)
+          if (visuallyReorderedBeforeRight) {
+            marksByBaseIdx[rightIdx].add(markItem)
+            continue
+          }
+        }
+      }
+
+      var chosenIdx = -1
+      var bestOverlapDist = Float.MAX_VALUE
+      for (i in orderedBases.indices) {
+        val b = orderedBases[i].glyph
+        val bStart = b.xDirAdj - tol
+        val bEnd = b.xDirAdj + b.widthDirAdj + tol
+        if (markCenter in bStart..bEnd) {
+          val bCenter = b.xDirAdj + b.widthDirAdj * 0.5f
+          val d = abs(markCenter - bCenter)
+          if (d <= bestOverlapDist) {
+            bestOverlapDist = d
+            chosenIdx = i
+          }
+        }
+      }
+      if (chosenIdx < 0) {
+        // Prefer nearest preceding base glyph on the row, otherwise first base glyph.
+        var precedingIdx = -1
+        for (i in orderedBases.indices) {
+          if (orderedBases[i].glyph.xDirAdj <= mark.xDirAdj) {
+            precedingIdx = i
+          } else {
+            break
+          }
+        }
+        chosenIdx = if (precedingIdx >= 0) precedingIdx else 0
+      }
+      marksByBaseIdx[chosenIdx].add(markItem)
+    }
+
+    return orderedBases.mapIndexed { idx, baseItem ->
+      val marks = marksByBaseIdx[idx]
+      marks.sortWith(compareBy<IndexedGlyph> { devanagariMarkRank(it.glyph.unicode) }.thenBy { it.streamOrder })
+      val b = baseItem.glyph
+      val combinedText =
+        if (marks.isEmpty()) b.unicode
+        else buildString {
+          append(b.unicode)
+          for (m in marks) append(m.glyph.unicode)
+        }
+      var minX = b.xDirAdj
+      var maxX = b.xDirAdj + b.widthDirAdj
+      for (m in marks) {
+        if (m.glyph.xDirAdj < minX) minX = m.glyph.xDirAdj
+        val mEnd = m.glyph.xDirAdj + m.glyph.widthDirAdj
+        if (mEnd > maxX) maxX = mEnd
+      }
+      GlyphCluster(
+        base = baseItem,
+        marks = marks,
+        text = combinedText,
+        minX = minX,
+        maxX = maxX,
+        widthOfSpace = b.widthOfSpace,
+        fontSizeInPt = b.fontSizeInPt,
+        isBold = b.isBold,
+      )
+    }
+  }
+
+  private fun buildClusterSegmentText(clusters: List<GlyphCluster>, fallbackFontSize: Float): String {
+    val sb = StringBuilder(clusters.size * 2 + 8)
+    var prev: GlyphCluster? = null
+    for (cluster in clusters) {
+      val text = cluster.text
+      if (text.isEmpty()) continue
+      if (prev != null) {
+        val gap = cluster.minX - prev.maxX
+        val bothDevanagari =
+          endsWithDevanagariChar(prev.text) && startsWithDevanagariChar(text)
+        val shouldJoinWithoutSpace =
+          bothDevanagari &&
+            (prev.text.endsWith('\u094D') || gap <= maxOf(fallbackFontSize * 0.22f, prev.widthOfSpace * 0.55f))
+        if (!shouldJoinWithoutSpace) {
+          val spaceThreshold =
+            if (prev.widthOfSpace > 0f) {
+              minOf(prev.widthOfSpace * 0.45f, fallbackFontSize * 0.3f)
+            } else {
+              fallbackFontSize * 0.18f
+            }
+          if (gap > spaceThreshold && !sb.endsWith(" ") && !text.startsWith(" ")) {
+            sb.append(' ')
+          }
+        }
+      }
+      sb.append(text)
+      prev = cluster
+    }
+    return sb.toString()
   }
 
   private fun extractOutlineTitlesByPage(document: PDDocument): Map<Int, Set<String>> {
@@ -501,15 +869,21 @@ object PdfCleanExtractor {
 
     fun walk(startItem: PDOutlineItem?, depth: Int) {
       var item = startItem
-      while (item != null && depth <= MAX_OUTLINE_DEPTH && seenCount < MAX_OUTLINE_ITEMS) {
+      while (item != null && depth <= MAX_OUTLINE_DEPTH_SAFETY && seenCount < MAX_OUTLINE_ITEMS) {
         if (visited.put(item, true) != null) break
         seenCount++
-        val title = runCatching { item.title?.trim() }.getOrNull()
-        if (!title.isNullOrEmpty() && title.length <= MAX_HEADING_CHARS) {
+        val rawTitle = runCatching { item.title?.trim() }.getOrNull()
+        if (!rawTitle.isNullOrEmpty()) {
+          val cappedTitle =
+            if (rawTitle.length > MAX_OUTLINE_TITLE_CHARS) {
+              rawTitle.take(MAX_OUTLINE_TITLE_CHARS).trim()
+            } else {
+              rawTitle
+            }
           val page = runCatching { item.findDestinationPage(document) }.getOrNull()
           val pageIdx = if (page != null) document.pages.indexOf(page) else -1
-          if (pageIdx >= 0) {
-            result.getOrPut(pageIdx + 1) { HashSet() }.add(normalizeHeadingKey(title))
+          if (pageIdx >= 0 && cappedTitle.isNotEmpty()) {
+            result.getOrPut(pageIdx + 1) { HashSet() }.add(normalizeHeadingKey(cappedTitle))
           }
         }
         walk(runCatching { item.firstChild }.getOrNull(), depth + 1)
@@ -532,34 +906,105 @@ object PdfCleanExtractor {
     lineFontSizePt: Float,
     bodyMedianFontSizePt: Float,
     outlineTitles: Set<String> = emptySet(),
+    isBoldLine: Boolean = false,
   ): String {
     val trimmed = line.trim()
     if (trimmed.isEmpty()) return ""
     if (trimmed.startsWith("#")) return trimmed
-    if (trimmed.length > MAX_HEADING_CHARS) return trimmed
+    if (trimmed.length > MAX_OUTLINE_TITLE_CHARS) return trimmed
     if (TextCleanupHelper.standalonePageNumberRegex.matches(trimmed)) return trimmed
     if (TextCleanupHelper.sceneDividerRegex.matches(trimmed)) return trimmed
-    if (trimmed.none { it.isLetter() }) return trimmed
+    // Skip mark-only / non-alphanumeric phantom lines containing no real base letter or digit.
+    if (trimmed.none { !isMarkChar(it) && it.isLetter() }) return trimmed
     if (trimmed.endsWith(',') || trimmed.endsWith(';')) return trimmed
 
+    val normalizedLine = normalizeHeadingKey(trimmed)
     val matchesOutline =
-      outlineTitles.isNotEmpty() && normalizeHeadingKey(trimmed) in outlineTitles
-    val matchesChapterPattern =
-      !trimmed.endsWith('.') && pdfChapterPatternRegex.containsMatchIn(trimmed)
+      outlineTitles.isNotEmpty() &&
+        outlineTitles.any { key ->
+          key == normalizedLine ||
+            (normalizedLine.length >= 10 && normalizedLine.contains(' ') && key.startsWith("$normalizedLine "))
+        }
+    if (matchesOutline) {
+      return "# $trimmed"
+    }
+
+    if (trimmed.length > MAX_HEADING_CHARS) return trimmed
+
     val wordCount = trimmed.split(whitespaceRegex).count { it.isNotEmpty() }
+    val hasSentenceTerminator = endsWithSentenceOrDanda(trimmed)
+
+    val matchesRomanHeading =
+      standaloneRomanOnlyRegex.matches(trimmed) ||
+        (!hasSentenceTerminator && wordCount <= 9 && romanWithTitleRegex.matches(trimmed))
+
+    val matchesNumberedHeading =
+      !hasSentenceTerminator &&
+        wordCount in 2..9 &&
+        isValidNumberedHeading(trimmed)
+
+    val matchesChapterPattern =
+      !hasSentenceTerminator &&
+        pdfChapterPatternRegex.containsMatchIn(trimmed)
+
     val isLargerFontHeading =
       bodyMedianFontSizePt > 0f &&
         lineFontSizePt >= bodyMedianFontSizePt * HEADING_FONT_RATIO &&
         trimmed.length >= 2 &&
         wordCount <= 12 &&
-        !trimmed.endsWith('.')
+        !hasSentenceTerminator
 
-    return if (matchesOutline || matchesChapterPattern || isLargerFontHeading) {
+    val isSameSizeBoldHeading =
+      isBoldLine &&
+        bodyMedianFontSizePt > 0f &&
+        lineFontSizePt >= bodyMedianFontSizePt * 0.95f &&
+        trimmed.length in 3..MAX_BOLD_HEADING_CHARS &&
+        wordCount in 1..8 &&
+        !hasSentenceTerminator &&
+        !trimmed.endsWith(':') &&
+        !trimmed.first().isLowerCase() &&
+        !looksLikeTableOrFragment(trimmed)
+
+    return if (matchesChapterPattern ||
+      matchesRomanHeading ||
+      matchesNumberedHeading ||
+      isLargerFontHeading ||
+      isSameSizeBoldHeading
+    ) {
       "# $trimmed"
     } else {
       trimmed
     }
   }
+
+  private fun isValidNumberedHeading(trimmed: String): Boolean {
+    val match = numberedHeadingRegex.matchEntire(trimmed) ?: return false
+    val num = match.groupValues[1].toIntOrNull() ?: return false
+    if (num !in 1..199) return false
+    val title = match.groupValues[2].trim()
+    if (title.none { !isMarkChar(it) && it.isLetter() }) return false
+    if (title.startsWith("page ", ignoreCase = true) || title.startsWith("pp.", ignoreCase = true)) {
+      return false
+    }
+    return !looksLikeTableOrFragment(title)
+  }
+
+  private fun looksLikeTableOrFragment(text: String): Boolean {
+    if (text.contains('\t') || text.contains('|') || text.contains('=')) return true
+    if (text.contains("  ")) return true
+    val letters = text.count { !isMarkChar(it) && it.isLetter() }
+    val digits = text.count { it.isDigit() }
+    return letters == 0 || digits > letters
+  }
+
+  private fun endsWithSentenceOrDanda(trimmed: String): Boolean =
+    trimmed.endsWith('.') ||
+      trimmed.endsWith('?') ||
+      trimmed.endsWith('!') ||
+      trimmed.endsWith(',') ||
+      trimmed.endsWith(';') ||
+      trimmed.endsWith('।') ||
+      trimmed.endsWith('॥')
 
   private fun sortColumnsReadingOrder(
     segments: List<TextSegment>,
@@ -582,7 +1027,9 @@ object PdfCleanExtractor {
       }
     }
 
-    val isTwoColumn = left.size >= 3 && right.size >= 3
+    val substantialLeftCount = left.count { isSubstantialColumnSegment(it) }
+    val substantialRightCount = right.count { isSubstantialColumnSegment(it) }
+    val isTwoColumn = substantialLeftCount >= 3 && substantialRightCount >= 3
     if (!isTwoColumn) {
       return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
     }
@@ -601,29 +1048,85 @@ object PdfCleanExtractor {
     }
   }
 
-  private fun buildSegmentText(glyphs: List<TextPosition>, fallbackFontSize: Float): String {
-    val sb = StringBuilder(glyphs.size + 8)
-    var prev: TextPosition? = null
-    for (glyph in glyphs) {
-      val unicode = glyph.unicode
-      if (unicode.isEmpty()) continue
-      if (prev != null) {
-        val gap = glyph.xDirAdj - (prev.xDirAdj + prev.widthDirAdj)
-        val spaceThreshold =
-          if (prev.widthOfSpace > 0f) {
-            minOf(prev.widthOfSpace * 0.45f, fallbackFontSize * 0.3f)
-          } else {
-            fallbackFontSize * 0.18f
-          }
-        if (gap > spaceThreshold && !sb.endsWith(" ") && !unicode.startsWith(" ")) {
-          sb.append(' ')
-        }
-      }
-      sb.append(unicode)
-      prev = glyph
+  private fun isSubstantialColumnSegment(seg: TextSegment): Boolean =
+    seg.baseLetterOrDigitCount >= 2 && seg.text.length >= 3
+
+  private fun isBoldFontName(fontName: String): Boolean =
+    fontName.isNotEmpty() && boldFontNameRegex.containsMatchIn(fontName)
+
+  private fun isMarkChar(ch: Char): Boolean {
+    val c = ch.code
+    if (c in 0x0900..0x0903 || c in 0x093A..0x094F || c in 0x0951..0x0957 || c in 0x0962..0x0963) {
+      return true
     }
-    return sb.toString()
+    val type = Character.getType(ch)
+    return type == Character.NON_SPACING_MARK.toInt() ||
+      type == Character.COMBINING_SPACING_MARK.toInt() ||
+      type == Character.ENCLOSING_MARK.toInt()
   }
+
+  private fun isCombiningMarkGlyph(unicode: String): Boolean {
+    var hasNonSpace = false
+    for (ch in unicode) {
+      if (ch.isWhitespace()) continue
+      hasNonSpace = true
+      if (!isMarkChar(ch)) return false
+    }
+    return hasNonSpace
+  }
+
+  private fun isMarkOrTinyOrphan(glyph: PdfGlyph, medianBaseHeight: Float): Boolean {
+    if (isCombiningMarkGlyph(glyph.unicode)) return true
+    if (medianBaseHeight <= 0f || glyph.heightDir <= 0f || glyph.heightDir >= medianBaseHeight * 0.42f) {
+      return false
+    }
+    return glyph.unicode.none {
+      !isMarkChar(it) && (Character.isLetterOrDigit(it) || it in ".,;:!?।॥-–—\"'()[]/")
+    }
+  }
+
+  private fun isAboveBaselineMark(unicode: String): Boolean =
+    unicode.any { ch ->
+      val c = ch.code
+      c in 0x0900..0x0902 || c == 0x093A || c in 0x0945..0x094C || c in 0x0951..0x0954
+    }
+
+  private fun isBelowBaselineMark(unicode: String): Boolean =
+    unicode.any { ch ->
+      val c = ch.code
+      c == 0x093C || c in 0x0941..0x0944 || c == 0x094D || c in 0x0956..0x0957 || c in 0x0962..0x0963
+    }
+
+  private fun devanagariMarkRank(unicode: String): Int {
+    val ch = unicode.firstOrNull { !it.isWhitespace() } ?: return 4
+    val c = ch.code
+    return when {
+      c == 0x093C -> 0
+      c == 0x094D -> 1
+      c in 0x093A..0x093B ||
+        c in 0x093E..0x094C ||
+        c in 0x094E..0x094F ||
+        c in 0x0955..0x0957 ||
+        c in 0x0962..0x0963 -> 2
+      c in 0x0900..0x0903 || c in 0x0951..0x0954 -> 3
+      else -> 4
+    }
+  }
+
+  private fun startsWithDevanagariConsonant(unicode: String): Boolean {
+    val first = unicode.firstOrNull { !it.isWhitespace() } ?: return false
+    val c = first.code
+    return c in 0x0915..0x0939 || c in 0x0958..0x095F
+  }
+
+  private fun containsDevanagariChar(unicode: String): Boolean =
+    unicode.any { it.code in 0x0900..0x097F }
+
+  private fun startsWithDevanagariChar(unicode: String): Boolean =
+    unicode.firstOrNull()?.code?.let { it in 0x0900..0x097F } == true
+
+  private fun endsWithDevanagariChar(unicode: String): Boolean =
+    unicode.lastOrNull()?.code?.let { it in 0x0900..0x097F } == true
 
   private data class TextSegment(
     val minX: Float,
@@ -631,6 +1134,8 @@ object PdfCleanExtractor {
     val y: Float,
     val text: String,
     val fontSizeInPt: Float = 0f,
+    val isBold: Boolean = false,
+    val baseLetterOrDigitCount: Int = 0,
   )
 
   private class GlyphCollectorStripper : PDFTextStripper() {

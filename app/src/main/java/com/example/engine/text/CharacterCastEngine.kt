@@ -440,9 +440,9 @@ class CharacterCastEngine {
     val isV1 = numSpeakers >= 50
     val defaults =
       if (gender == GenderHint.FEMALE) {
-        if (isV1) listOf(3, 2, 7, 23) else listOf(0, 1, 3, 4) // af_heart, af_bella, af_nova, bf_lily
+        if (isV1) listOf(3, 2, 21, 9, 1) else listOf(0, 1, 7, 3) // af_heart, af_bella, bf_emma, af_sarah, af_aoede
       } else {
-        if (isV1) listOf(11, 17, 26, 27) else listOf(5, 6, 9, 10) // am_adam, am_onyx, bm_george, bm_lewis
+        if (isV1) listOf(16, 14, 18, 26, 25) else listOf(6, 9) // am_michael, am_fenrir, am_puck, bm_george, bm_fable
       }
 
     val leadOverride = if (gender == GenderHint.FEMALE) castConfig.femaleLeadSid else castConfig.maleLeadSid
@@ -555,14 +555,14 @@ class CharacterCastEngine {
       listOf(
         CastVoicePreset("af_heart"),
         CastVoicePreset("af_bella"),
-        CastVoicePreset("af_nova", fallbackV019Key = "af_sarah"),
         CastVoicePreset("bf_emma"),
-        CastVoicePreset("bf_lily", fallbackV019Key = "bf_isabella"),
-        CastVoicePreset("am_adam"),
+        CastVoicePreset("af_sarah"),
+        CastVoicePreset("af_aoede", fallbackV019Key = "af_bella"),
         CastVoicePreset("am_michael"),
-        CastVoicePreset("am_onyx", fallbackV019Key = "am_adam"),
+        CastVoicePreset("am_fenrir", fallbackV019Key = "am_michael"),
+        CastVoicePreset("am_puck", fallbackV019Key = "am_michael"),
         CastVoicePreset("bm_george"),
-        CastVoicePreset("bm_lewis"),
+        CastVoicePreset("bm_fable", fallbackV019Key = "bm_george"),
       )
 
     fun isFullCastSuggested(readingStyle: ReadingStyle): Boolean =
@@ -593,7 +593,7 @@ class CharacterCastEngine {
         when (role) {
           CastRole.NARRATOR -> if (isV1) 21 else 7 // bf_emma
           CastRole.FEMALE_LEAD -> if (isV1) 3 else 0 // af_heart
-          CastRole.MALE_LEAD -> if (isV1) 11 else 5 // am_adam
+          CastRole.MALE_LEAD -> if (isV1) 16 else 6 // am_michael
           CastRole.SUPPORTING_FEMALE -> if (isV1) 2 else 1 // af_bella
           CastRole.SUPPORTING_MALE -> if (isV1) 26 else 9 // bm_george
         }

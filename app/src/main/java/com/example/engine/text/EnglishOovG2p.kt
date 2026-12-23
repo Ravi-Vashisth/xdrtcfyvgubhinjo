@@ -30,7 +30,7 @@ object EnglishOovG2p {
 
   private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
   private val whitespaceRegex = Regex("""\s+""")
-  private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\-][A-Za-z0-9]+)*""")
+  private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\u2019\-][A-Za-z0-9]+)*""")
   private val alphaDigitBoundaryRegex = Regex("""(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])""")
   private val uppercaseShortAcronymRegex = Regex("""^[A-Z]{2,5}$""")
   private val uppercaseConsonantAcronymRegex = Regex("""^[B-DF-HJ-NP-TV-XZ]{6,12}$""")
@@ -269,9 +269,10 @@ object EnglishOovG2p {
       return resolveDigitRun(token, lexicon)
     }
 
-    val lower = token.lowercase(Locale.ROOT)
+    val normalizedToken = if ('\u2019' in token) token.replace('\u2019', '\'') else token
+    val lower = normalizedToken.lowercase(Locale.ROOT)
     // 1. Direct lexicon hit
-    lexicon[lower]?.let { return TokenResolution(token, it, allNative = true) }
+    lexicon[lower]?.let { return TokenResolution(normalizedToken, it, allNative = true) }
 
     // 2. British -> US spelling rewrite
     britishToUs(lower, lexicon)?.let { (usWord, usIpa) ->
@@ -279,9 +280,9 @@ object EnglishOovG2p {
     }
 
     // 3. Uppercase acronym (2..5 letters, or >5 strictly vowel-less consonants) -> spaced letters
-    if (uppercaseShortAcronymRegex.matches(token) || uppercaseConsonantAcronymRegex.matches(token)) {
-      val letters = token.map { it.lowercaseChar() }
-      val spacedNative = token.toCharArray().joinToString(" ")
+    if (uppercaseShortAcronymRegex.matches(normalizedToken) || uppercaseConsonantAcronymRegex.matches(normalizedToken)) {
+      val letters = normalizedToken.map { it.lowercaseChar() }
+      val spacedNative = normalizedToken.toCharArray().joinToString(" ")
       var allLettersInLexicon = true
       val letterIpas =
         letters.map { ch ->
@@ -301,8 +302,8 @@ object EnglishOovG2p {
     }
 
     // 4. Hyphenated compound (e.g., well-known -> well known, ChatGPT-5 -> ChatGPT five)
-    if (token.contains('-')) {
-      val parts = token.split('-').filter { it.isNotEmpty() }
+    if (normalizedToken.contains('-')) {
+      val parts = normalizedToken.split('-').filter { it.isNotEmpty() }
       if (parts.size > 1) {
         val partResolutions = parts.map { resolveToken(it, lexicon) }
         return TokenResolution(
@@ -314,8 +315,8 @@ object EnglishOovG2p {
     }
 
     // 4b. Unhyphenated alphanumeric compound (e.g., ChatGPT5, B2B, 4G)
-    if (token.any { it.isDigit() } && token.any { it.isLetter() }) {
-      val parts = token.split(alphaDigitBoundaryRegex).filter { it.isNotEmpty() }
+    if (normalizedToken.any { it.isDigit() } && normalizedToken.any { it.isLetter() }) {
+      val parts = normalizedToken.split(alphaDigitBoundaryRegex).filter { it.isNotEmpty() }
       if (parts.size > 1) {
         val partResolutions = parts.map { resolveToken(it, lexicon) }
         return TokenResolution(
@@ -326,26 +327,55 @@ object EnglishOovG2p {
       }
     }
 
-    // 5. Possessive 's fallback check (base word in lexicon + /s/, /z/, or /ɪz/)
-    if (lower.endsWith("'s") && token.length > 2) {
-      val base = token.substring(0, token.length - 2)
-      val baseLower = base.lowercase(Locale.ROOT)
-      val baseIpa = lexicon[baseLower] ?: britishToUs(baseLower, lexicon)?.second
-      if (baseIpa != null) {
-        val suffixIpa = possessiveSuffixIpa(baseIpa)
-        return TokenResolution(
-          nativeText = token,
-          ipa = baseIpa + suffixIpa,
-          allNative = false, // route through IPA fallback since literal word's wasn't in lexicon
-        )
-      }
-    }
+    // 5. Possessives ('s/’s) & common contractions when base word is in-vocab -> stay on NativeText fast path.
+    resolvePossessiveOrContraction(normalizedToken, lower, lexicon)?.let { return it }
 
     // 6. Pure-Kotlin English / Indian-Romanized rule-based G2P fallback
     return TokenResolution(
-      nativeText = token,
-      ipa = wordToIpa(token),
+      nativeText = normalizedToken,
+      ipa = wordToIpa(normalizedToken),
       allNative = false,
+    )
+  }
+
+  private fun resolvePossessiveOrContraction(
+    normalizedToken: String,
+    lower: String,
+    lexicon: Map<String, String>,
+  ): TokenResolution? {
+    val matchedSuffix =
+      CONTRACTION_SUFFIXES.firstOrNull { suffix ->
+        lower.endsWith(suffix) && normalizedToken.length > suffix.length
+      } ?: return null
+
+    val base = normalizedToken.substring(0, normalizedToken.length - matchedSuffix.length)
+    val baseLower = base.lowercase(Locale.ROOT)
+    val directBaseIpa = lexicon[baseLower]
+    val britishBase = if (directBaseIpa == null) britishToUs(baseLower, lexicon) else null
+    val baseIpa = directBaseIpa ?: britishBase?.second ?: return null
+
+    // Guard irregular stems like won't/shan't/ain't where bare stem is not an English word or flips vowel.
+    if (matchedSuffix == "n't" && baseLower !in SAFE_NT_BASES) {
+      return null
+    }
+
+    val nativeBase = britishBase?.first ?: base
+    val canonicalSuffix = normalizedToken.substring(normalizedToken.length - matchedSuffix.length).lowercase(Locale.ROOT)
+    val suffixIpa =
+      when (matchedSuffix) {
+        "'s" -> possessiveSuffixIpa(baseIpa)
+        "'re" -> "r"
+        "'ve" -> "v"
+        "'ll" -> "l"
+        "'m" -> "m"
+        "'d" -> if (baseIpa.lastOrNull() in setOf('t', 'd')) "ɪd" else "d"
+        "n't" -> if (baseIpa.lastOrNull() in setOf('t', 'd', 'n', 's', 'z')) "ənt" else "nt"
+        else -> ""
+      }
+    return TokenResolution(
+      nativeText = nativeBase + canonicalSuffix,
+      ipa = baseIpa + suffixIpa,
+      allNative = true,
     )
   }
 
@@ -423,7 +453,7 @@ object EnglishOovG2p {
       return baseIpa + possessiveSuffixIpa(baseIpa)
     }
 
-    val word = lower.replace("'", "")
+    val word = lower.replace("'", "").replace("\u2019", "")
     val len = word.length
     val out = StringBuilder(len * 2)
     var i = 0
@@ -647,4 +677,8 @@ object EnglishOovG2p {
   private fun isVowel(ch: Char): Boolean = ch == 'a' || ch == 'e' || ch == 'i' || ch == 'o' || ch == 'u'
 
   private fun isConsonant(ch: Char): Boolean = ch in 'a'..'z' && !isVowel(ch)
+
+  private val CONTRACTION_SUFFIXES = listOf("n't", "'re", "'ve", "'ll", "'s", "'d", "'m")
+  private val SAFE_NT_BASES =
+    setOf("is", "are", "was", "were", "have", "has", "had", "do", "does", "did", "could", "would", "should", "might", "must", "need", "dare")
 }

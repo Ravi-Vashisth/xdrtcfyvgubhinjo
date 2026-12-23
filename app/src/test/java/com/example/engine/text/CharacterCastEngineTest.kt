@@ -158,4 +158,28 @@ class CharacterCastEngineTest {
     assertEquals(com.example.data.HindiVoiceEngine.SYSTEM_HI_IN, com.example.data.HindiVoiceEngine.fromStorageKey("UNKNOWN"))
     assertEquals(com.example.data.HindiVoiceEngine.KOKORO_BETA, com.example.data.HindiVoiceEngine.fromStorageKey("KOKORO_BETA"))
   }
+
+  @Test
+  fun castDefaultsAndPresetsUseTopGradedDistinctVoices() {
+    val narratorV1 = CharacterCastEngine.defaultSidForRole(CastRole.NARRATOR, 53)
+    val femaleLeadV1 = CharacterCastEngine.defaultSidForRole(CastRole.FEMALE_LEAD, 53)
+    val maleLeadV1 = CharacterCastEngine.defaultSidForRole(CastRole.MALE_LEAD, 53)
+    val supportFemaleV1 = CharacterCastEngine.defaultSidForRole(CastRole.SUPPORTING_FEMALE, 53)
+    val supportMaleV1 = CharacterCastEngine.defaultSidForRole(CastRole.SUPPORTING_MALE, 53)
+
+    assertEquals(21, narratorV1) // bf_emma
+    assertEquals(3, femaleLeadV1) // af_heart
+    assertEquals(16, maleLeadV1) // am_michael
+    assertEquals(2, supportFemaleV1) // af_bella
+    assertEquals(26, supportMaleV1) // bm_george
+    assertEquals(5, setOf(narratorV1, femaleLeadV1, maleLeadV1, supportFemaleV1, supportMaleV1).size)
+
+    assertEquals(6, CharacterCastEngine.defaultSidForRole(CastRole.MALE_LEAD, 11)) // am_michael on v0.19
+
+    val presetKeys = CharacterCastEngine.CAST_VOICE_PRESETS.map { it.key }
+    val avoided = setOf("am_adam", "am_santa", "bm_lewis", "af_jessica", "af_river", "am_echo", "am_eric", "am_liam", "am_onyx", "bf_alice", "bf_lily", "bm_daniel")
+    assertTrue(presetKeys.none { it in avoided })
+    // Ensure v0.19 fallback never maps any preset back to am_adam (5) or bm_lewis (10).
+    assertTrue(CharacterCastEngine.CAST_VOICE_PRESETS.map { it.speakerIdFor(11) }.none { it == 5 || it == 10 })
+  }
 }

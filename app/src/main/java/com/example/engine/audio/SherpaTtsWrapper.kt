@@ -1,6 +1,7 @@
 package com.example.engine.audio
 
 import android.content.res.AssetManager
+import android.util.Log
 import com.example.engine.text.EnglishOovG2p
 import com.example.engine.text.HindiDevanagariG2p
 import com.k2fsa.sherpa.onnx.GenerationConfig
@@ -12,6 +13,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.Closeable
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.roundToInt
@@ -45,6 +47,7 @@ class SherpaTtsWrapper : Closeable {
   private var offlineTts: OfflineTts? = null
   private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
   private var activeModelType: TtsModelType = TtsModelType.KOKORO
+  private var activeNumThreads: Int = 0
   private var cachedSupportedCodepoints: Set<Int>? = null
   private var cachedEnglishLexicon: Map<String, String> = emptyMap()
 
@@ -102,6 +105,7 @@ class SherpaTtsWrapper : Closeable {
         val instance = OfflineTts(assetManager = assetManager, config = ttsConfig)
         offlineTts = instance
         activeModelType = config.modelType
+        activeNumThreads = safeThreads
         cachedSampleRate = instance.sampleRate().takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
         cachedSupportedCodepoints = loadedCodepoints
         cachedEnglishLexicon = loadedLexicon
@@ -134,6 +138,8 @@ class SherpaTtsWrapper : Closeable {
           EnglishOovG2p.Resolution.NativeText(text)
         }
 
+      val startNs = System.nanoTime()
+      var synthMode = "native"
       val generatedSamples =
         when (resolution) {
           is EnglishOovG2p.Resolution.NativeText ->
@@ -145,6 +151,7 @@ class SherpaTtsWrapper : Closeable {
           is EnglishOovG2p.Resolution.PhonemeFallback -> {
             val combined = synthesizePhonemeChunksLocked(engine, resolution.chunks, safeSpeakerId, safeSpeed)
             if (combined != null && combined.isNotEmpty()) {
+              synthMode = "fallback"
               combined
             } else {
               try {
@@ -156,7 +163,15 @@ class SherpaTtsWrapper : Closeable {
           }
         }
 
-      floatSamplesToPcm(generatedSamples)
+      val pcm = floatSamplesToPcm(generatedSamples)
+      logKokoroRtf(
+        mode = synthMode,
+        chars = text.length,
+        startNs = startNs,
+        sampleRate = cachedSampleRate,
+        pcmSamples = pcm?.size ?: 0,
+      )
+      pcm
     }
   }
 
@@ -228,6 +243,7 @@ class SherpaTtsWrapper : Closeable {
           speed = safeSpeed,
           phonemeCodepoints = arrayOf(codepoints),
         )
+      val startNs = System.nanoTime()
       val generated =
         try {
           engine.generateWithConfig(text = "", config = genConfig)
@@ -235,7 +251,40 @@ class SherpaTtsWrapper : Closeable {
           return@withLock null
         }
 
-      floatSamplesToPcm(generated.samples)
+      val pcm = floatSamplesToPcm(generated.samples)
+      logKokoroRtf(
+        mode = "fallback",
+        chars = codepoints.size,
+        startNs = startNs,
+        sampleRate = cachedSampleRate,
+        pcmSamples = pcm?.size ?: 0,
+      )
+      pcm
+    }
+  }
+
+  private fun logKokoroRtf(
+    mode: String,
+    chars: Int,
+    startNs: Long,
+    sampleRate: Int,
+    pcmSamples: Int,
+  ) {
+    if (activeModelType != TtsModelType.KOKORO) return
+    val synthMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+    val safeRate = sampleRate.takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
+    val audioMs = if (pcmSamples > 0 && safeRate > 0) (pcmSamples * 1000L) / safeRate else 0L
+    val rtf =
+      if (audioMs > 0L) {
+        String.format(Locale.US, "%.2f", synthMs.toDouble() / audioMs.toDouble())
+      } else {
+        "0.00"
+      }
+    runCatching {
+      Log.i(
+        RTF_LOG_TAG,
+        "mode=$mode threads=$activeNumThreads chars=$chars synthMs=$synthMs audioMs=$audioMs rtf=$rtf",
+      )
     }
   }
 
@@ -279,11 +328,13 @@ class SherpaTtsWrapper : Closeable {
         current.release()
       } finally {
         offlineTts = null
+        activeNumThreads = 0
         cachedSampleRate = DEFAULT_SAMPLE_RATE
         cachedSupportedCodepoints = null
         cachedEnglishLexicon = emptyMap()
       }
     } else {
+      activeNumThreads = 0
       cachedSupportedCodepoints = null
       cachedEnglishLexicon = emptyMap()
     }
@@ -357,6 +408,7 @@ class SherpaTtsWrapper : Closeable {
     const val DEFAULT_HINDI_SPEAKER_ID = 31
     private const val MAX_SAFE_THREADS = 4
     private const val SHORT_MAX_FLOAT = 32767.0f
+    private const val RTF_LOG_TAG = "FolioRTF"
     internal const val SUB_CHUNK_FADE_MS = 5
     internal const val SUB_CHUNK_GAP_MS = 25L
 

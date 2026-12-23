@@ -116,14 +116,30 @@ object ReadingStyleEngine {
 
   val VOICE_OPTIONS: List<KokoroVoiceOption> =
     listOf(
-      "af_heart",
-      "af_bella",
-      "af_sarah",
-      "am_michael",
-      "am_adam",
-      "bf_emma",
-      "bm_george",
-    ).map { KokoroVoiceOption(it) }
+      KokoroVoiceOption("af_heart"),
+      KokoroVoiceOption("af_bella"),
+      KokoroVoiceOption("bf_emma"),
+      KokoroVoiceOption("am_michael"),
+      KokoroVoiceOption("am_puck", fallbackV019Key = "am_michael"),
+      KokoroVoiceOption("am_fenrir", fallbackV019Key = "am_michael"),
+      KokoroVoiceOption("bm_george"),
+      KokoroVoiceOption("bm_fable", fallbackV019Key = "bm_george"),
+      KokoroVoiceOption("af_sarah"),
+      KokoroVoiceOption("af_nicole"),
+    )
+
+  private val LEGACY_VOICE_KEY_FALLBACK: Map<String, String> =
+    mapOf("am_adam" to "am_michael")
+
+  /**
+   * Resolves a stored voice key safely against [VOICE_OPTIONS], remapping deprecated keys such as
+   * `"am_adam"` to `"am_michael"` and falling back to `"af_heart"` when unknown.
+   */
+  fun voiceOptionForKey(key: String?): KokoroVoiceOption {
+    val normalized = key?.trim()?.lowercase()
+    val targetKey = LEGACY_VOICE_KEY_FALLBACK[normalized] ?: normalized
+    return VOICE_OPTIONS.firstOrNull { it.key == targetKey } ?: VOICE_OPTIONS.first()
+  }
 
   /**
    * Fast 0ms heuristic classifying the opening ~1,500 chars into the best narration style.
@@ -185,17 +201,17 @@ object ReadingStyleEngine {
           if (voiceRole == VoiceRole.DIALOGUE) {
             if (isV1) 26 else 9 // bm_george
           } else {
-            if (isV1) 3 else 1 // af_heart (v1.0) / af_bella (v0.19)
+            if (isV1) 3 else 0 // af_heart
           }
         ReadingStyle.NARRATOR ->
           if (voiceRole == VoiceRole.HEADING) {
-            if (isV1) 21 else 7 // bf_emma
-          } else {
             if (isV1) 16 else 6 // am_michael
+          } else {
+            if (isV1) 3 else 0 // af_heart
           }
         ReadingStyle.REPORTER ->
           if (voiceRole == VoiceRole.HEADING) {
-            if (isV1) 11 else 5 // am_adam
+            if (isV1) 26 else 9 // bm_george
           } else {
             if (isV1) 9 else 3 // af_sarah
           }
@@ -206,7 +222,7 @@ object ReadingStyleEngine {
             if (isV1) 21 else 7 // bf_emma
           }
         ReadingStyle.BEDTIME_CALM ->
-          if (isV1) 3 else 1 // af_heart / af_bella
+          if (isV1) 3 else 0 // af_heart
       }
     return chosenId.coerceIn(0, maxIdx)
   }
