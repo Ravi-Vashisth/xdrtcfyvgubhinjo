@@ -52,7 +52,7 @@ data class SystemHindiVoiceStatus(
  */
 class VoiceEngineRouter(
   private val context: Context,
-  val ttsWrapper: SherpaTtsWrapper = SherpaTtsWrapper(),
+  val ttsWrapper: KokoroOrtEngine = KokoroOrtEngine(context.applicationContext),
 ) : Closeable {
 
   private val isTtsReady = AtomicBoolean(false)
@@ -586,7 +586,7 @@ class VoiceEngineRouter(
   ): List<AudioDspProcessor.PcmSegment> {
     if (!isSessionActive(sessionId)) return emptyList()
     if (!HindiDevanagariG2p.containsDevanagari(text)) {
-      val pcm = ttsWrapper.synthesize(text, speed = 1.0f, speakerId = speakerId) ?: return emptyList()
+      val pcm = ttsWrapper.synthesizePcm(text, speed = 1.0f, speakerId = speakerId) ?: return emptyList()
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
 
@@ -604,7 +604,7 @@ class VoiceEngineRouter(
     val isMultiRun = runs.size > 1
 
     val hindiSid =
-      if (speakerId in 31..34) speakerId else SherpaTtsWrapper.DEFAULT_HINDI_SPEAKER_ID
+      if (speakerId in 31..34) speakerId else KokoroOrtEngine.DEFAULT_HINDI_SPEAKER_ID
     val supported = ttsWrapper.supportedTokenCodepoints
     val segments = mutableListOf<AudioDspProcessor.PcmSegment>()
     var prevWasDevanagari: Boolean? = null
@@ -636,7 +636,7 @@ class VoiceEngineRouter(
           segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
           prevWasDevanagari = true
         } else {
-          // Reserve ICU MessageFormat Hindi spellout strictly for Kokoro Hindi Beta (no espeak-ng).
+          // Reserve ICU MessageFormat Hindi spellout strictly for Kokoro Hindi Beta.
           val normalizedRun = SpokenTextNormalizer.normalize(run.text)
           val phonemeChunks =
             HindiDevanagariG2p.phonemizeToChunks(
@@ -665,7 +665,7 @@ class VoiceEngineRouter(
         val preparedEnglish = prepareForSynthesis(run.text, padShortStandalone = !isMultiRun)
         if (preparedEnglish.isEmpty()) continue
         val pcm =
-          ttsWrapper.synthesize(preparedEnglish, speed = 1.0f, speakerId = speakerId) ?: continue
+          ttsWrapper.synthesizePcm(preparedEnglish, speed = 1.0f, speakerId = speakerId) ?: continue
         val pauseBefore = if (segments.isEmpty()) 0L else 40L
         segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
         prevWasDevanagari = false
@@ -956,16 +956,16 @@ class VoiceEngineRouter(
   }
 
   private fun isLikelyFemaleHindiVoice(voice: Voice): Boolean {
-    val name = voice.name.lowercase(Locale.US)
-    val featureText = voice.features.orEmpty().joinToString(" ").lowercase(Locale.US)
+    val name = voice.name.lowercase(Locale.ROOT)
+    val featureText = voice.features.orEmpty().joinToString(" ").lowercase(Locale.ROOT)
     val combined = "$name $featureText"
     if (combined.contains("female") || combined.contains("woman")) return true
     return GOOGLE_HI_FEMALE_TOKENS.any { name.contains(it) }
   }
 
   private fun isLikelyMaleHindiVoice(voice: Voice): Boolean {
-    val name = voice.name.lowercase(Locale.US)
-    val featureText = voice.features.orEmpty().joinToString(" ").lowercase(Locale.US)
+    val name = voice.name.lowercase(Locale.ROOT)
+    val featureText = voice.features.orEmpty().joinToString(" ").lowercase(Locale.ROOT)
     val combined = "$name $featureText"
     if (combined.contains("female") || combined.contains("woman")) return false
     if (combined.contains("male") || combined.contains("man")) return true

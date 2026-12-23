@@ -7,7 +7,7 @@ import kotlin.math.roundToLong
 
 /**
  * Normalizes raw document text (PDF/Web) into speakable prose for offline TTS models
- * (Kokoro/Piper via sherpa-onnx v2.0+ without espeak-ng).
+ * (Kokoro-82M via ONNX Runtime Android, zero GPL dependencies).
  *
  * Thread-safe and stateless across calls; caches ICU formatters per Locale.
  */

@@ -144,7 +144,7 @@ class HindiDevanagariG2pTest {
     assertEquals(true, split[2].isDevanagari)
 
     val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.SherpaTtsWrapper())
+    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.KokoroOrtEngine(context))
     try {
       assertEquals("AI reader", router.prepareForSynthesis("AI reader", padShortStandalone = false))
       assertEquals("आज मैंने", router.prepareForSynthesis("आज मैंने", padShortStandalone = false))

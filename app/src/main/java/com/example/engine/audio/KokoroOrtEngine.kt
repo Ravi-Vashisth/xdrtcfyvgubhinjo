@@ -1,0 +1,748 @@
+package com.example.engine.audio
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtException
+import ai.onnxruntime.OrtSession
+import ai.onnxruntime.OrtSession.SessionOptions.ExecutionMode
+import ai.onnxruntime.OrtSession.SessionOptions.OptLevel
+import android.app.ActivityManager
+import android.content.Context
+import android.util.Log
+import com.example.data.ModelDownloadWorker
+import com.example.data.VoicePackManager
+import com.example.engine.text.EnglishOovG2p
+import com.example.engine.text.HindiDevanagariG2p
+import com.example.engine.text.KokoroTokenizer
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+import java.nio.channels.FileChannel
+import java.util.Locale
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlin.math.roundToInt
+
+/**
+ * Pure CPU ONNX Runtime inference engine for Kokoro-82M v1.0 (53 voices) and v0.19 (11 voices).
+ *
+ * Privacy & reliability design:
+ * - Zero outbound telemetry (`OrtEnvironment.setTelemetry(false)` best-effort on singleton init).
+ * - File-path session loading only (never reads `model.onnx` into Java heap).
+ * - Canonical path confinement inside `filesDir` + non-empty checks + optional SHA-256 verification.
+ * - RAM-aware `SessionOptions` (no NNAPI/QNN) with single ultra-safe retry on OOM / `OrtException`.
+ * - Streaming `voices.bin` reads via `RandomAccessFile`/`FileChannel` (zero 27 MB heap load).
+ * - Deterministic native closure of every `OnnxTensor`, `OrtSession.Result`, and `OrtSession`.
+ */
+class KokoroOrtEngine(
+  private val context: Context? = null,
+) : TtsBackend {
+
+  enum class MemoryTier {
+    LOW_RAM,
+    NORMAL_RAM,
+  }
+
+  internal data class OrtSessionTierConfig(
+    val tier: MemoryTier,
+    val intraOpThreads: Int,
+    val useArena: Boolean,
+    val useMemoryPattern: Boolean,
+    val optLevel: OptLevel,
+  )
+
+  internal data class BindingNames(
+    val tokensInput: String,
+    val styleInput: String,
+    val speedInput: String?,
+    val audioOutput: String,
+  )
+
+  private val nativeMutex = ReentrantLock()
+  private var session: OrtSession? = null
+  private var envRef: OrtEnvironment? = null
+  private var voicesRaf: RandomAccessFile? = null
+  private var voicesFileLength: Long = 0L
+  private var detectedSpeakerCount: Int = 0
+  private var bindings: BindingNames? = null
+  private var tokenToId: Map<Int, Long> = emptyMap()
+  private var cachedSupportedCodepoints: Set<Int>? = null
+  private var cachedEnglishLexicon: Map<String, String> = emptyMap()
+  private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
+  private var activeThreads: Int = 0
+  private var activeTier: MemoryTier = MemoryTier.NORMAL_RAM
+  @Volatile private var _lastError: TtsEngineError? = null
+
+  override val sampleRateHz: Int
+    get() = nativeMutex.withLock { cachedSampleRate }
+
+  val sampleRate: Int
+    get() = sampleRateHz
+
+  val numSpeakers: Int
+    get() = nativeMutex.withLock { detectedSpeakerCount }
+
+  val isInitialized: Boolean
+    get() = nativeMutex.withLock { session != null }
+
+  val supportedTokenCodepoints: Set<Int>?
+    get() = nativeMutex.withLock { cachedSupportedCodepoints }
+
+  val englishLexiconSize: Int
+    get() = nativeMutex.withLock { cachedEnglishLexicon.size }
+
+  val activeNumThreads: Int
+    get() = nativeMutex.withLock { activeThreads }
+
+  val activeMemoryTier: MemoryTier
+    get() = nativeMutex.withLock { activeTier }
+
+  val lastError: TtsEngineError?
+    get() = _lastError
+
+  val supportsHindiKokoro: Boolean
+    get() =
+      nativeMutex.withLock {
+        session != null && detectedSpeakerCount >= MIN_HINDI_SPEAKERS
+      }
+
+  fun initialize(
+    config: TtsEngineConfig,
+    allowedRootDir: File? = context?.filesDir,
+  ): Boolean {
+    val modelFile = validateModelFile(config.modelPath, allowedRootDir)
+      ?: return false
+    val tokensFile = validateModelFile(config.tokensPath, allowedRootDir)
+      ?: return false
+    val voicesFile = validateModelFile(config.voicesPath, allowedRootDir)
+      ?: return false
+
+    if (config.expectedModelSha256.isNotBlank() &&
+      !ModelDownloadWorker.verifyExpectedSha256(modelFile, config.expectedModelSha256)
+    ) {
+      _lastError = TtsEngineError.IntegrityMismatch(modelFile.name)
+      return false
+    }
+
+    val parsedTokens = KokoroTokenizer.parseTokensFile(tokensFile)
+    if (parsedTokens.isEmpty()) {
+      _lastError = TtsEngineError.EmptyTokensTable()
+      return false
+    }
+    val supportedCps = parsedTokens.keys.toSet()
+
+    val loadedLexicon =
+      if (config.lexiconPath.isNotBlank()) {
+        val lexFile = validateOptionalFile(config.lexiconPath, allowedRootDir)
+        if (lexFile != null) {
+          EnglishOovG2p.loadLexicon(lexFile, supportedCps)
+        } else {
+          emptyMap()
+        }
+      } else {
+        emptyMap()
+      }
+
+    val tierConfig = queryDeviceSessionConfig(config.numThreads)
+
+    return nativeMutex.withLock {
+      releaseInternal()
+      var openedRaf: RandomAccessFile? = null
+      try {
+        val env = obtainEnvironment()
+        val raf = RandomAccessFile(voicesFile, "r")
+        openedRaf = raf
+        val voicesLen = raf.length()
+        val speakers = computeSpeakerCount(voicesLen)
+        if (speakers <= 0) {
+          runCatching { raf.close() }
+          openedRaf = null
+          _lastError = TtsEngineError.InvalidVoicesTable("length=$voicesLen bytes")
+          return@withLock false
+        }
+
+        val (createdSession, usedConfig) = createSessionWithRecovery(env, modelFile, tierConfig)
+        val resolvedBindings = resolveBindings(createdSession.inputNames, createdSession.outputNames)
+
+        envRef = env
+        session = createdSession
+        voicesRaf = raf
+        openedRaf = null
+        voicesFileLength = voicesLen
+        detectedSpeakerCount = speakers
+        bindings = resolvedBindings
+        tokenToId = parsedTokens
+        cachedSupportedCodepoints = supportedCps
+        cachedEnglishLexicon = loadedLexicon
+        cachedSampleRate = DEFAULT_SAMPLE_RATE
+        activeThreads = usedConfig.intraOpThreads
+        activeTier = usedConfig.tier
+        _lastError = null
+        true
+      } catch (ule: UnsatisfiedLinkError) {
+        runCatching { openedRaf?.close() }
+        releaseInternal()
+        _lastError = TtsEngineError.NativeLoadFailed(ule.message ?: ule.javaClass.simpleName)
+        Log.e(TAG, _lastError?.message.orEmpty())
+        false
+      } catch (oom: OutOfMemoryError) {
+        runCatching { openedRaf?.close() }
+        releaseInternal()
+        _lastError = TtsEngineError.OutOfMemory(oom.message ?: "OOM")
+        Log.e(TAG, _lastError?.message.orEmpty())
+        false
+      } catch (oe: OrtException) {
+        runCatching { openedRaf?.close() }
+        releaseInternal()
+        _lastError = TtsEngineError.SessionInitFailed(oe.message ?: oe.code.toString())
+        Log.e(TAG, _lastError?.message.orEmpty())
+        false
+      } catch (t: Throwable) {
+        runCatching { openedRaf?.close() }
+        releaseInternal()
+        _lastError = TtsEngineError.SessionInitFailed(t.message ?: t.javaClass.simpleName)
+        Log.e(TAG, _lastError?.message.orEmpty())
+        false
+      }
+    }
+  }
+
+  override fun synthesize(
+    text: String,
+    speakerId: Int,
+    languageHint: String,
+  ): FloatArray? {
+    if (text.isBlank()) return null
+    val isHindi =
+      languageHint.lowercase(Locale.ROOT).startsWith("hi") ||
+        HindiDevanagariG2p.containsDevanagari(text)
+
+    return nativeMutex.withLock {
+      val currentSession = session ?: return@withLock null
+      val env = envRef ?: return@withLock null
+      val currentBindings = bindings ?: return@withLock null
+      val raf = voicesRaf ?: return@withLock null
+      if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
+
+      val chunks =
+        if (isHindi) {
+          KokoroTokenizer.tokenizeHindiToChunks(
+            text = text,
+            tokenToId = tokenToId,
+            englishLexicon = cachedEnglishLexicon,
+            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          )
+        } else {
+          KokoroTokenizer.tokenizeEnglishToChunks(
+            text = text,
+            lexicon = cachedEnglishLexicon,
+            tokenToId = tokenToId,
+            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          )
+        }
+      if (chunks.isEmpty()) return@withLock null
+
+      val safeSpeakerId = speakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+      val startNs = System.nanoTime()
+      val audio =
+        runTokenChunksLocked(
+          env = env,
+          ortSession = currentSession,
+          binding = currentBindings,
+          raf = raf,
+          fileLength = voicesFileLength,
+          chunks = chunks,
+          speakerId = safeSpeakerId,
+        )
+      logRtf(
+        chars = text.length,
+        startNs = startNs,
+        sampleRate = cachedSampleRate,
+        samples = audio?.size ?: 0,
+      )
+      audio
+    }
+  }
+
+  /**
+   * Synthesizes English text directly to 16-bit PCM [ShortArray] with Kokoro speed locked at `1.0f`.
+   * ExoPlayer applies user playback speeds (`0.65x–2.2x`) cleanly downstream.
+   */
+  fun synthesizePcm(
+    text: String,
+    @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
+    speakerId: Int = 0,
+  ): ShortArray? {
+    val samples = synthesize(text = text, speakerId = speakerId, languageHint = "en") ?: return null
+    return floatSamplesToPcm(samples)
+  }
+
+  /**
+   * Synthesizes pre-phonemized IPA Unicode codepoints directly via Kokoro ONNX (used by Hindi Beta).
+   */
+  fun synthesizePhonemes(
+    codepoints: IntArray,
+    speakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
+    @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
+  ): ShortArray? {
+    if (codepoints.isEmpty()) return null
+    return nativeMutex.withLock {
+      val currentSession = session ?: return@withLock null
+      val env = envRef ?: return@withLock null
+      val currentBindings = bindings ?: return@withLock null
+      val raf = voicesRaf ?: return@withLock null
+      if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
+
+      val chunks =
+        KokoroTokenizer.tokenizeCodepointsToChunks(
+          codepoints = codepoints,
+          tokenToId = tokenToId,
+          maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+        )
+      if (chunks.isEmpty()) return@withLock null
+
+      val safeSpeakerId = speakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+      val startNs = System.nanoTime()
+      val audio =
+        runTokenChunksLocked(
+          env = env,
+          ortSession = currentSession,
+          binding = currentBindings,
+          raf = raf,
+          fileLength = voicesFileLength,
+          chunks = chunks,
+          speakerId = safeSpeakerId,
+        )
+      val pcm = audio?.let { floatSamplesToPcm(it) }
+      logRtf(
+        chars = codepoints.size,
+        startNs = startNs,
+        sampleRate = cachedSampleRate,
+        samples = pcm?.size ?: 0,
+      )
+      pcm
+    }
+  }
+
+  fun release() {
+    nativeMutex.withLock { releaseInternal() }
+  }
+
+  override fun close() {
+    release()
+  }
+
+  private fun runTokenChunksLocked(
+    env: OrtEnvironment,
+    ortSession: OrtSession,
+    binding: BindingNames,
+    raf: RandomAccessFile,
+    fileLength: Long,
+    chunks: List<LongArray>,
+    speakerId: Int,
+  ): FloatArray? {
+    if (chunks.size == 1) {
+      return runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunks[0], speakerId)
+    }
+
+    val parts = ArrayList<FloatArray>(chunks.size)
+    for (chunk in chunks) {
+      val samples = runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunk, speakerId)
+      if (samples != null && samples.isNotEmpty()) {
+        parts.add(samples)
+      }
+    }
+    return stitchPhonemeAudioChunks(parts, cachedSampleRate)
+  }
+
+  private fun runSingleChunkLocked(
+    env: OrtEnvironment,
+    ortSession: OrtSession,
+    binding: BindingNames,
+    raf: RandomAccessFile,
+    fileLength: Long,
+    innerIds: LongArray,
+    speakerId: Int,
+  ): FloatArray? {
+    if (innerIds.isEmpty()) return null
+    val padded = KokoroTokenizer.wrapWithPad(innerIds)
+    val styleVec = readStyleVector(raf.channel, fileLength, speakerId, innerIds.size)
+    if (styleVec == null) {
+      _lastError = TtsEngineError.InvalidVoicesTable("speakerId=$speakerId len=${innerIds.size}")
+      return null
+    }
+
+    var tokenTensor: OnnxTensor? = null
+    var styleTensor: OnnxTensor? = null
+    var speedTensor: OnnxTensor? = null
+    return try {
+      tokenTensor =
+        OnnxTensor.createTensor(
+          env,
+          LongBuffer.wrap(padded),
+          longArrayOf(1L, padded.size.toLong()),
+        )
+      styleTensor =
+        OnnxTensor.createTensor(
+          env,
+          FloatBuffer.wrap(styleVec),
+          longArrayOf(1L, STYLE_DIM.toLong()),
+        )
+      val inputs = HashMap<String, OnnxTensor>(3)
+      inputs[binding.tokensInput] = tokenTensor
+      inputs[binding.styleInput] = styleTensor
+      if (binding.speedInput != null) {
+        speedTensor =
+          OnnxTensor.createTensor(
+            env,
+            FloatBuffer.wrap(floatArrayOf(KOKORO_SPEED)),
+            longArrayOf(1L),
+          )
+        inputs[binding.speedInput] = speedTensor
+      }
+
+      ortSession.run(inputs).use { result ->
+        val value = result.get(binding.audioOutput).orElse(null) ?: result.get(0)
+        val tensor = value as? OnnxTensor ?: return null
+        val buf = tensor.floatBuffer ?: return null
+        val dup = buf.duplicate()
+        val out = FloatArray(dup.remaining())
+        dup.get(out)
+        out
+      }
+    } catch (oom: OutOfMemoryError) {
+      _lastError = TtsEngineError.OutOfMemory(oom.message ?: "OOM during inference")
+      null
+    } catch (oe: OrtException) {
+      _lastError = TtsEngineError.SynthesisFailed(oe.message ?: oe.code.toString())
+      null
+    } catch (t: Throwable) {
+      _lastError = TtsEngineError.SynthesisFailed(t.message ?: t.javaClass.simpleName)
+      null
+    } finally {
+      runCatching { speedTensor?.close() }
+      runCatching { styleTensor?.close() }
+      runCatching { tokenTensor?.close() }
+    }
+  }
+
+  private fun createSessionWithRecovery(
+    env: OrtEnvironment,
+    modelFile: File,
+    primaryConfig: OrtSessionTierConfig,
+  ): Pair<OrtSession, OrtSessionTierConfig> {
+    return try {
+      createOrtSession(env, modelFile, primaryConfig) to primaryConfig
+    } catch (e: Throwable) {
+      if (e !is OrtException && e !is OutOfMemoryError) throw e
+      val ultraSafe =
+        OrtSessionTierConfig(
+          tier = MemoryTier.LOW_RAM,
+          intraOpThreads = 1,
+          useArena = false,
+          useMemoryPattern = false,
+          optLevel = OptLevel.BASIC_OPT,
+        )
+      Log.w(TAG, "ORT session init failed (${e.javaClass.simpleName}); retrying once with ultra-safe options")
+      createOrtSession(env, modelFile, ultraSafe) to ultraSafe
+    }
+  }
+
+  private fun createOrtSession(
+    env: OrtEnvironment,
+    modelFile: File,
+    config: OrtSessionTierConfig,
+  ): OrtSession {
+    return OrtSession.SessionOptions().use { opts ->
+      opts.setExecutionMode(ExecutionMode.SEQUENTIAL)
+      opts.setInterOpNumThreads(1)
+      opts.setIntraOpNumThreads(config.intraOpThreads)
+      opts.setCPUArenaAllocator(config.useArena)
+      opts.setMemoryPatternOptimization(config.useMemoryPattern)
+      opts.setOptimizationLevel(config.optLevel)
+      // Load strictly by canonical file path — never readBytes() into Java heap.
+      // Pure CPUExecutionProvider only (no NNAPI / QNN) for universal OEM stability.
+      env.createSession(modelFile.canonicalPath, opts)
+    }
+  }
+
+  private fun queryDeviceSessionConfig(requestedThreads: Int): OrtSessionTierConfig {
+    val am = context?.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val isLowRam = am?.isLowRamDevice ?: false
+    val totalRamBytes =
+      if (am != null) {
+        val info = ActivityManager.MemoryInfo()
+        runCatching { am.getMemoryInfo(info) }
+        info.totalMem
+      } else {
+        0L
+      }
+    val cores = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
+    return resolveSessionConfig(
+      isLowRamDevice = isLowRam,
+      totalRamBytes = totalRamBytes,
+      availableCores = cores,
+      threadOverride = VoicePackManager.DEBUG_THREAD_OVERRIDE,
+    )
+  }
+
+  private fun validateModelFile(path: String, allowedRootDir: File?): File? {
+    if (path.isBlank()) {
+      _lastError = TtsEngineError.MissingFile(path)
+      return null
+    }
+    val file = File(path)
+    if (!file.isFile || file.length() <= 0L) {
+      _lastError = TtsEngineError.MissingFile(path)
+      return null
+    }
+    if (allowedRootDir != null && !isPathInsideDirectory(file, allowedRootDir)) {
+      _lastError = TtsEngineError.UnsafePath(path)
+      return null
+    }
+    return file
+  }
+
+  private fun validateOptionalFile(path: String, allowedRootDir: File?): File? {
+    val file = File(path)
+    if (!file.isFile || file.length() <= 0L) return null
+    if (allowedRootDir != null && !isPathInsideDirectory(file, allowedRootDir)) return null
+    return file
+  }
+
+  private fun logRtf(
+    chars: Int,
+    startNs: Long,
+    sampleRate: Int,
+    samples: Int,
+  ) {
+    val synthMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+    val safeRate = sampleRate.takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
+    val audioMs = if (samples > 0 && safeRate > 0) (samples * 1000L) / safeRate else 0L
+    val rtf =
+      if (audioMs > 0L) {
+        String.format(Locale.ROOT, "%.2f", synthMs.toDouble() / audioMs.toDouble())
+      } else {
+        "0.00"
+      }
+    runCatching {
+      Log.i(
+        RTF_LOG_TAG,
+        "mode=ort threads=$activeThreads chars=$chars synthMs=$synthMs audioMs=$audioMs rtf=$rtf",
+      )
+    }
+  }
+
+  private fun floatSamplesToPcm(floatSamples: FloatArray): ShortArray? {
+    if (floatSamples.isEmpty()) return null
+    var badSampleCount = 0
+    var nonZeroCount = 0
+    val pcm = ShortArray(floatSamples.size)
+    for (i in floatSamples.indices) {
+      val raw = floatSamples[i]
+      if (raw.isNaN() || !raw.isFinite()) {
+        badSampleCount++
+        pcm[i] = 0
+      } else {
+        val clamped = raw.coerceIn(-1.0f, 1.0f)
+        val sampleShort = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
+        if (sampleShort != 0.toShort()) nonZeroCount++
+        pcm[i] = sampleShort
+      }
+    }
+    if (nonZeroCount == 0 || badSampleCount > floatSamples.size / 20) {
+      return null
+    }
+    return pcm
+  }
+
+  private fun releaseInternal() {
+    val currentSession = session
+    val currentRaf = voicesRaf
+    session = null
+    voicesRaf = null
+    envRef = null
+    voicesFileLength = 0L
+    detectedSpeakerCount = 0
+    bindings = null
+    tokenToId = emptyMap()
+    cachedSupportedCodepoints = null
+    cachedEnglishLexicon = emptyMap()
+    cachedSampleRate = DEFAULT_SAMPLE_RATE
+    activeThreads = 0
+    runCatching { currentSession?.close() }
+    runCatching { currentRaf?.close() }
+  }
+
+  companion object {
+    const val DEFAULT_SAMPLE_RATE = 24000
+    const val MIN_HINDI_SPEAKERS = 35
+    const val DEFAULT_HINDI_SPEAKER_ID = 31
+    const val KOKORO_SPEED = 1.0f
+    const val STYLE_ROWS = 510
+    const val STYLE_DIM = 256
+    private const val FLOAT_BYTES = 4L
+    const val STYLE_VECTOR_BYTES: Long = STYLE_DIM * FLOAT_BYTES
+    const val BYTES_PER_SPEAKER: Long = STYLE_ROWS * STYLE_DIM * FLOAT_BYTES
+    private const val MAX_SAFE_THREADS = 4
+    private const val FOUR_GB_BYTES = 4L * 1024L * 1024L * 1024L
+    private const val LOW_CORE_RAM_BYTES = 2_500_000_000L
+    private const val SHORT_MAX_FLOAT = 32767.0f
+    private const val RTF_LOG_TAG = "FolioRTF"
+    private const val TAG = "KokoroOrtEngine"
+    internal const val SUB_CHUNK_FADE_MS = 5
+    internal const val SUB_CHUNK_GAP_MS = 25L
+
+    private fun obtainEnvironment(): OrtEnvironment {
+      val env = OrtEnvironment.getEnvironment()
+      runCatching { env.setTelemetry(false) }
+      return env
+    }
+
+    internal fun isPathInsideDirectory(file: File, rootDir: File): Boolean =
+      runCatching {
+        val canonicalRoot = rootDir.canonicalPath + File.separator
+        file.canonicalPath.startsWith(canonicalRoot)
+      }.getOrDefault(false)
+
+    internal fun resolveSessionConfig(
+      isLowRamDevice: Boolean,
+      totalRamBytes: Long,
+      availableCores: Int,
+      threadOverride: Int? = VoicePackManager.DEBUG_THREAD_OVERRIDE,
+    ): OrtSessionTierConfig {
+      val safeCores = availableCores.coerceAtLeast(1)
+      val lowRam = isLowRamDevice || (totalRamBytes in 1L..FOUR_GB_BYTES)
+      val threads =
+        when {
+          threadOverride != null -> threadOverride.coerceIn(1, MAX_SAFE_THREADS)
+          isLowRamDevice || safeCores <= 2 || (totalRamBytes in 1L..LOW_CORE_RAM_BYTES) -> 1
+          lowRam || safeCores <= 4 -> 2
+          safeCores >= 6 -> 3
+          else -> 2
+        }
+      return if (lowRam) {
+        OrtSessionTierConfig(
+          tier = MemoryTier.LOW_RAM,
+          intraOpThreads = threads,
+          useArena = false,
+          useMemoryPattern = false,
+          optLevel = OptLevel.BASIC_OPT,
+        )
+      } else {
+        OrtSessionTierConfig(
+          tier = MemoryTier.NORMAL_RAM,
+          intraOpThreads = threads,
+          useArena = true,
+          useMemoryPattern = true,
+          optLevel = OptLevel.ALL_OPT,
+        )
+      }
+    }
+
+    internal fun resolveBindings(
+      inputNames: Set<String>,
+      outputNames: Set<String>,
+    ): BindingNames {
+      val tokensName =
+        when {
+          "tokens" in inputNames -> "tokens"
+          "input_ids" in inputNames -> "input_ids"
+          else -> inputNames.firstOrNull() ?: "tokens"
+        }
+      val styleName = "style"
+      val speedName = if ("speed" in inputNames) "speed" else null
+      val audioName =
+        if ("audio" in outputNames) "audio" else outputNames.firstOrNull() ?: "audio"
+      return BindingNames(
+        tokensInput = tokensName,
+        styleInput = styleName,
+        speedInput = speedName,
+        audioOutput = audioName,
+      )
+    }
+
+    internal fun computeSpeakerCount(fileLengthBytes: Long): Int =
+      if (fileLengthBytes >= BYTES_PER_SPEAKER) {
+        (fileLengthBytes / BYTES_PER_SPEAKER).toInt()
+      } else {
+        0
+      }
+
+    internal fun computeStyleByteOffset(
+      speakerId: Int,
+      innerTokenCount: Int,
+      fileLengthBytes: Long,
+    ): Long? {
+      val speakerCount = computeSpeakerCount(fileLengthBytes)
+      if (speakerCount <= 0) return null
+      val safeSpeaker = speakerId.coerceIn(0, speakerCount - 1)
+      val row = innerTokenCount.coerceIn(0, STYLE_ROWS - 1)
+      val offset = (safeSpeaker.toLong() * STYLE_ROWS.toLong() + row.toLong()) * STYLE_VECTOR_BYTES
+      if (offset < 0L || offset + STYLE_VECTOR_BYTES > fileLengthBytes) return null
+      return offset
+    }
+
+    internal fun readStyleVector(
+      channel: FileChannel,
+      fileLengthBytes: Long,
+      speakerId: Int,
+      innerTokenCount: Int,
+    ): FloatArray? {
+      val offset = computeStyleByteOffset(speakerId, innerTokenCount, fileLengthBytes) ?: return null
+      val buffer = ByteBuffer.allocate(STYLE_VECTOR_BYTES.toInt()).order(ByteOrder.LITTLE_ENDIAN)
+      var readTotal = 0
+      while (buffer.hasRemaining()) {
+        val n = channel.read(buffer, offset + readTotal)
+        if (n <= 0) return null
+        readTotal += n
+      }
+      buffer.flip()
+      val style = FloatArray(STYLE_DIM)
+      buffer.asFloatBuffer().get(style)
+      return style
+    }
+
+    /**
+     * Stitches multiple phoneme sub-chunks with a 5ms linear fade-in/out at each sub-chunk boundary
+     * and a 25ms silence gap between consecutive sub-chunks to prevent clicks/pops.
+     */
+    internal fun stitchPhonemeAudioChunks(
+      parts: List<FloatArray>,
+      sampleRate: Int = DEFAULT_SAMPLE_RATE,
+    ): FloatArray? {
+      val nonEmpty = parts.filter { it.isNotEmpty() }
+      if (nonEmpty.isEmpty()) return null
+      if (nonEmpty.size == 1) return nonEmpty[0].copyOf()
+
+      val safeRate = sampleRate.coerceAtLeast(8000)
+      val gapSamples = ((safeRate.toLong() * SUB_CHUNK_GAP_MS) / 1000L).toInt().coerceAtLeast(0)
+      val fadeSamplesRequested = ((safeRate.toLong() * SUB_CHUNK_FADE_MS) / 1000L).toInt().coerceAtLeast(0)
+      val totalSamples = nonEmpty.sumOf { it.size } + (nonEmpty.size - 1) * gapSamples
+      val merged = FloatArray(totalSamples)
+      var cursor = 0
+
+      for ((idx, part) in nonEmpty.withIndex()) {
+        part.copyInto(merged, destinationOffset = cursor)
+        val fadeSamples = minOf(fadeSamplesRequested, part.size / 2)
+        if (fadeSamples > 0) {
+          val denom = fadeSamples.toFloat()
+          val lastIdx = part.size - 1
+          for (i in 0 until fadeSamples) {
+            val gain = i / denom
+            merged[cursor + i] *= gain
+            merged[cursor + lastIdx - i] *= gain
+          }
+        }
+        cursor += part.size
+        if (idx < nonEmpty.lastIndex) {
+          cursor += gapSamples
+        }
+      }
+      return merged
+    }
+  }
+}

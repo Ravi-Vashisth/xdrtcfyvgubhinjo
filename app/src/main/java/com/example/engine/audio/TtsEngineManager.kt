@@ -31,7 +31,7 @@ enum class ActiveTtsEngine {
 
 /**
  * Dual-engine TTS coordinator managing instant fallback to Android native [android.speech.tts.TextToSpeech],
- * automatic background initialization / hot-swapping to Kokoro-82M via sherpa-onnx v2.0+,
+ * automatic background initialization / hot-swapping to Kokoro-82M via ONNX Runtime Android,
  * and document-aware [ReadingStyle] speaker and pause cadence resolution.
  */
 class TtsEngineManager(
@@ -42,7 +42,7 @@ class TtsEngineManager(
 ) : Closeable {
 
   private val appContext = context.applicationContext
-  val ttsWrapper = SherpaTtsWrapper()
+  val ttsWrapper = KokoroOrtEngine(appContext)
   val voiceRouter = VoiceEngineRouter(appContext, ttsWrapper)
   val castEngine = CharacterCastEngine()
 
@@ -263,13 +263,13 @@ class TtsEngineManager(
         voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
         Log.i(
           TAG,
-          "Kokoro-82M initialized (${config.numThreads} threads, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
+          "Kokoro-82M ORT initialized (threads=${ttsWrapper.activeNumThreads}, tier=${ttsWrapper.activeMemoryTier}, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",
         )
         _activeEngine.value = ActiveTtsEngine.KOKORO_AI
         // Hot-swap next queued sentence to Studio AI Voice without desyncing ViewModel sessionId
         notifySessionInvalidation()
       } else {
-        Log.w(TAG, "Kokoro-82M initialization failed; staying on system TTS fallback")
+        Log.w(TAG, "Kokoro-82M initialization failed (${ttsWrapper.lastError?.message ?: "unknown"}); staying on system TTS fallback")
         _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
       }
     }

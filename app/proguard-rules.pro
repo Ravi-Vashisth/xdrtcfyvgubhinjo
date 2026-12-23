@@ -1,6 +1,6 @@
-# Preserve JNI native bindings for sherpa-onnx offline speech synthesis
--keep class com.k2fsa.sherpa.onnx.** { *; }
--dontwarn com.k2fsa.sherpa.onnx.**
+# Preserve JNI native bindings for ONNX Runtime Android inference
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
 
 # Preserve PdfBox-Android and shaded FontBox rendering/extraction classes
 -keep class com.tom_roush.pdfbox.** { *; }

@@ -1,6 +1,7 @@
 package com.example.engine.text
 
 import com.example.engine.audio.KokoroVoiceCatalog
+import java.util.Locale
 
 /**
  * Document-aware narration profiles mapping detected or user-chosen genres
@@ -136,7 +137,7 @@ object ReadingStyleEngine {
    * `"am_adam"` to `"am_michael"` and falling back to `"af_heart"` when unknown.
    */
   fun voiceOptionForKey(key: String?): KokoroVoiceOption {
-    val normalized = key?.trim()?.lowercase()
+    val normalized = key?.trim()?.lowercase(Locale.ROOT)
     val targetKey = LEGACY_VOICE_KEY_FALLBACK[normalized] ?: normalized
     return VOICE_OPTIONS.firstOrNull { it.key == targetKey } ?: VOICE_OPTIONS.first()
   }

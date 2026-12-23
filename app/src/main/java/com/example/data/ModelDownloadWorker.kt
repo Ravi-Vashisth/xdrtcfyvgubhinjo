@@ -19,6 +19,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
@@ -665,13 +666,13 @@ class ModelDownloadWorker(
     }
 
     private fun validateModelAssetExtension(fileName: String) {
-      val ext = fileName.substringAfterLast('.', "").lowercase()
+      val ext = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
       if (ext in PROHIBITED_CODE_EXTENSIONS) {
         throw SecurityException("Blocked executable artifact inside voice archive: $fileName")
       }
     }
 
     private fun ByteArray.toHexString(): String =
-      joinToString(separator = "") { byte -> "%02x".format(byte) }
+      joinToString(separator = "") { byte -> "%02x".format(Locale.ROOT, byte) }
   }
 }

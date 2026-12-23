@@ -5,11 +5,11 @@ import java.util.Locale
 
 /**
  * Pure-Kotlin English lexicon checker and rule-based OOV IPA fallback for Kokoro-82M
- * (zero GPL espeak-ng, zero external dependencies).
+ * (zero GPL dependencies, pure Kotlin stdlib).
  *
- * Fast path: when every alphabetic token resolves in `lexicon-us-en.txt` (including lightweight
- * lexicon-safe rewrites for hyphenated compounds, uppercase acronyms, and British->US spellings),
- * returns [Resolution.NativeText] so `OfflineTts.generate()` preserves full native Kokoro prosody.
+ * [toIpa] converts all English words to Kokoro IPA using `lexicon-us-en.txt` + rule fallback.
+ * [resolve] preserves [Resolution.NativeText] when every word hits the lexicon and returns
+ * [Resolution.PhonemeFallback] when 1+ tokens remain unknown.
  *
  * Fallback path: when 1+ tokens remain unknown (e.g., proper nouns like `Vashisth` or `Bengaluru`),
  * uses lexicon IPA for known words and rule-based English/Indian-Romanized IPA for unknown words,
@@ -192,20 +192,16 @@ object EnglishOovG2p {
     return map
   }
 
-  /**
-   * Resolves [text] against [lexicon]:
-   * - If every word is resolved natively (or via safe text rewrites), returns [Resolution.NativeText].
-   * - If any word remains OOV (e.g., proper noun or possessive not literally listed), returns [Resolution.PhonemeFallback].
-   */
-  fun resolve(
+  private data class ResolveAccum(
+    val rewritten: String,
+    val ipa: String,
+    val hasOov: Boolean,
+  )
+
+  private fun resolveInternal(
     text: String,
     lexicon: Map<String, String>,
-    supportedCodepoints: Set<Int>? = null,
-  ): Resolution {
-    if (text.isBlank() || lexicon.isEmpty()) {
-      return Resolution.NativeText(text)
-    }
-
+  ): ResolveAccum {
     var hasOov = false
     val rewrittenBuilder = StringBuilder(text.length + 16)
     val ipaBuilder = StringBuilder(text.length * 2)
@@ -241,15 +237,51 @@ object EnglishOovG2p {
       appendPunctuationGap(tail, ipaBuilder)
     }
 
-    if (!hasOov) {
-      return Resolution.NativeText(rewrittenBuilder.toString())
+    return ResolveAccum(
+      rewritten = rewrittenBuilder.toString(),
+      ipa = ipaBuilder.toString(),
+      hasOov = hasOov,
+    )
+  }
+
+  /**
+   * Converts English [text] directly to Kokoro-compatible IPA using [lexicon] for known words
+   * and rule-based fallback for OOV words, filtered against [supportedCodepoints].
+   */
+  fun toIpa(
+    text: String,
+    lexicon: Map<String, String>,
+    supportedCodepoints: Set<Int>? = null,
+  ): String {
+    if (text.isBlank()) return ""
+    val acc = resolveInternal(text, lexicon)
+    return compactSpaceAndFilterIpa(acc.ipa, supportedCodepoints)
+  }
+
+  /**
+   * Resolves [text] against [lexicon]:
+   * - If every word is resolved natively (or via safe text rewrites), returns [Resolution.NativeText].
+   * - If any word remains OOV (e.g., proper noun or possessive not literally listed), returns [Resolution.PhonemeFallback].
+   */
+  fun resolve(
+    text: String,
+    lexicon: Map<String, String>,
+    supportedCodepoints: Set<Int>? = null,
+  ): Resolution {
+    if (text.isBlank() || lexicon.isEmpty()) {
+      return Resolution.NativeText(text)
+    }
+
+    val acc = resolveInternal(text, lexicon)
+    if (!acc.hasOov) {
+      return Resolution.NativeText(acc.rewritten)
     }
 
     val cleanedIpa =
-      compactSpaceAndFilterIpa(ipaBuilder.toString(), supportedCodepoints)
+      compactSpaceAndFilterIpa(acc.ipa, supportedCodepoints)
     val chunks = chunkCodepoints(cleanedIpa, MAX_PHONEME_CODEPOINTS)
     return if (chunks.isEmpty()) {
-      Resolution.NativeText(rewrittenBuilder.toString())
+      Resolution.NativeText(acc.rewritten)
     } else {
       Resolution.PhonemeFallback(ipa = cleanedIpa, chunks = chunks)
     }

@@ -1,30 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
+    <!-- Allow-list only Room DB and DataStore reader preferences.
+         With <include> present, everything else is implicitly excluded:
+         filesDir/kokoro/, filesDir/voices/, filesDir/doc_cache/, cacheDir/tts_cache/,
+         and filesDir/datastore/folio_voice_entitlements.preferences_pb. -->
     <cloud-backup>
-        <!-- Back up Room database and DataStore reader preferences -->
         <include domain="database" path="." />
         <include domain="file" path="datastore/reader_prefs.preferences_pb" />
-
-        <!-- Exclude large offloaded document caches to respect Android's 25 MB Auto Backup quota -->
-        <exclude domain="file" path="doc_cache/" />
-        <!-- Exclude large downloaded ONNX weights, ephemeral TTS cache, and Keystore-bound prefs -->
-        <exclude domain="file" path="kokoro/" />
-        <exclude domain="file" path="voices/" />
-        <exclude domain="root" path="cache/tts_cache/" />
-        <exclude domain="sharedpref" path="folio_voice_entitlements.xml" />
     </cloud-backup>
 
     <device-transfer>
-        <!-- Transfer Room database and DataStore reader preferences -->
         <include domain="database" path="." />
         <include domain="file" path="datastore/reader_prefs.preferences_pb" />
-
-        <!-- Exclude large offloaded document caches to keep transfers lean and consistent with cloud backup -->
-        <exclude domain="file" path="doc_cache/" />
-        <!-- Exclude large downloaded ONNX weights, ephemeral TTS cache, and Keystore-bound prefs -->
-        <exclude domain="file" path="kokoro/" />
-        <exclude domain="file" path="voices/" />
-        <exclude domain="root" path="cache/tts_cache/" />
-        <exclude domain="sharedpref" path="folio_voice_entitlements.xml" />
     </device-transfer>
 </data-extraction-rules>

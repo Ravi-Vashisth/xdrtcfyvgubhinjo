@@ -88,7 +88,7 @@ class AudioSynthesisQueue(
 
   constructor(
     context: Context,
-    ttsWrapper: SherpaTtsWrapper,
+    ttsWrapper: KokoroOrtEngine,
     parentScope: CoroutineScope,
     speakerIdForChunk: (SpeechChunk) -> Int = { 0 },
     pauseMsForChunk: (SpeechChunk) -> Long = { it.postPauseMs },

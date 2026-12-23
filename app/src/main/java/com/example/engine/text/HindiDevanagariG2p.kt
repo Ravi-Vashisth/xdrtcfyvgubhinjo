@@ -4,7 +4,7 @@ import java.io.File
 
 /**
  * Pure-Kotlin rule-based Devanagari-to-IPA grapheme-to-phoneme engine tuned for
- * Kokoro-82M via sherpa-onnx v2.0+ `GenerationConfig.phonemeCodepoints` (zero GPL espeak-ng).
+ * Kokoro-82M via ONNX Runtime Android (zero GPL dependencies).
  */
 object HindiDevanagariG2p {
 
@@ -286,7 +286,7 @@ object HindiDevanagariG2p {
 
   /**
    * Converts Hindi Devanagari text into Kokoro/eSpeak-compatible IPA string.
-   * Pass [supportedCodepoints] from `tokens.txt` to guarantee zero unknown symbols reach `sherpa-onnx`.
+   * Pass [supportedCodepoints] from `tokens.txt` to guarantee zero unknown symbols reach ONNX.
    */
   fun toIpa(
     text: String,

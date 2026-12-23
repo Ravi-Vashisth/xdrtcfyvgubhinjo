@@ -52,6 +52,7 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
     ndk {
+      // AAB splits per device automatically; add "x86_64" later if ChromeOS/emulator testing is needed.
       abiFilters += listOf("arm64-v8a", "armeabi-v7a")
     }
   }
@@ -171,9 +172,7 @@ dependencies {
   implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.ui)
   implementation(libs.pdfbox.android)
-  implementation(libs.sherpa.onnx) {
-    exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
-  }
+  implementation(libs.onnxruntime.android)
   implementation(libs.mlkit.text.recognition)
   implementation(libs.mlkit.text.recognition.devanagari)
   implementation(libs.jsoup)

@@ -75,7 +75,7 @@ class AudioSynthesisQueueTest {
       val queue =
         AudioSynthesisQueue(
           context = context,
-          voiceRouter = VoiceEngineRouter(context, SherpaTtsWrapper()),
+          voiceRouter = VoiceEngineRouter(context, KokoroOrtEngine(context)),
           parentScope = scope,
           slotSynthesizer = { bookId, sessionId, sentenceIdx, chunkIdx, _, targetFile, tmpFile, _, isActive ->
             if (bookId == "bookA") {
@@ -244,7 +244,7 @@ class AudioSynthesisQueueTest {
       val queue =
         AudioSynthesisQueue(
           context = context,
-          voiceRouter = VoiceEngineRouter(context, SherpaTtsWrapper()),
+          voiceRouter = VoiceEngineRouter(context, KokoroOrtEngine(context)),
           parentScope = scope,
           slotSynthesizer = { _, _, sentenceIdx, _, _, targetFile, _, _, _ ->
             synthesizedParents.add(sentenceIdx)
@@ -299,7 +299,7 @@ class AudioSynthesisQueueTest {
       writeDummyWav(keepUnderscoreFile)
 
       val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-      val queue = AudioSynthesisQueue(context, VoiceEngineRouter(context, SherpaTtsWrapper()), scope)
+      val queue = AudioSynthesisQueue(context, VoiceEngineRouter(context, KokoroOrtEngine(context)), scope)
       try {
         queue.startNewSession(bookId = "book_with_underscores", requestedSessionId = 9L)
         assertFalse("Stale underscore file must be removed", staleUnderscoreFile.exists())

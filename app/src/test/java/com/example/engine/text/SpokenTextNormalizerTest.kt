@@ -168,7 +168,7 @@ class SpokenTextNormalizerTest {
 
     // Verify VoiceEngineRouter.prepareForSynthesis sanitizes raw Kokoro chunks cleanly
     val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.SherpaTtsWrapper())
+    val router = com.example.engine.audio.VoiceEngineRouter(context, com.example.engine.audio.KokoroOrtEngine(context))
     try {
       assertEquals("important.", router.prepareForSynthesis("'important'", padShortStandalone = true))
       assertEquals("word.", router.prepareForSynthesis("\"word\"", padShortStandalone = true))
