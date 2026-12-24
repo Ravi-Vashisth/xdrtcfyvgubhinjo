@@ -7,6 +7,7 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import com.example.SessionTraceLogger
 import com.example.data.HindiVoiceEngine
 import com.example.engine.text.CastGenderHint
 import com.example.engine.text.CastSegment
@@ -311,10 +312,46 @@ class VoiceEngineRouter(
       return@withContext targetFile
     }
     if (ttsFile != null && ttsFile.isFile && ttsFile.length() > 44L) {
+      if (SessionTraceLogger.isEnabled) {
+        SessionTraceLogger.tts(
+          chunkIndex = index,
+          voiceId = voiceOverride?.name ?: if (hasDevanagari) "sys:hi-IN" else "sys:en-US",
+          style = null,
+          speed = null,
+          lang = if (hasDevanagari) "hi_sys" else "en_sys",
+          rawText = chunk.text,
+          normalizedText = systemText.ifEmpty { preparedText },
+          droppedChars = "",
+          tokenCount = 0,
+          threads = null,
+          synthMs = 0L,
+          audioMs = 0L,
+          rtf = null,
+          cacheStatus = "system_tts",
+        )
+      }
       return@withContext ttsFile
     }
 
     // 3. Fallback silence WAV so playback progress, highlighting, and controls NEVER freeze!
+    if (SessionTraceLogger.isEnabled) {
+      SessionTraceLogger.tts(
+        chunkIndex = index,
+        voiceId = "silence_fallback",
+        style = null,
+        speed = null,
+        lang = if (hasDevanagari) "hi" else "en",
+        rawText = chunk.text,
+        normalizedText = "",
+        droppedChars = "",
+        tokenCount = 0,
+        threads = null,
+        synthMs = 0L,
+        audioMs = 0L,
+        rtf = null,
+        cacheStatus = "silence_fallback",
+      )
+    }
     generateFallbackSentenceWav(chunk, targetFile, postPauseMsOverride = postPauseMsOverride)
   }
 
@@ -451,7 +488,8 @@ class VoiceEngineRouter(
         } else {
           null
         }
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        SessionTraceLogger.error("Tts", t, detail = "segments_idx=$index")
         runCatching { tmpFile.delete() }
         null
       }
@@ -586,7 +624,14 @@ class VoiceEngineRouter(
   ): List<AudioDspProcessor.PcmSegment> {
     if (!isSessionActive(sessionId)) return emptyList()
     if (!HindiDevanagariG2p.containsDevanagari(text)) {
-      val pcm = ttsWrapper.synthesizePcm(text, speed = 1.0f, speakerId = speakerId) ?: return emptyList()
+      val pcm =
+        ttsWrapper.synthesizePcm(
+          text,
+          speed = 1.0f,
+          speakerId = speakerId,
+          traceChunkIndex = index,
+          traceRawText = text,
+        ) ?: return emptyList()
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
 
@@ -650,6 +695,8 @@ class VoiceEngineRouter(
                 codepoints = chunkPoints,
                 speakerId = hindiSid,
                 speed = 1.0f,
+                traceChunkIndex = index,
+                traceRawText = run.text,
               ) ?: continue
             val pauseBefore =
               when {
@@ -665,7 +712,13 @@ class VoiceEngineRouter(
         val preparedEnglish = prepareForSynthesis(run.text, padShortStandalone = !isMultiRun)
         if (preparedEnglish.isEmpty()) continue
         val pcm =
-          ttsWrapper.synthesizePcm(preparedEnglish, speed = 1.0f, speakerId = speakerId) ?: continue
+          ttsWrapper.synthesizePcm(
+            preparedEnglish,
+            speed = 1.0f,
+            speakerId = speakerId,
+            traceChunkIndex = index,
+            traceRawText = run.text,
+          ) ?: continue
         val pauseBefore = if (segments.isEmpty()) 0L else 40L
         segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
         prevWasDevanagari = false
@@ -735,7 +788,8 @@ class VoiceEngineRouter(
       } else {
         null
       }
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      SessionTraceLogger.error("Tts", t, detail = "hybrid_or_kokoro_idx=$index")
       runCatching { tmpFile.delete() }
       null
     }
@@ -781,7 +835,8 @@ class VoiceEngineRouter(
         sourceSampleRate = pcmData.sampleRate,
         targetSampleRate = targetSampleRate,
       )
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      SessionTraceLogger.error("Tts", t, detail = "android_tts_pcm_idx=$index")
       runCatching { rawTtsFile.delete() }
       null
     }
@@ -849,7 +904,8 @@ class VoiceEngineRouter(
       } else {
         null
       }
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      SessionTraceLogger.error("Tts", t, detail = "android_tts_wav_idx=$index")
       runCatching { rawTtsFile.delete() }
       runCatching { tmpFile.delete() }
       null
@@ -925,7 +981,8 @@ class VoiceEngineRouter(
           runCatching { rawTtsFile.delete() }
         }
         valid
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        SessionTraceLogger.error("Tts", t, detail = "android_tts_raw_idx=$index")
         pendingUtterances.remove(utteranceId)
         runCatching { rawTtsFile.delete() }
         false

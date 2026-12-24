@@ -50,9 +50,9 @@ object SpokenTextNormalizer {
   private val versionNumberRegex by lazy { Regex("""\b(?:v\.?\s*)?(\d+(?:\.\d+){2,})\b""", RegexOption.IGNORE_CASE) }
   private val ordinalRegex by lazy { Regex("""\b(\d+)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE) }
 
-  // Currency: optional negative sign, symbol (₹, $, €, £), number with optional commas & decimals, optional K/M/B/T suffix
+  // Currency: optional negative sign, symbol (₹, $, €, £, ¥), number with optional commas & decimals, optional K/M/B/T suffix
   private val currencyRegex by lazy {
-    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?([KMBT])?(?![A-Za-z0-9])""")
+    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£¥])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?([KMBT])?(?![A-Za-z0-9])""")
   }
 
   // Percentage: optional negative sign, digits with optional commas/decimals, followed by %
@@ -86,14 +86,34 @@ object SpokenTextNormalizer {
   private val remainingSlashRegex by lazy { Regex("""(\S)/(\S)""") }
 
   // Common spoken symbols
-  private val degreeCelsiusRegex by lazy { Regex("""°\s*C\b""") }
-  private val degreeFahrenheitRegex by lazy { Regex("""°\s*F\b""") }
+  private val degreeCelsiusRegex by lazy { Regex("""°\s*C(?![A-Za-z])""") }
+  private val degreeFahrenheitRegex by lazy { Regex("""°\s*F(?![A-Za-z])""") }
   private val degreeSymbolRegex by lazy { Regex("""°""") }
+  private val fatArrowRegex by lazy { Regex("""\s*(?:=>|⇒)\s*""") }
+  private val rightArrowRegex by lazy { Regex("""(?<=\S)\s*->\s*(?=\S)|\s*→\s*""") }
   private val ampersandRegex by lazy { Regex("""\s*&\s*""") }
   private val multiplySymbolRegex by lazy { Regex("""\s*×\s*""") }
+  private val infixAsteriskRegex by lazy { Regex("""(?<=[A-Za-z0-9)\]])\s*\*\s*(?=[A-Za-z0-9(\[])""") }
+  private val divideSymbolRegex by lazy { Regex("""\s*÷\s*""") }
+  private val plusMinusSymbolRegex by lazy { Regex("""\s*±\s*""") }
+  private val lessEqSymbolRegex by lazy { Regex("""\s*≤\s*""") }
+  private val greaterEqSymbolRegex by lazy { Regex("""\s*≥\s*""") }
+  private val notEqSymbolRegex by lazy { Regex("""\s*≠\s*""") }
+  private val approxSymbolRegex by lazy { Regex("""\s*[≈~]\s*""") }
+  private val caretSymbolRegex by lazy { Regex("""\s*\^\s*""") }
+  private val microSymbolRegex by lazy { Regex("""[µμ]\s*""") }
+  private val squaredRegex by lazy {
+    Regex("""(?<![¹²³⁴⁵⁶⁷⁸⁹⁰])(?<=[A-Za-z0-9)\]])²(?![¹²³⁴⁵⁶⁷⁸⁹⁰])""")
+  }
+  private val cubedRegex by lazy {
+    Regex("""(?<![¹²³⁴⁵⁶⁷⁸⁹⁰])(?<=[A-Za-z0-9)\]])³(?![¹²³⁴⁵⁶⁷⁸⁹⁰])""")
+  }
+  private val leadingMarkdownHeadingRegex by lazy { Regex("""^(\s*#{1,6}\s+)(.*)$""") }
   private val atSymbolRegex by lazy { Regex("""\s*@\s*""") }
   private val plusSymbolRegex by lazy { Regex("""\s*\+\s*""") }
   private val equalsSymbolRegex by lazy { Regex("""\s*=\s*""") }
+  private val percentSymbolFallbackRegex by lazy { Regex("""\s*%\s*""") }
+  private val standaloneCurrencyRegex by lazy { Regex("""\s*([₹$€£¥])\s*""") }
 
   // Spoken punctuation unwrapping (used for Kokoro so attached quotes/brackets never trigger OOV drops)
   private val doubleQuoteBetweenWordsRegex by lazy { Regex("""(?<=\w)["\u201C\u201D](?=\w)""") }
@@ -108,7 +128,10 @@ object SpokenTextNormalizer {
 
   // Quick guard for sanitizeForKokoro() so already-clean text returns in O(n) with zero allocations.
   private val kokoroDirtyCharRegex by lazy {
-    Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×@\d\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
+    Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ>\d\u0966-\u096F\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
+  }
+  private val tokenizerSymbolDirtyRegex by lazy {
+    Regex("""[&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ²³*]|->|=>""")
   }
 
   private val footnoteSuperscriptRegex by lazy { Regex("""[¹²³⁴⁵⁶⁷⁸⁹⁰]+""") }
@@ -234,19 +257,40 @@ object SpokenTextNormalizer {
     }
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(rawText)
     val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
-    var text = stripMarkdownEmphasis(rawText)
-    text = stripFootnoteMarkers(text)
+    var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
+    text = stripMarkdownEmphasis(text)
+    text = expandIndianShorthand(text, effectiveLocale)
+    text = expandCurrencies(text, effectiveLocale)
+    text = expandPercentages(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
     text = expandShortDecades(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
     text = expandEmails(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
+    text = stripFootnoteMarkers(text)
     text = expandOrdinals(text, effectiveLocale)
     text = separateAlphanumericTokens(text)
     text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
+  }
+
+  /**
+   * Pure-Kotlin (no `android.icu` dependency) symbol expansion fallback called by [KokoroTokenizer]
+   * so unnormalized symbols are spoken cleanly even when a caller bypasses [normalize] / [sanitizeForKokoro].
+   */
+  internal fun expandUnexpandedSymbols(
+    rawText: String,
+    isHindi: Boolean = false,
+  ): String {
+    if (rawText.isEmpty() || !tokenizerSymbolDirtyRegex.containsMatchIn(rawText)) {
+      return rawText
+    }
+    val locale = if (isHindi) hindiIndiaLocale else Locale.US
+    var text = expandEmails(rawText, locale)
+    text = expandSymbols(text, locale)
+    return multiHorizontalSpaceRegex.replace(text, " ").trim()
   }
 
   /**
@@ -437,6 +481,12 @@ object SpokenTextNormalizer {
   private fun expandSymbols(input: String, locale: Locale): String {
     val isHindi = locale.language == "hi"
     var text = input
+    if (text.contains("=>") || text.contains('⇒')) {
+      text = fatArrowRegex.replace(text, if (isHindi) " देता है " else " gives ")
+    }
+    if (text.contains("->") || text.contains('→')) {
+      text = rightArrowRegex.replace(text, if (isHindi) " से " else " to ")
+    }
     if (text.contains('°')) {
       text = degreeCelsiusRegex.replace(text, if (isHindi) " डिग्री सेल्सियस" else " degrees Celsius")
       text = degreeFahrenheitRegex.replace(text, if (isHindi) " डिग्री फ़ारेनहाइट" else " degrees Fahrenheit")
@@ -448,8 +498,44 @@ object SpokenTextNormalizer {
     if (text.contains('×')) {
       text = multiplySymbolRegex.replace(text, if (isHindi) " गुणा " else " times ")
     }
+    if (text.contains('*')) {
+      text = infixAsteriskRegex.replace(text, if (isHindi) " गुणा " else " times ")
+    }
+    if (text.contains('÷')) {
+      text = divideSymbolRegex.replace(text, if (isHindi) " भाग " else " divided by ")
+    }
+    if (text.contains('±')) {
+      text = plusMinusSymbolRegex.replace(text, if (isHindi) " प्लस या माइनस " else " plus or minus ")
+    }
+    if (text.contains('≤')) {
+      text = lessEqSymbolRegex.replace(text, if (isHindi) " से कम या बराबर " else " less than or equal to ")
+    }
+    if (text.contains('≥')) {
+      text = greaterEqSymbolRegex.replace(text, if (isHindi) " से अधिक या बराबर " else " greater than or equal to ")
+    }
+    if (text.contains('≠')) {
+      text = notEqSymbolRegex.replace(text, if (isHindi) " के बराबर नहीं " else " not equal to ")
+    }
+    if (text.contains('≈') || text.contains('~')) {
+      text = approxSymbolRegex.replace(text, if (isHindi) " लगभग " else " approximately ")
+    }
+    if (text.contains('^')) {
+      text = caretSymbolRegex.replace(text, if (isHindi) " की घात " else " to the power of ")
+    }
+    if (text.contains('µ') || text.contains('μ')) {
+      text = microSymbolRegex.replace(text, if (isHindi) " माइक्रो " else " micro ")
+    }
+    if (text.contains('²')) {
+      text = squaredRegex.replace(text, if (isHindi) " वर्ग" else " squared")
+    }
+    if (text.contains('³')) {
+      text = cubedRegex.replace(text, if (isHindi) " घन" else " cubed")
+    }
     if (text.contains('@')) {
       text = atSymbolRegex.replace(text, if (isHindi) " एट " else " at ")
+    }
+    if (text.contains('#')) {
+      text = expandHashSymbols(text, isHindi)
     }
     if (text.contains('+')) {
       text = plusSymbolRegex.replace(text, if (isHindi) " प्लस " else " plus ")
@@ -457,7 +543,47 @@ object SpokenTextNormalizer {
     if (text.contains('=')) {
       text = equalsSymbolRegex.replace(text, if (isHindi) " बराबर " else " equals ")
     }
+    if (text.contains('%')) {
+      text = percentSymbolFallbackRegex.replace(text, if (isHindi) " प्रतिशत " else " percent ")
+    }
+    if (
+      text.contains('₹') || text.contains('$') || text.contains('€') ||
+      text.contains('£') || text.contains('¥')
+    ) {
+      text =
+        standaloneCurrencyRegex.replace(text) { match ->
+          " ${currencyUnit(match.groupValues[1], count = 2, locale = locale)} "
+        }
+    }
     return text
+  }
+
+  private fun expandHashSymbols(input: String, isHindi: Boolean): String {
+    val numWord = if (isHindi) "नंबर" else "number"
+    val hashWord = if (isHindi) "हैश" else "hash"
+    return input.lines().joinToString("\n") { line ->
+      val headingMatch = leadingMarkdownHeadingRegex.matchEntire(line)
+      val prefix = headingMatch?.groupValues?.get(1).orEmpty()
+      val body = headingMatch?.groupValues?.get(2) ?: line
+      if (!body.contains('#')) return@joinToString line
+      val sb = StringBuilder(body.length + 12)
+      for (i in body.indices) {
+        val ch = body[i]
+        if (ch == '#') {
+          val next = body.getOrNull(i + 1)
+          if (sb.isNotEmpty() && sb.last() != ' ') sb.append(' ')
+          if (next != null && (next.isDigit() || next in '\u0966'..'\u096F')) {
+            sb.append(numWord).append(' ')
+          } else {
+            sb.append(hashWord)
+            if (next != null && next != ' ') sb.append(' ')
+          }
+        } else {
+          sb.append(ch)
+        }
+      }
+      prefix + sb.toString()
+    }
   }
 
   private fun unwrapSpokenPunctuation(input: String): String {
@@ -1065,6 +1191,7 @@ object SpokenTextNormalizer {
           "$" -> "डॉलर"
           "€" -> "यूरो"
           "£" -> "पाउंड"
+          "¥" -> "येन"
           else -> ""
         }
       "es" ->
@@ -1073,6 +1200,7 @@ object SpokenTextNormalizer {
           "$" -> if (singular) "dólar" else "dólares"
           "€" -> if (singular) "euro" else "euros"
           "£" -> if (singular) "libra" else "libras"
+          "¥" -> if (singular) "yen" else "yenes"
           else -> ""
         }
       "fr" ->
@@ -1081,6 +1209,7 @@ object SpokenTextNormalizer {
           "$" -> if (singular) "dollar" else "dollars"
           "€" -> if (singular) "euro" else "euros"
           "£" -> if (singular) "livre" else "livres"
+          "¥" -> "yen"
           else -> ""
         }
       "de" ->
@@ -1089,6 +1218,7 @@ object SpokenTextNormalizer {
           "$" -> "Dollar"
           "€" -> "Euro"
           "£" -> "Pfund"
+          "¥" -> "Yen"
           else -> ""
         }
       else ->
@@ -1097,6 +1227,7 @@ object SpokenTextNormalizer {
           "$" -> if (singular) "dollar" else "dollars"
           "€" -> if (singular) "euro" else "euros"
           "£" -> if (singular) "pound" else "pounds"
+          "¥" -> "yen"
           else -> ""
         }
     }

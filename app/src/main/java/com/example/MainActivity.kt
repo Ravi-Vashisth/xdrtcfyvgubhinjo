@@ -67,7 +67,11 @@ import kotlinx.coroutines.withContext
 sealed interface IncomingSource {
   data class DocumentUri(val uri: Uri, val fileType: DocumentFileType) : IncomingSource
   data class TextFileUri(val uri: Uri, val isHtml: Boolean) : IncomingSource
-  data class ImageUris(val uris: List<Uri>, val subject: String? = null) : IncomingSource
+  data class ImageUris(
+    val uris: List<Uri>,
+    val subject: String? = null,
+    val sourceTag: String = "SHARE",
+  ) : IncomingSource
   data class WebLink(val url: String) : IncomingSource
   data class PlainText(val text: String, val subject: String? = null) : IncomingSource
 }
@@ -139,12 +143,25 @@ private sealed interface AppScreen {
 
 class MainActivity : ComponentActivity() {
 
-  private val incomingSource = MutableStateFlow<IncomingSource?>(null)
+  private val incomingSources = MutableStateFlow<List<IncomingSource>>(emptyList())
+
+  private fun enqueueIncomingSources(items: List<IncomingSource>) {
+    if (items.isEmpty()) return
+    SessionTraceLogger.importEvent("intent_enqueued", "count" to items.size)
+    incomingSources.value = incomingSources.value + items
+  }
+
+  private fun consumeNextIncomingSource() {
+    val current = incomingSources.value
+    if (current.isNotEmpty()) {
+      incomingSources.value = current.drop(1)
+    }
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     runCatching { enableEdgeToEdge() }
-    extractIncomingSource(intent)?.let { incomingSource.value = it }
+    enqueueIncomingSources(extractIncomingSources(intent))
 
     val readerPrefs = (application as? ReaderApplication)?.readerPreferences ?: ReaderPreferences(this)
     lifecycleScope.launch(Dispatchers.IO) { runCatching { readerPrefs.ensureFirstLaunchEpochDay() } }
@@ -157,7 +174,7 @@ class MainActivity : ComponentActivity() {
       )
 
     setContent {
-      val source by incomingSource.collectAsStateWithLifecycle()
+      val sourceQueue by incomingSources.collectAsStateWithLifecycle()
       val loadedPrefs by persistedPrefs.collectAsStateWithLifecycle()
       val prefs = loadedPrefs ?: return@setContent
 
@@ -203,9 +220,9 @@ class MainActivity : ComponentActivity() {
           color = MaterialTheme.colorScheme.background,
         ) {
           FolioVoiceAppShell(
-            incomingSource = source,
+            incomingSource = sourceQueue.firstOrNull(),
             persistedPrefs = prefs,
-            onConsumeIncomingSource = { incomingSource.value = null },
+            onConsumeIncomingSource = ::consumeNextIncomingSource,
           )
         }
       }
@@ -215,14 +232,14 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    extractIncomingSource(intent)?.let { incomingSource.value = it }
+    enqueueIncomingSources(extractIncomingSources(intent))
   }
 
-  private fun extractIncomingSource(intent: Intent?): IncomingSource? {
-    if (intent == null) return null
+  private fun extractIncomingSources(intent: Intent?): List<IncomingSource> {
+    if (intent == null) return emptyList()
     return when (intent.action) {
       Intent.ACTION_VIEW -> {
-        val data = intent.data ?: return null
+        val data = intent.data ?: return emptyList()
         val resolved = resolveViewIncomingSource(data, intent.type)
         if (resolved == null) {
           android.widget.Toast.makeText(
@@ -230,40 +247,55 @@ class MainActivity : ComponentActivity() {
             "Unsupported file type",
             android.widget.Toast.LENGTH_SHORT,
           ).show()
+          emptyList()
+        } else {
+          listOf(resolved)
         }
-        resolved
       }
       Intent.ACTION_SEND -> {
         val mime = normalizeMimeType(intent.type)
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val streamUri = extractStreamUri(intent) ?: extractClipDataUris(intent).firstOrNull()
         when {
           mime == "application/epub+zip" ->
-            extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.EPUB) }
+            listOfNotNull(streamUri?.let { IncomingSource.DocumentUri(it, DocumentFileType.EPUB) })
           mime == "application/pdf" ->
-            extractStreamUri(intent)?.let { IncomingSource.DocumentUri(it, DocumentFileType.PDF) }
-          mime == "text/plain" ->
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { shared ->
-              classifySharedText(rawText = shared, subject = subject)
+            listOfNotNull(streamUri?.let { IncomingSource.DocumentUri(it, DocumentFileType.PDF) })
+          mime == "text/plain" -> {
+            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+            when {
+              !sharedText.isNullOrBlank() ->
+                listOfNotNull(classifySharedText(rawText = sharedText, subject = subject))
+              streamUri != null ->
+                listOf(IncomingSource.TextFileUri(streamUri, isHtml = false))
+              else -> emptyList()
             }
-          mime.startsWith("image/") -> {
-            val uri = extractStreamUri(intent) ?: extractClipDataUris(intent).firstOrNull()
-            uri?.let { IncomingSource.ImageUris(listOf(it), subject = subject) }
           }
-          else -> null
+          mime == "text/html" || mime == "application/xhtml+xml" ->
+            listOfNotNull(streamUri?.let { IncomingSource.TextFileUri(it, isHtml = true) })
+          mime.startsWith("image/") ->
+            listOfNotNull(streamUri?.let { IncomingSource.ImageUris(listOf(it), subject = subject) })
+          streamUri != null ->
+            listOfNotNull(resolveViewIncomingSource(streamUri, mime))
+          else -> emptyList()
         }
       }
       Intent.ACTION_SEND_MULTIPLE -> {
         val mime = normalizeMimeType(intent.type)
-        if (mime.startsWith("image/")) {
-          val uris = extractStreamUriList(intent).ifEmpty { extractClipDataUris(intent) }
-          uris.takeIf { it.isNotEmpty() }?.let {
-            IncomingSource.ImageUris(it, subject = intent.getStringExtra(Intent.EXTRA_SUBJECT))
-          }
-        } else {
-          null
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+        val uris = extractStreamUriList(intent).ifEmpty { extractClipDataUris(intent) }
+        if (uris.isEmpty()) return emptyList()
+        when {
+          mime.startsWith("image/") ->
+            listOf(IncomingSource.ImageUris(uris, subject = subject))
+          else ->
+            uris.mapNotNull { uri ->
+              val resolvedMime = mime.ifEmpty { runCatching { contentResolver.getType(uri) }.getOrNull().orEmpty() }
+              resolveViewIncomingSource(uri, resolvedMime)
+            }
         }
       }
-      else -> null
+      else -> emptyList()
     }
   }
 
@@ -321,6 +353,18 @@ private fun FolioVoiceAppShell(
 
   var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
   var missingCacheDoc by remember { mutableStateOf<DocumentSummary?>(null) }
+
+  LaunchedEffect(currentScreen) {
+    val label =
+      when (val s = currentScreen) {
+        AppScreen.Library -> "Library"
+        is AppScreen.Reader -> "Reader(docId=${s.documentId ?: "none"},chunks=${s.chunks.size})"
+        AppScreen.CameraScan -> "CameraScan"
+        AppScreen.VoicePacks -> "VoicePacks"
+        AppScreen.Settings -> "Settings"
+      }
+    SessionTraceLogger.ui("screen", "name" to label)
+  }
 
   val coldRestoreDoc =
     remember(
@@ -514,37 +558,7 @@ private fun FolioVoiceAppShell(
         onConsumeIncomingSource()
       }
       is IncomingSource.TextFileUri -> {
-        val text =
-          withContext(Dispatchers.IO) {
-            runCatching {
-              val raw =
-                context.contentResolver.openInputStream(incomingSource.uri)?.use { stream ->
-                  stream.bufferedReader(Charsets.UTF_8).use { reader ->
-                    val buffer = CharArray(4096)
-                    val sb = StringBuilder()
-                    while (sb.length < LibraryViewModel.MAX_HTML_CHARS) {
-                      val read = reader.read(buffer)
-                      if (read <= 0) break
-                      sb.append(buffer, 0, read)
-                    }
-                    sb.toString()
-                  }
-                }.orEmpty()
-              if (incomingSource.isHtml) {
-                EpubAndWebExtractor.parseWebUrl(html = raw)
-              } else {
-                raw
-              }
-            }.getOrDefault("")
-          }
-        val title =
-          incomingSource.uri.lastPathSegment
-            ?.substringAfterLast('/')
-            ?.replace(Regex("""\.(txt|html?)$""", RegexOption.IGNORE_CASE), "")
-            ?.replace('_', ' ')
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
-        libraryViewModel.onImportPlainText(text, title)
+        libraryViewModel.onImportTextFileUri(incomingSource.uri, incomingSource.isHtml)
         onConsumeIncomingSource()
       }
       is IncomingSource.ImageUris -> {
@@ -552,6 +566,7 @@ private fun FolioVoiceAppShell(
           uris = incomingSource.uris,
           titleHint = incomingSource.subject,
           defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+          traceSource = incomingSource.sourceTag,
         ) { savedDoc ->
           openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
         }
@@ -626,17 +641,28 @@ private fun FolioVoiceAppShell(
               )
           }
         },
-        onCameraScanRequested = { currentScreen = AppScreen.CameraScan },
+        onCameraScanRequested = {
+          SessionTraceLogger.ui("tap_camera_scan")
+          currentScreen = AppScreen.CameraScan
+        },
         onImportImageUris = { uris ->
+          SessionTraceLogger.ui("tap_gallery_pick", "count" to uris.size)
           libraryViewModel.onImportImageUris(
             uris = uris,
             defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+            traceSource = "GALLERY",
           ) { savedDoc ->
             openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
           }
         },
-        onOpenVoicePacks = { currentScreen = AppScreen.VoicePacks },
-        onOpenSettings = { currentScreen = AppScreen.Settings },
+        onOpenVoicePacks = {
+          SessionTraceLogger.ui("tap_voice_packs")
+          currentScreen = AppScreen.VoicePacks
+        },
+        onOpenSettings = {
+          SessionTraceLogger.ui("tap_settings")
+          currentScreen = AppScreen.Settings
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -662,7 +688,10 @@ private fun FolioVoiceAppShell(
       }
       ReaderPlayerScreen(
         viewModel = readerViewModel,
-        onNavigateBack = { currentScreen = AppScreen.Library },
+        onNavigateBack = {
+          SessionTraceLogger.ui("back", "from" to "Reader")
+          currentScreen = AppScreen.Library
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -679,7 +708,10 @@ private fun FolioVoiceAppShell(
             openOcrDocumentInReader(savedDoc, extracted, "Scanned Page")
           }
         },
-        onNavigateBack = { currentScreen = AppScreen.Library },
+        onNavigateBack = {
+          SessionTraceLogger.ui("back", "from" to "CameraScan")
+          currentScreen = AppScreen.Library
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -702,7 +734,10 @@ private fun FolioVoiceAppShell(
           } else {
             null
           },
-        onNavigateBack = { currentScreen = AppScreen.Library },
+        onNavigateBack = {
+          SessionTraceLogger.ui("back", "from" to "VoicePacks")
+          currentScreen = AppScreen.Library
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }
@@ -715,7 +750,10 @@ private fun FolioVoiceAppShell(
         systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
         onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
         onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
-        onNavigateBack = { currentScreen = AppScreen.Library },
+        onNavigateBack = {
+          SessionTraceLogger.ui("back", "from" to "Settings")
+          currentScreen = AppScreen.Library
+        },
         modifier = Modifier.fillMaxSize(),
       )
     }

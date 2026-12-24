@@ -9,6 +9,7 @@ import ai.onnxruntime.OrtSession.SessionOptions.OptLevel
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
+import com.example.SessionTraceLogger
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
 import com.example.engine.text.EnglishOovG2p
@@ -186,24 +187,28 @@ class KokoroOrtEngine(
         runCatching { openedRaf?.close() }
         releaseInternal()
         _lastError = TtsEngineError.NativeLoadFailed(ule.message ?: ule.javaClass.simpleName)
+        SessionTraceLogger.error("Ort", ule, detail = "init_native")
         Log.e(TAG, _lastError?.message.orEmpty())
         false
       } catch (oom: OutOfMemoryError) {
         runCatching { openedRaf?.close() }
         releaseInternal()
         _lastError = TtsEngineError.OutOfMemory(oom.message ?: "OOM")
+        SessionTraceLogger.error("Ort", oom, detail = "init_oom")
         Log.e(TAG, _lastError?.message.orEmpty())
         false
       } catch (oe: OrtException) {
         runCatching { openedRaf?.close() }
         releaseInternal()
         _lastError = TtsEngineError.SessionInitFailed(oe.message ?: oe.code.toString())
+        SessionTraceLogger.error("Ort", oe, detail = "init_ort")
         Log.e(TAG, _lastError?.message.orEmpty())
         false
       } catch (t: Throwable) {
         runCatching { openedRaf?.close() }
         releaseInternal()
         _lastError = TtsEngineError.SessionInitFailed(t.message ?: t.javaClass.simpleName)
+        SessionTraceLogger.error("Ort", t, detail = "init")
         Log.e(TAG, _lastError?.message.orEmpty())
         false
       }
@@ -214,6 +219,25 @@ class KokoroOrtEngine(
     text: String,
     speakerId: Int,
     languageHint: String,
+  ): FloatArray? =
+    synthesizeInternal(
+      text = text,
+      speakerId = speakerId,
+      languageHint = languageHint,
+      traceChunkIndex = -1,
+      traceRawText = null,
+      traceStyle = null,
+      traceSpeed = null,
+    )
+
+  private fun synthesizeInternal(
+    text: String,
+    speakerId: Int,
+    languageHint: String,
+    traceChunkIndex: Int,
+    traceRawText: String?,
+    traceStyle: String?,
+    traceSpeed: Float?,
   ): FloatArray? {
     if (text.isBlank()) return null
     val isHindi =
@@ -227,6 +251,13 @@ class KokoroOrtEngine(
       val raf = voicesRaf ?: return@withLock null
       if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
 
+      var droppedChars: String? = null
+      val droppedCallback: ((String) -> Unit)? =
+        if (SessionTraceLogger.isEnabled) {
+          { droppedChars = it }
+        } else {
+          null
+        }
       val chunks =
         if (isHindi) {
           KokoroTokenizer.tokenizeHindiToChunks(
@@ -234,6 +265,7 @@ class KokoroOrtEngine(
             tokenToId = tokenToId,
             englishLexicon = cachedEnglishLexicon,
             maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+            onDroppedChars = droppedCallback,
           )
         } else {
           KokoroTokenizer.tokenizeEnglishToChunks(
@@ -241,6 +273,7 @@ class KokoroOrtEngine(
             lexicon = cachedEnglishLexicon,
             tokenToId = tokenToId,
             maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+            onDroppedChars = droppedCallback,
           )
         }
       if (chunks.isEmpty()) return@withLock null
@@ -262,6 +295,15 @@ class KokoroOrtEngine(
         startNs = startNs,
         sampleRate = cachedSampleRate,
         samples = audio?.size ?: 0,
+        chunkIndex = traceChunkIndex,
+        voiceId = "sid:$safeSpeakerId",
+        style = traceStyle,
+        speed = traceSpeed,
+        lang = if (isHindi) "hi" else "en",
+        rawText = traceRawText ?: text,
+        normalizedText = text,
+        droppedChars = droppedChars,
+        tokenCount = chunks.sumOf { it.size },
       )
       audio
     }
@@ -275,8 +317,21 @@ class KokoroOrtEngine(
     text: String,
     @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
     speakerId: Int = 0,
+    traceChunkIndex: Int = -1,
+    traceRawText: String? = null,
+    traceStyle: String? = null,
+    traceSpeed: Float? = null,
   ): ShortArray? {
-    val samples = synthesize(text = text, speakerId = speakerId, languageHint = "en") ?: return null
+    val samples =
+      synthesizeInternal(
+        text = text,
+        speakerId = speakerId,
+        languageHint = "en",
+        traceChunkIndex = traceChunkIndex,
+        traceRawText = traceRawText,
+        traceStyle = traceStyle,
+        traceSpeed = traceSpeed,
+      ) ?: return null
     return floatSamplesToPcm(samples)
   }
 
@@ -287,6 +342,10 @@ class KokoroOrtEngine(
     codepoints: IntArray,
     speakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
     @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
+    traceChunkIndex: Int = -1,
+    traceRawText: String? = null,
+    traceStyle: String? = null,
+    traceSpeed: Float? = null,
   ): ShortArray? {
     if (codepoints.isEmpty()) return null
     return nativeMutex.withLock {
@@ -296,11 +355,19 @@ class KokoroOrtEngine(
       val raf = voicesRaf ?: return@withLock null
       if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
 
+      var droppedChars: String? = null
+      val droppedCallback: ((String) -> Unit)? =
+        if (SessionTraceLogger.isEnabled) {
+          { droppedChars = it }
+        } else {
+          null
+        }
       val chunks =
         KokoroTokenizer.tokenizeCodepointsToChunks(
           codepoints = codepoints,
           tokenToId = tokenToId,
           maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          onDroppedChars = droppedCallback,
         )
       if (chunks.isEmpty()) return@withLock null
 
@@ -322,6 +389,15 @@ class KokoroOrtEngine(
         startNs = startNs,
         sampleRate = cachedSampleRate,
         samples = pcm?.size ?: 0,
+        chunkIndex = traceChunkIndex,
+        voiceId = "sid:$safeSpeakerId",
+        style = traceStyle,
+        speed = traceSpeed,
+        lang = "hi_ipa",
+        rawText = traceRawText,
+        normalizedText = null,
+        droppedChars = droppedChars,
+        tokenCount = chunks.sumOf { it.size },
       )
       pcm
     }
@@ -415,12 +491,15 @@ class KokoroOrtEngine(
       }
     } catch (oom: OutOfMemoryError) {
       _lastError = TtsEngineError.OutOfMemory(oom.message ?: "OOM during inference")
+      SessionTraceLogger.error("Ort", oom, detail = "inference_oom")
       null
     } catch (oe: OrtException) {
       _lastError = TtsEngineError.SynthesisFailed(oe.message ?: oe.code.toString())
+      SessionTraceLogger.error("Ort", oe, detail = "inference_ort")
       null
     } catch (t: Throwable) {
       _lastError = TtsEngineError.SynthesisFailed(t.message ?: t.javaClass.simpleName)
+      SessionTraceLogger.error("Ort", t, detail = "inference")
       null
     } finally {
       runCatching { speedTensor?.close() }
@@ -518,13 +597,24 @@ class KokoroOrtEngine(
     startNs: Long,
     sampleRate: Int,
     samples: Int,
+    chunkIndex: Int = -1,
+    voiceId: String? = null,
+    style: String? = null,
+    speed: Float? = null,
+    lang: String? = null,
+    rawText: String? = null,
+    normalizedText: String? = null,
+    droppedChars: String? = null,
+    tokenCount: Int? = null,
   ) {
     val synthMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
     val safeRate = sampleRate.takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
     val audioMs = if (samples > 0 && safeRate > 0) (samples * 1000L) / safeRate else 0L
+    val rtfValue =
+      if (audioMs > 0L) (synthMs.toDouble() / audioMs.toDouble()).toFloat() else null
     val rtf =
-      if (audioMs > 0L) {
-        String.format(Locale.ROOT, "%.2f", synthMs.toDouble() / audioMs.toDouble())
+      if (rtfValue != null) {
+        String.format(Locale.ROOT, "%.2f", rtfValue)
       } else {
         "0.00"
       }
@@ -532,6 +622,24 @@ class KokoroOrtEngine(
       Log.i(
         RTF_LOG_TAG,
         "mode=ort threads=$activeThreads chars=$chars synthMs=$synthMs audioMs=$audioMs rtf=$rtf",
+      )
+    }
+    if (SessionTraceLogger.isEnabled) {
+      SessionTraceLogger.tts(
+        chunkIndex = chunkIndex,
+        voiceId = voiceId,
+        style = style,
+        speed = speed,
+        lang = lang ?: "unknown",
+        rawText = rawText.orEmpty(),
+        normalizedText = normalizedText.orEmpty(),
+        droppedChars = droppedChars.orEmpty(),
+        tokenCount = tokenCount ?: 0,
+        threads = activeThreads,
+        synthMs = synthMs,
+        audioMs = audioMs,
+        rtf = rtfValue,
+        cacheStatus = "miss",
       )
     }
   }

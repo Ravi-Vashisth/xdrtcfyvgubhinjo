@@ -472,7 +472,7 @@ class Pass1WiringTest {
   }
 
   @Test
-  fun `quote card sharer renders themed Canvas PNG and falls back cleanly without FileProvider`() {
+  fun `quote card sharer renders themed Canvas PNG and shares via FileProvider`() {
     val bitmap =
       QuoteCardSharer.renderQuoteCardBitmap(
         bookTitle = "Meditations",
@@ -491,7 +491,7 @@ class Pass1WiringTest {
       )
     assertTrue(savedPng != null && savedPng.isFile && savedPng.length() > 0L)
 
-    // No FileProvider is configured in AndroidManifest.xml, so buildShareIntent falls back to text/plain cleanly.
+    // FileProvider is configured in AndroidManifest.xml, so buildShareIntent shares the rendered PNG.
     val intent =
       QuoteCardSharer.buildShareIntent(
         context = appContext,
@@ -500,7 +500,8 @@ class Pass1WiringTest {
         themeMode = AppThemeMode.OBSIDIAN,
       )
     assertEquals(Intent.ACTION_SEND, intent.action)
-    assertEquals("text/plain", intent.type)
+    assertEquals("image/png", intent.type)
+    assertTrue((intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0)
     val sharedBody = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
     assertTrue(sharedBody.contains("Realize this, and you will find strength."))
     assertTrue(sharedBody.contains("Listened offline on Folio Voice"))

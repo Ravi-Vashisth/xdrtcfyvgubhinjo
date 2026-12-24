@@ -79,6 +79,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.SessionTraceLogger
 import com.example.engine.text.OcrPageExtractor
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -161,22 +162,29 @@ fun CameraScanScreen(
       {
         if (!isProcessing) {
           isProcessing = true
+          SessionTraceLogger.ui("camera_shutter", "script" to selectedScript.name)
           imageCapture.takePicture(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageCapturedCallback() {
               override fun onCaptureSuccess(image: ImageProxy) {
                 coroutineScope.launch {
+                  var failureMessage: String? = null
                   val extracted =
                     try {
                       withContext(Dispatchers.Default) {
                         processCapturedImage(image, ocrExtractor, selectedScript)
                       }
-                    } catch (_: Throwable) {
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                      throw ce
+                    } catch (error: Throwable) {
+                      android.util.Log.e("CameraScanScreen", "Camera OCR failed", error)
+                      SessionTraceLogger.error("Ocr", error, detail = "CAMERA")
+                      failureMessage = OcrPageExtractor.formatOcrError(error)
                       null
                     }
                   isProcessing = false
                   if (extracted == null) {
-                    snackbarHostState.showSnackbar(captureFailMsg)
+                    snackbarHostState.showSnackbar(failureMessage ?: captureFailMsg)
                   } else if (extracted.isBlank()) {
                     snackbarHostState.showSnackbar(noTextMsg)
                   } else {
@@ -187,6 +195,7 @@ fun CameraScanScreen(
 
               override fun onError(exception: ImageCaptureException) {
                 isProcessing = false
+                SessionTraceLogger.error("Ocr", exception, detail = "camera_capture")
                 coroutineScope.launch { snackbarHostState.showSnackbar(captureFailMsg) }
               }
             },
@@ -504,6 +513,8 @@ private suspend fun processCapturedImage(
   try {
     val rotation = imageProxy.imageInfo.rotationDegrees
     rawBitmap = imageProxy.toBitmap()
+    val rawInputW = rawBitmap.width
+    val rawInputH = rawBitmap.height
     imageProxy.close()
 
     val orientedBitmap =
@@ -527,7 +538,15 @@ private suspend fun processCapturedImage(
     }
 
     val rawText =
-      ocrExtractor.extractTextFromBitmap(croppedBitmap, rotationDegrees = 0, script = script)
+      ocrExtractor.extractTextFromBitmap(
+        bitmap = croppedBitmap,
+        rotationDegrees = 0,
+        script = script,
+        traceSource = "CAMERA",
+        inputWidth = rawInputW,
+        inputHeight = rawInputH,
+        originalRotationDegrees = rotation,
+      )
     return OcrPageExtractor.cleanOcrText(rawText)
   } finally {
     imageProxy.close()

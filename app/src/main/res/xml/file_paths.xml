@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Narrowly scoped to app cache for local diagnostic log export and quote card sharing. -->
+    <cache-path
+        name="trace_exports"
+        path="trace_exports/" />
+    <cache-path
+        name="shared_cache"
+        path="." />
+</paths>

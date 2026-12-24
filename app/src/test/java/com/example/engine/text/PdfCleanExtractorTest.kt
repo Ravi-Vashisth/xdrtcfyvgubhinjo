@@ -247,4 +247,73 @@ class PdfCleanExtractorTest {
       assertEquals("# $longDeepTitle", extractedLines[0])
     }
   }
+
+  @Test
+  fun `Hindi Unicode text passes directly while legacy fonts and broken ToUnicode trigger OCR fallback`() {
+    val cleanHindi = "यह एक सुंदर हिंदी पुस्तक है जिसे बिना समस्या पढ़ा जा सकता है।"
+    assertEquals(
+      null,
+      PdfCleanExtractor.detectOcrFallbackReason(cleanHindi, setOf("NotoSansDevanagari-Regular")),
+    )
+
+    // Legacy Hindi fonts produce ASCII-looking gibberish >= 10 chars with zero Devanagari codepoints
+    val krutiGibberish = "lqgklu dk lcls egRoiw.kZ Hkkx"
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(krutiGibberish, setOf("ABCDEF+KrutiDev010")),
+    )
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(krutiGibberish, setOf("DevLys-010")),
+    )
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(krutiGibberish, setOf("Chanakya-Regular")),
+    )
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(krutiGibberish, setOf("Shree-Dev-0714")),
+    )
+
+    // Broken ToUnicode CMap emits replacement or Private Use Area codepoints
+    val brokenUnicode = "\uE012\uE014\uE015\uFFFD\uFFFD\uE021\uE022\uE023\uE024\uE025\uE026\uE027"
+    assertEquals(
+      "broken_tounicode",
+      PdfCleanExtractor.detectOcrFallbackReason(brokenUnicode, setOf("CustomFont-Regular")),
+    )
+
+    // Scanned page with < 10 printable chars still triggers OCR
+    assertEquals(
+      "scanned",
+      PdfCleanExtractor.detectOcrFallbackReason("   12  ", emptySet()),
+    )
+
+    // Honest password & corruption error classification
+    val passwordException =
+      com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException::class.java
+        .getDeclaredConstructor(String::class.java)
+        .apply { isAccessible = true }
+        .newInstance("locked")
+    assertEquals(
+      "This PDF is password-protected and cannot be imported.",
+      PdfCleanExtractor.formatPdfError(passwordException),
+    )
+    assertEquals(
+      "This PDF is corrupted or unreadable.",
+      PdfCleanExtractor.formatPdfError(java.io.IOException("Missing root object")),
+    )
+  }
+
+  @Test
+  fun `decodeTextBytes handles UTF-8 BOM and UTF-16 Hindi files cleanly`() {
+    val hindi = "नमस्ते भारत। यह हिंदी पाठ है।"
+    val utf8Bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + hindi.toByteArray(Charsets.UTF_8)
+    val utf16LeBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + hindi.toByteArray(Charsets.UTF_16LE)
+    val utf16BeBom = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) + hindi.toByteArray(Charsets.UTF_16BE)
+
+    assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(utf8Bom))
+    assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(utf16LeBom))
+    assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(utf16BeBom))
+    assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(hindi.toByteArray(Charsets.UTF_8)))
+  }
 }

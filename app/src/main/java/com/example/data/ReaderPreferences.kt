@@ -46,6 +46,7 @@ data class ReaderPrefs(
   val totalListeningSeconds: Long = 0L,
   val firstLaunchEpochDay: Long = 0L,
   val hasPromptedInAppReview: Boolean = false,
+  val sessionTraceEnabled: Boolean = false,
 ) {
   companion object {
     const val DEFAULT_LINE_SPACING = "NORMAL"
@@ -88,6 +89,7 @@ class ReaderPreferences(context: Context) {
           totalListeningSeconds = (prefs[KEY_TOTAL_LISTENING_SECONDS] ?: 0L).coerceAtLeast(0L),
           firstLaunchEpochDay = (prefs[KEY_FIRST_LAUNCH_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
           hasPromptedInAppReview = prefs[KEY_HAS_PROMPTED_IN_APP_REVIEW] ?: false,
+          sessionTraceEnabled = prefs[KEY_SESSION_TRACE_ENABLED] ?: false,
         )
       }
 
@@ -123,6 +125,10 @@ class ReaderPreferences(context: Context) {
         prefs.remove(KEY_LAST_ACTIVE_DOCUMENT_ID)
       }
     }
+  }
+
+  suspend fun setSessionTraceEnabled(enabled: Boolean) {
+    dataStore.edit { prefs -> prefs[KEY_SESSION_TRACE_ENABLED] = enabled }
   }
 
   suspend fun ensureFirstLaunchEpochDay(todayEpochDay: Long = LocalDate.now().toEpochDay()) {
@@ -189,6 +195,7 @@ class ReaderPreferences(context: Context) {
     val KEY_TOTAL_LISTENING_SECONDS = longPreferencesKey("total_listening_seconds")
     val KEY_FIRST_LAUNCH_EPOCH_DAY = longPreferencesKey("first_launch_epoch_day")
     val KEY_HAS_PROMPTED_IN_APP_REVIEW = booleanPreferencesKey("has_prompted_in_app_review")
+    val KEY_SESSION_TRACE_ENABLED = booleanPreferencesKey("session_trace_enabled")
 
     /** Returns `(todayListeningSeconds, activeStreakDays)` adjusted for calendar day rollovers. */
     fun resolveTodayStreak(

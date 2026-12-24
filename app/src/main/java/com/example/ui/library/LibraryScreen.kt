@@ -183,8 +183,8 @@ fun LibraryScreen(
         onOpenDocument(doc)
       },
       onDeleteDocument = viewModel::onDeleteDocument,
-      onImportPdfUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.PDF) },
-      onImportEpubUri = { uri -> viewModel.onImportDocumentUri(uri, DocumentFileType.EPUB) },
+      onImportPdfUris = { uris -> viewModel.onImportDocumentUris(uris, DocumentFileType.PDF) },
+      onImportEpubUris = { uris -> viewModel.onImportDocumentUris(uris, DocumentFileType.EPUB) },
       onImportImageUris = { uris ->
         if (onImportImageUris != null) {
           onImportImageUris(uris)
@@ -215,8 +215,8 @@ private fun LibraryContent(
   onToggleSimpleMode: () -> Unit,
   onOpenDocument: (DocumentSummary) -> Unit,
   onDeleteDocument: (Long) -> Unit,
-  onImportPdfUri: (Uri) -> Unit,
-  onImportEpubUri: (Uri) -> Unit,
+  onImportPdfUris: (List<Uri>) -> Unit,
+  onImportEpubUris: (List<Uri>) -> Unit,
   onImportImageUris: (List<Uri>) -> Unit,
   onImportWebUrl: (String) -> Unit,
   onCancelActiveImport: () -> Unit,
@@ -241,13 +241,13 @@ private fun LibraryContent(
   var pendingDeleteDoc by remember { mutableStateOf<DocumentSummary?>(null) }
 
   val pdfPickerLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      if (uri != null) onImportPdfUri(uri)
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      if (uris.isNotEmpty()) onImportPdfUris(uris)
     }
 
   val epubPickerLauncher =
-    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-      if (uri != null) onImportEpubUri(uri)
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+      if (uris.isNotEmpty()) onImportEpubUris(uris)
     }
 
   val imagePickerLauncher =
@@ -496,11 +496,11 @@ private fun LibraryContent(
           onToggle = { isFabExpanded = !isFabExpanded },
           onImportPdf = {
             isFabExpanded = false
-            pdfPickerLauncher.launch(arrayOf("application/pdf"))
+            pdfPickerLauncher.launch(arrayOf("application/pdf", "text/plain"))
           },
           onImportEpub = {
             isFabExpanded = false
-            epubPickerLauncher.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+            epubPickerLauncher.launch(arrayOf("application/epub+zip", "application/octet-stream", "text/plain"))
           },
           onCameraScan = {
             isFabExpanded = false

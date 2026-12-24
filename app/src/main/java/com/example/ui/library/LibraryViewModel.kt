@@ -2,13 +2,13 @@ package com.example.ui.library
 
 import android.app.Application
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.SessionTraceLogger
 import com.example.data.AppDatabase
 import com.example.data.DocumentEntity
 import com.example.data.DocumentFileType
@@ -22,16 +22,18 @@ import com.example.engine.text.OcrPageExtractor
 import com.example.engine.text.PdfCleanExtractor
 import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.UnknownServiceException
 import javax.net.ssl.SSLException
+import kotlin.coroutines.coroutineContext
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -76,6 +78,22 @@ private data class ImportUiSnapshot(
   val pendingPrompt: PendingScannedPdfPrompt?,
 )
 
+private sealed interface ImportTask {
+  data class Document(val uri: Uri, val fileType: DocumentFileType?) : ImportTask
+  data class TextFile(val uri: Uri, val isHtml: Boolean) : ImportTask
+  data class ScannedPdfOcr(val pending: PendingScannedPdfData, val limitToFirst50: Boolean) : ImportTask
+  data class WebArticle(val normalizedUrl: String) : ImportTask
+  data class PlainText(val text: String, val suggestedTitle: String?) : ImportTask
+  data class Images(
+    val uris: List<Uri>,
+    val titleHint: String?,
+    val script: OcrPageExtractor.OcrScript,
+    val defaultReadingStyle: String,
+    val traceSource: String = "GALLERY",
+    val onCompleted: ((DocumentEntity) -> Unit)?,
+  ) : ImportTask
+}
+
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
   private val appContext = application.applicationContext
@@ -94,20 +112,42 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
   }
 
   private val simpleMode = MutableStateFlow(false)
-  private val isImporting = MutableStateFlow(false)
-  private val importProgressMessage = MutableStateFlow<String?>(null)
   private val pendingScannedPdfPrompt = MutableStateFlow<PendingScannedPdfPrompt?>(null)
+  private val messageQueueLock = Any()
+  private val messageQueue = ArrayDeque<String>()
   private val statusMessage = MutableStateFlow<String?>(null)
   private val seedingCompleted = MutableStateFlow(false)
 
-  private var activeImportJob: Job? = null
   private var pendingScannedPdf: PendingScannedPdfData? = null
 
+  private val importQueue =
+    SequentialImportQueue<ImportTask>(
+      scope = viewModelScope,
+      dispatcher = Dispatchers.IO,
+      initialDetail = { task ->
+        when (task) {
+          is ImportTask.Document -> "Opening document…"
+          is ImportTask.TextFile -> if (task.isHtml) "Reading HTML file…" else "Reading text file…"
+          is ImportTask.ScannedPdfOcr -> "Preparing scanned pages…"
+          is ImportTask.WebArticle -> "Fetching web article…"
+          is ImportTask.PlainText -> "Saving note…"
+          is ImportTask.Images -> "Scanning image 1 of ${task.uris.size}…"
+        }
+      },
+      executeItem = { task, updateDetail -> executeImportTask(task, updateDetail) },
+      onItemFailure = { task, error ->
+        Log.e(TAG, "Import failed for $task", error)
+        val label = describeTaskFailure(task, error)
+        SessionTraceLogger.error("Import", error, detail = label)
+        enqueueStatusMessage(label)
+      },
+    )
+
   private val importSnapshot =
-    combine(isImporting, importProgressMessage, pendingScannedPdfPrompt) { importing, progress, prompt ->
+    combine(importQueue.isRunning, importQueue.progress, pendingScannedPdfPrompt) { importing, progress, prompt ->
       ImportUiSnapshot(
         isImporting = importing,
-        importProgressMessage = progress,
+        importProgressMessage = progress?.displayMessage,
         pendingPrompt = prompt,
       )
     }
@@ -116,8 +156,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     combine(
         repository.allDocumentSummaries.catch { error ->
           Log.e(TAG, "Failed to observe library documents", error)
-          statusMessage.value =
-            "Unable to load library: ${error.localizedMessage ?: "database error"}"
+          enqueueStatusMessage(
+            "Unable to load library: ${error.localizedMessage ?: "database error"}",
+          )
           emit(emptyList())
         },
         simpleMode,
@@ -176,7 +217,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         repository.deleteDocument(documentId)
       }.onFailure { error ->
         Log.e(TAG, "Failed to delete document $documentId", error)
-        statusMessage.value = error.message ?: "Unable to delete document"
+        enqueueStatusMessage(error.message ?: "Unable to delete document")
       }
     }
   }
@@ -205,11 +246,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
   fun onCancelActiveImport() {
-    activeImportJob?.cancel()
-    activeImportJob = null
-    isImporting.value = false
-    importProgressMessage.value = null
-    statusMessage.value = "Import cancelled"
+    SessionTraceLogger.ui("import_cancel")
+    importQueue.cancelAll()
+    enqueueStatusMessage("Import cancelled")
   }
 
   fun onCancelScannedPdfPrompt() {
@@ -221,142 +260,481 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     val pending = pendingScannedPdf ?: return
     pendingScannedPdf = null
     pendingScannedPdfPrompt.value = null
-
-    activeImportJob?.cancel()
-    activeImportJob =
-      viewModelScope.launch {
-        isImporting.value = true
-        importProgressMessage.value = "Preparing scanned pages…"
-        try {
-          withContext(Dispatchers.IO) {
-            val maxPages = if (limitToFirst50) SCANNED_PDF_PARTIAL_LIMIT else null
-            val ocrPages =
-              PdfCleanExtractor.runOcrOnScannedPages(
-                context = appContext,
-                uri = pending.uri,
-                pages = pending.pages,
-                maxPagesToOcr = maxPages,
-                onOcrProgress = { current, total ->
-                  importProgressMessage.value = "Scanning page $current of $total…"
-                },
-              )
-            val extractedText = ocrPages.joinToString("\n\n") { it.text }
-            persistImportedFileDocument(
-              uri = pending.uri,
-              rawName = pending.rawName,
-              resolvedType = DocumentFileType.PDF,
-              extractedText = extractedText,
-            )
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (error: Throwable) {
-          statusMessage.value = error.message ?: "Unable to scan PDF pages"
-        } finally {
-          isImporting.value = false
-          importProgressMessage.value = null
-          activeImportJob = null
-        }
-      }
+    SessionTraceLogger.importEvent("queued", "type" to "PDF_OCR", "limitTo50" to limitToFirst50)
+    importQueue.enqueue(listOf(ImportTask.ScannedPdfOcr(pending, limitToFirst50)))
   }
 
   fun onImportDocumentUri(uri: Uri, fileType: DocumentFileType? = null) {
-    activeImportJob?.cancel()
-    activeImportJob =
-      viewModelScope.launch {
-        isImporting.value = true
-        importProgressMessage.value = "Opening document…"
-        try {
-          withContext(Dispatchers.IO) {
-            runCatching {
-              appContext.contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+    onImportDocumentUris(listOf(uri), fileType)
+  }
+
+  fun onImportDocumentUris(uris: List<Uri>, fileType: DocumentFileType? = null) {
+    if (uris.isEmpty()) return
+    // Capture read permissions safely before activity-result transient grants expire.
+    uris.forEach { OcrPageExtractor.tryTakePersistableReadPermission(appContext, it) }
+    SessionTraceLogger.importEvent("queued", "type" to (fileType?.name ?: "AUTO"), "count" to uris.size)
+    importQueue.enqueue(uris.map { uri -> ImportTask.Document(uri = uri, fileType = fileType) })
+  }
+
+  fun onImportTextFileUri(uri: Uri, isHtml: Boolean) {
+    OcrPageExtractor.tryTakePersistableReadPermission(appContext, uri)
+    SessionTraceLogger.importEvent("queued", "type" to if (isHtml) "HTML" else "TXT", "count" to 1)
+    importQueue.enqueue(listOf(ImportTask.TextFile(uri = uri, isHtml = isHtml)))
+  }
+
+  fun onImportWebArticle(rawInput: String) {
+    val trimmed = rawInput.trim()
+    if (trimmed.isEmpty()) {
+      enqueueStatusMessage("Please paste a web URL or article link")
+      return
+    }
+    val normalizedUrl = EpubAndWebExtractor.normalizeWebArticleUrl(trimmed)
+    SessionTraceLogger.importEvent(
+      "queued",
+      "type" to "WEB",
+      "host" to runCatching { URI(normalizedUrl).host }.getOrNull(),
+    )
+    importQueue.enqueue(listOf(ImportTask.WebArticle(normalizedUrl)))
+  }
+
+  fun onImportPlainText(rawText: String, suggestedTitle: String? = null) {
+    val cleaned = rawText.trim()
+    if (cleaned.isEmpty()) {
+      enqueueStatusMessage("Shared note is empty")
+      return
+    }
+    SessionTraceLogger.importEvent("queued", "type" to "NOTE", "chars" to cleaned.length)
+    importQueue.enqueue(listOf(ImportTask.PlainText(cleaned, suggestedTitle)))
+  }
+
+  /**
+   * Persists camera OCR text directly into Room as a [DocumentFileType.OCR] record so scans
+   * appear in the Library, survive leaving Reader, and support persistent bookmarks.
+   */
+  suspend fun saveCameraScanDocument(
+    extractedText: String,
+    defaultReadingStyle: String = "AUTO",
+  ): DocumentEntity? =
+    withContext(Dispatchers.IO) {
+      val cleaned = extractedText.trim()
+      if (cleaned.isEmpty()) return@withContext null
+      persistTextDocument(
+        rawText = cleaned,
+        fileType = DocumentFileType.OCR,
+        sourceUri = "ocr://${System.currentTimeMillis()}",
+        fallbackTitle = "Scanned Page",
+        readingStyle = defaultReadingStyle,
+      )
+    }
+
+  /**
+   * Imports one or more image URIs (from Photo Picker or Share sheet) offline in exact order,
+   * queued safely behind any in-flight import so concurrent uploads never kill each other.
+   */
+  fun onImportImageUris(
+    uris: List<Uri>,
+    titleHint: String? = null,
+    script: OcrPageExtractor.OcrScript = OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
+    defaultReadingStyle: String = "AUTO",
+    traceSource: String = "GALLERY",
+    onCompleted: ((DocumentEntity) -> Unit)? = null,
+  ) {
+    if (uris.isEmpty()) return
+    uris.forEach { OcrPageExtractor.tryTakePersistableReadPermission(appContext, it) }
+    SessionTraceLogger.importEvent(
+      "queued",
+      "type" to "IMAGES",
+      "source" to traceSource,
+      "count" to uris.size,
+    )
+    importQueue.enqueue(
+      listOf(
+        ImportTask.Images(
+          uris = uris,
+          titleHint = titleHint,
+          script = script,
+          defaultReadingStyle = defaultReadingStyle,
+          traceSource = traceSource,
+          onCompleted = onCompleted,
+        ),
+      ),
+    )
+  }
+
+  private suspend fun executeImportTask(
+    task: ImportTask,
+    updateDetail: (String) -> Unit,
+  ) {
+    when (task) {
+      is ImportTask.ScannedPdfOcr -> {
+        val pending = task.pending
+        val maxPages = if (task.limitToFirst50) SCANNED_PDF_PARTIAL_LIMIT else null
+        SessionTraceLogger.importEvent(
+          "started",
+          "type" to "PDF_OCR",
+          "scanned" to pending.scannedCount,
+          "limitTo50" to task.limitToFirst50,
+        )
+        val ocrPages =
+          PdfCleanExtractor.runOcrOnScannedPages(
+            context = appContext,
+            uri = pending.uri,
+            pages = pending.pages,
+            maxPagesToOcr = maxPages,
+            onOcrProgress = { current, total ->
+              updateDetail("Scanning page $current of $total…")
+            },
+          )
+        val extractedText = ocrPages.joinToString("\n\n") { it.text }
+        persistImportedFileDocument(
+          uri = pending.uri,
+          rawName = pending.rawName,
+          resolvedType = DocumentFileType.PDF,
+          extractedText = extractedText,
+          updateDetail = updateDetail,
+        )
+      }
+
+      is ImportTask.Document -> {
+        val uri = task.uri
+        OcrPageExtractor.tryTakePersistableReadPermission(appContext, uri)
+        val rawName = resolveDisplayName(uri)
+        val mimeType = appContext.contentResolver.getType(uri).orEmpty()
+        val resolvedType = resolveDocumentType(task.fileType, mimeType, rawName)
+        if (SessionTraceLogger.isEnabled) {
+          SessionTraceLogger.importEvent(
+            "started",
+            "type" to resolvedType.name,
+            "sizeBytes" to resolveFileSizeBytes(uri),
+            "name" to rawName,
+          )
+        }
+        when (resolvedType) {
+          DocumentFileType.PDF -> {
+            updateDetail("Reading PDF pages…")
+            val pages = PdfCleanExtractor.extractPages(context = appContext, uri = uri)
+            val scannedCount = pages.count { it.isScannedImage }
+            if (SessionTraceLogger.isEnabled) {
+              val reasons = pages.mapNotNull { it.ocrReason }.distinct().joinToString(",").ifEmpty { null }
+              SessionTraceLogger.importEvent(
+                "pdf_extracted",
+                "pages" to pages.size,
+                "scanned" to scannedCount,
+                "reasons" to reasons,
               )
             }
-            val rawName = resolveDisplayName(uri)
-            val mimeType = appContext.contentResolver.getType(uri).orEmpty()
-            val resolvedType =
-              fileType
-                ?: when {
-                  mimeType.contains("epub", ignoreCase = true) ||
-                    rawName?.endsWith(".epub", ignoreCase = true) == true -> DocumentFileType.EPUB
-                  else -> DocumentFileType.PDF
-                }
-
-            when (resolvedType) {
-              DocumentFileType.PDF -> {
-                importProgressMessage.value = "Reading PDF pages…"
-                val pages = PdfCleanExtractor.extractPages(context = appContext, uri = uri)
-                val scannedCount = pages.count { it.isScannedImage }
-                if (scannedCount > SCANNED_PDF_PROMPT_THRESHOLD) {
-                  val title = cleanDocumentTitle(rawName, DocumentFileType.PDF) ?: "Scanned PDF"
-                  pendingScannedPdf =
-                    PendingScannedPdfData(
-                      uri = uri,
-                      rawName = rawName,
-                      title = title,
-                      pages = pages,
-                      scannedCount = scannedCount,
-                    )
-                  pendingScannedPdfPrompt.value =
-                    PendingScannedPdfPrompt(
-                      title = title,
-                      sourceUri = uri.toString(),
-                      scannedPageCount = scannedCount,
-                      totalPageCount = pages.size,
-                    )
-                  return@withContext
-                }
-                val finalPages =
-                  if (scannedCount > 0) {
-                    PdfCleanExtractor.runOcrOnScannedPages(
-                      context = appContext,
-                      uri = uri,
-                      pages = pages,
-                      onOcrProgress = { current, total ->
-                        importProgressMessage.value = "Scanning page $current of $total…"
-                      },
-                    )
-                  } else {
-                    pages
-                  }
-                val extractedText = finalPages.joinToString("\n\n") { it.text }
-                persistImportedFileDocument(
+            if (scannedCount > SCANNED_PDF_PROMPT_THRESHOLD) {
+              val title = cleanDocumentTitle(rawName, DocumentFileType.PDF) ?: "Scanned PDF"
+              pendingScannedPdf =
+                PendingScannedPdfData(
                   uri = uri,
                   rawName = rawName,
-                  resolvedType = DocumentFileType.PDF,
-                  extractedText = extractedText,
+                  title = title,
+                  pages = pages,
+                  scannedCount = scannedCount,
                 )
-              }
-
-              DocumentFileType.EPUB -> {
-                importProgressMessage.value = "Reading EPUB chapters…"
-                val extractedText =
-                  appContext.contentResolver.openInputStream(uri)?.use { stream ->
-                    EpubAndWebExtractor.parseEpub(stream).joinToString("\n\n")
-                  }.orEmpty()
-                persistImportedFileDocument(
-                  uri = uri,
-                  rawName = rawName,
-                  resolvedType = DocumentFileType.EPUB,
-                  extractedText = extractedText,
+              pendingScannedPdfPrompt.value =
+                PendingScannedPdfPrompt(
+                  title = title,
+                  sourceUri = uri.toString(),
+                  scannedPageCount = scannedCount,
+                  totalPageCount = pages.size,
                 )
-              }
-
-              else -> throw IllegalStateException("Unsupported document type")
+              return
             }
+            val finalPages =
+              if (scannedCount > 0) {
+                PdfCleanExtractor.runOcrOnScannedPages(
+                  context = appContext,
+                  uri = uri,
+                  pages = pages,
+                  onOcrProgress = { current, total ->
+                    updateDetail("Scanning page $current of $total…")
+                  },
+                )
+              } else {
+                pages
+              }
+            val extractedText = finalPages.joinToString("\n\n") { it.text }
+            persistImportedFileDocument(
+              uri = uri,
+              rawName = rawName,
+              resolvedType = DocumentFileType.PDF,
+              extractedText = extractedText,
+              updateDetail = updateDetail,
+            )
           }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (error: Throwable) {
-          statusMessage.value = error.message ?: "Unable to import document"
-        } finally {
-          isImporting.value = false
-          importProgressMessage.value = null
-          activeImportJob = null
+
+          DocumentFileType.EPUB -> {
+            updateDetail("Reading EPUB chapters…")
+            val stream =
+              appContext.contentResolver.openInputStream(uri)
+                ?: throw IOException("Unable to open EPUB file.")
+            val extractedText =
+              stream.use { EpubAndWebExtractor.parseEpub(it).joinToString("\n\n") }
+            persistImportedFileDocument(
+              uri = uri,
+              rawName = rawName,
+              resolvedType = DocumentFileType.EPUB,
+              extractedText = extractedText,
+              updateDetail = updateDetail,
+            )
+          }
+
+          DocumentFileType.NOTE -> {
+            val isHtml =
+              mimeType.contains("html", ignoreCase = true) ||
+                rawName?.endsWith(".html", ignoreCase = true) == true ||
+                rawName?.endsWith(".htm", ignoreCase = true) == true
+            importTextFileInternal(uri = uri, isHtml = isHtml, rawName = rawName, updateDetail = updateDetail)
+          }
+
+          else -> throw IllegalStateException("Unsupported document type")
         }
       }
+
+      is ImportTask.TextFile -> {
+        val rawName = resolveDisplayName(task.uri)
+        importTextFileInternal(
+          uri = task.uri,
+          isHtml = task.isHtml,
+          rawName = rawName,
+          updateDetail = updateDetail,
+        )
+      }
+
+      is ImportTask.WebArticle -> {
+        updateDetail("Fetching web article…")
+        val fetched = fetchWebHtml(task.normalizedUrl)
+        val html = fetched.html
+        val finalUrl = fetched.finalUrl
+        val extractedText =
+          if (html.isNotBlank()) {
+            EpubAndWebExtractor.parseWebUrl(html = html, baseUrl = finalUrl)
+          } else {
+            ""
+          }
+        val finalText =
+          requireNonBlankExtractedText(
+            text = extractedText,
+            errorMessage = "Unable to extract readable article text from this link",
+          )
+        val fallbackTitle = deriveTitleFromUrl(finalUrl)
+        val articleTitle = extractLeadingHeadingTitle(finalText) ?: fallbackTitle
+        val preparedText =
+          if (HindiDevanagariG2p.containsDevanagari(finalText)) {
+            SpokenTextNormalizer.cleanForSystemTts(finalText)
+          } else {
+            SpokenTextNormalizer.normalize(finalText)
+          }
+        val chunks = LanguageAndProsodyRouter.route(preparedText)
+        if (chunks.isEmpty()) {
+          throw IllegalStateException("Unable to extract readable article text from this link")
+        }
+        val encodedSentences = SpeechChunkCodec.encode(chunks)
+        val wordCount = countWords(finalText)
+        repository.upsertDocument(
+          DocumentEntity(
+            title = articleTitle,
+            sourceUri = finalUrl,
+            fileType = DocumentFileType.WEB,
+            totalSentences = chunks.size,
+            wordCount = wordCount,
+            cachedText = finalText,
+            cleanedSentences = encodedSentences.ifEmpty { null },
+          ),
+        )
+        val estMin = (wordCount / 150f).roundToInt().coerceAtLeast(1)
+        enqueueStatusMessage("Saved \"$articleTitle\" (~$estMin min)")
+      }
+
+      is ImportTask.PlainText -> {
+        updateDetail("Saving note…")
+        val saved =
+          persistTextDocument(
+            rawText = task.text,
+            fileType = DocumentFileType.NOTE,
+            sourceUri = "note://${System.currentTimeMillis()}",
+            fallbackTitle = task.suggestedTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "Shared Note",
+            readingStyle = "AUTO",
+          )
+        val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
+        enqueueStatusMessage("Saved \"${saved.title}\" (~$estMin min)")
+      }
+
+      is ImportTask.Images -> {
+        val pageTexts = ArrayList<String>(task.uris.size)
+        var firstError: Throwable? = null
+        var failedCount = 0
+        OcrPageExtractor().use { extractor ->
+          task.uris.forEachIndexed { index, uri ->
+            coroutineContext.ensureActive()
+            updateDetail("Scanning image ${index + 1} of ${task.uris.size}…")
+            try {
+              val text =
+                extractor.extractTextFromImageUri(
+                  context = appContext,
+                  uri = uri,
+                  script = task.script,
+                  traceSource = task.traceSource,
+                )
+              if (text.isNotBlank()) {
+                pageTexts.add(text)
+              }
+            } catch (ce: CancellationException) {
+              throw ce
+            } catch (error: Throwable) {
+              failedCount++
+              if (firstError == null) firstError = error
+              Log.e(TAG, "Image OCR failed for image #${index + 1} ($uri)", error)
+              SessionTraceLogger.error("Ocr", error, detail = "${task.traceSource}#${index + 1}")
+              if (task.uris.size > 1) {
+                enqueueStatusMessage(
+                  "Image ${index + 1} failed: ${OcrPageExtractor.formatOcrError(error)}",
+                )
+              }
+            }
+          }
+        }
+        val combined = OcrPageExtractor.stitchOcrPages(pageTexts)
+        SessionTraceLogger.importEvent(
+          "images_completed",
+          "source" to task.traceSource,
+          "count" to task.uris.size,
+          "failed" to failedCount,
+          "chars" to combined.length,
+        )
+        if (combined.isBlank()) {
+          val err = firstError
+          if (err != null) {
+            throw IllegalStateException(OcrPageExtractor.formatOcrError(err), err)
+          }
+          enqueueStatusMessage("No readable text found in selected image(s).")
+          return
+        }
+        val fallbackTitle =
+          task.titleHint?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (task.uris.size == 1) "Scanned Page" else "Scanned Pages (${task.uris.size})"
+        val saved =
+          persistTextDocument(
+            rawText = combined,
+            fileType = DocumentFileType.OCR,
+            sourceUri = "ocr://${System.currentTimeMillis()}",
+            fallbackTitle = fallbackTitle,
+            readingStyle = task.defaultReadingStyle,
+          )
+        val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
+        val suffix = if (failedCount > 0) " ($failedCount skipped)" else ""
+        enqueueStatusMessage("Saved \"${saved.title}\" (~$estMin min)$suffix")
+        task.onCompleted?.let { callback ->
+          withContext(Dispatchers.Main) { callback(saved) }
+        }
+      }
+    }
+  }
+
+  private suspend fun importTextFileInternal(
+    uri: Uri,
+    isHtml: Boolean,
+    rawName: String?,
+    updateDetail: (String) -> Unit,
+  ) {
+    updateDetail(if (isHtml) "Reading HTML file…" else "Reading text file…")
+    val stream =
+      appContext.contentResolver.openInputStream(uri)
+        ?: throw IOException("Unable to open text file.")
+    val rawText =
+      stream.use { input ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        val maxBytes = PdfCleanExtractor.MAX_EXTRACTED_TEXT_CHARS * 4
+        var total = 0
+        while (total < maxBytes) {
+          val read = input.read(buffer)
+          if (read <= 0) break
+          total += read
+          out.write(buffer, 0, read)
+        }
+        val bytes = out.toByteArray()
+        if (SessionTraceLogger.isEnabled) {
+          SessionTraceLogger.importEvent(
+            "text_decoded",
+            "type" to if (isHtml) "HTML" else "TXT",
+            "sizeBytes" to bytes.size,
+            "encoding" to EpubAndWebExtractor.detectTextEncoding(bytes),
+          )
+        }
+        EpubAndWebExtractor.decodeTextBytes(bytes)
+      }
+    val extractedText = if (isHtml) EpubAndWebExtractor.parseWebUrl(html = rawText) else rawText
+    val nonBlankText =
+      requireNonBlankExtractedText(
+        text = extractedText,
+        errorMessage = "No readable text found in this file",
+      )
+    val cleanTitle =
+      rawName
+        ?.replace(Regex("""\.(txt|html?)$""", RegexOption.IGNORE_CASE), "")
+        ?.replace('_', ' ')
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+    val saved =
+      persistTextDocument(
+        rawText = nonBlankText,
+        fileType = if (isHtml) DocumentFileType.WEB else DocumentFileType.NOTE,
+        sourceUri = uri.toString(),
+        fallbackTitle = cleanTitle ?: "Imported Text",
+        readingStyle = "AUTO",
+      )
+    val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
+    enqueueStatusMessage("Imported \"${saved.title}\" (~$estMin min)")
+  }
+
+  private fun resolveDocumentType(
+    explicitType: DocumentFileType?,
+    mimeType: String,
+    rawName: String?,
+  ): DocumentFileType {
+    val name = rawName.orEmpty()
+    return when {
+      explicitType == DocumentFileType.EPUB -> DocumentFileType.EPUB
+      mimeType.contains("epub", ignoreCase = true) || name.endsWith(".epub", ignoreCase = true) ->
+        DocumentFileType.EPUB
+      mimeType.startsWith("text/", ignoreCase = true) ||
+        name.endsWith(".txt", ignoreCase = true) ||
+        name.endsWith(".html", ignoreCase = true) ||
+        name.endsWith(".htm", ignoreCase = true) ->
+        DocumentFileType.NOTE
+      explicitType != null -> explicitType
+      else -> DocumentFileType.PDF
+    }
+  }
+
+  private fun describeTaskFailure(task: ImportTask, error: Throwable): String {
+    val reason =
+      when (task) {
+        is ImportTask.Document, is ImportTask.ScannedPdfOcr ->
+          if (error is IllegalStateException && !error.message.isNullOrBlank()) {
+            error.message!!
+          } else {
+            PdfCleanExtractor.formatPdfError(error)
+          }
+        is ImportTask.Images ->
+          if (error is IllegalStateException && !error.message.isNullOrBlank()) {
+            error.message!!
+          } else {
+            OcrPageExtractor.formatOcrError(error)
+          }
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "Import failed (${error.javaClass.simpleName})"
+      }
+    val prefix =
+      when (task) {
+        is ImportTask.Document -> resolveDisplayName(task.uri)?.let { "$it: " }.orEmpty()
+        is ImportTask.TextFile -> resolveDisplayName(task.uri)?.let { "$it: " }.orEmpty()
+        is ImportTask.ScannedPdfOcr -> "${task.pending.title}: "
+        else -> ""
+      }
+    return "$prefix$reason"
   }
 
   private suspend fun persistImportedFileDocument(
@@ -364,6 +742,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     rawName: String?,
     resolvedType: DocumentFileType,
     extractedText: String,
+    updateDetail: (String) -> Unit = {},
   ) {
     val nonBlankText =
       requireNonBlankExtractedText(
@@ -374,7 +753,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       throw IllegalStateException("This document exceeds the 15 MB text limit.")
     }
 
-    importProgressMessage.value = "Preparing chapters for audio…"
+    updateDetail("Preparing chapters for audio…")
     val preparedText =
       if (HindiDevanagariG2p.containsDevanagari(nonBlankText)) {
         SpokenTextNormalizer.cleanForSystemTts(nonBlankText)
@@ -403,216 +782,15 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       ),
     )
 
+    SessionTraceLogger.importEvent(
+      "completed",
+      "type" to resolvedType.name,
+      "words" to wordCount,
+      "sentences" to chunks.size,
+      "chars" to nonBlankText.length,
+    )
     val estMin = (wordCount / 150f).roundToInt().coerceAtLeast(1)
-    statusMessage.value = "Imported \"$title\" (~$estMin min)"
-  }
-
-  fun onImportWebArticle(rawInput: String) {
-    val trimmed = rawInput.trim()
-    if (trimmed.isEmpty()) {
-      statusMessage.value = "Please paste a web URL or article link"
-      return
-    }
-
-    val normalizedUrl = EpubAndWebExtractor.normalizeWebArticleUrl(trimmed)
-
-    activeImportJob?.cancel()
-    activeImportJob =
-      viewModelScope.launch {
-        isImporting.value = true
-        importProgressMessage.value = "Fetching web article…"
-        try {
-          withContext(Dispatchers.IO) {
-            val fetched = fetchWebHtml(normalizedUrl)
-            val html = fetched.html
-            val finalUrl = fetched.finalUrl
-            val extractedText =
-              if (html.isNotBlank()) {
-                EpubAndWebExtractor.parseWebUrl(html = html, baseUrl = finalUrl)
-              } else {
-                ""
-              }
-            val finalText =
-              requireNonBlankExtractedText(
-                text = extractedText,
-                errorMessage = "Unable to extract readable article text from this link",
-              )
-
-            val fallbackTitle = deriveTitleFromUrl(finalUrl)
-            val articleTitle = extractLeadingHeadingTitle(finalText) ?: fallbackTitle
-
-            val preparedText =
-              if (HindiDevanagariG2p.containsDevanagari(finalText)) {
-                SpokenTextNormalizer.cleanForSystemTts(finalText)
-              } else {
-                SpokenTextNormalizer.normalize(finalText)
-              }
-            val chunks = LanguageAndProsodyRouter.route(preparedText)
-            if (chunks.isEmpty()) {
-              throw IllegalStateException("Unable to extract readable article text from this link")
-            }
-            val encodedSentences = SpeechChunkCodec.encode(chunks)
-            val wordCount = countWords(finalText)
-
-            repository.upsertDocument(
-              DocumentEntity(
-                title = articleTitle,
-                sourceUri = finalUrl,
-                fileType = DocumentFileType.WEB,
-                totalSentences = chunks.size,
-                wordCount = wordCount,
-                cachedText = finalText,
-                cleanedSentences = encodedSentences.ifEmpty { null },
-              ),
-            )
-
-            val estMin = (wordCount / 150f).roundToInt().coerceAtLeast(1)
-            statusMessage.value = "Saved \"$articleTitle\" (~$estMin min)"
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (error: Throwable) {
-          statusMessage.value = error.message ?: "Unable to fetch web article"
-        } finally {
-          isImporting.value = false
-          importProgressMessage.value = null
-          activeImportJob = null
-        }
-      }
-  }
-
-  fun onImportPlainText(rawText: String, suggestedTitle: String? = null) {
-    val cleaned = rawText.trim()
-    if (cleaned.isEmpty()) {
-      statusMessage.value = "Shared note is empty"
-      return
-    }
-    viewModelScope.launch {
-      isImporting.value = true
-      importProgressMessage.value = "Saving note…"
-      try {
-        withContext(Dispatchers.IO) {
-          val saved =
-            persistTextDocument(
-              rawText = cleaned,
-              fileType = DocumentFileType.NOTE,
-              sourceUri = "note://${System.currentTimeMillis()}",
-              fallbackTitle = suggestedTitle?.trim()?.takeIf { it.isNotEmpty() } ?: "Shared Note",
-              readingStyle = "AUTO",
-            )
-          val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
-          statusMessage.value = "Saved \"${saved.title}\" (~$estMin min)"
-        }
-      } catch (ce: CancellationException) {
-        throw ce
-      } catch (error: Throwable) {
-        statusMessage.value = error.message ?: "Unable to save shared text"
-      } finally {
-        isImporting.value = false
-        importProgressMessage.value = null
-      }
-    }
-  }
-
-  /**
-   * Persists camera OCR text directly into Room as a [DocumentFileType.OCR] record so scans
-   * appear in the Library, survive leaving Reader, and support persistent bookmarks.
-   */
-  suspend fun saveCameraScanDocument(
-    extractedText: String,
-    defaultReadingStyle: String = "AUTO",
-  ): DocumentEntity? =
-    withContext(Dispatchers.IO) {
-      val cleaned = extractedText.trim()
-      if (cleaned.isEmpty()) return@withContext null
-      persistTextDocument(
-        rawText = cleaned,
-        fileType = DocumentFileType.OCR,
-        sourceUri = "ocr://${System.currentTimeMillis()}",
-        fallbackTitle = "Scanned Page",
-        readingStyle = defaultReadingStyle,
-      )
-    }
-
-  /**
-   * Imports one or more image URIs (from Photo Picker or Share sheet) offline in exact order,
-   * stitching extracted text into a single [DocumentFileType.OCR] document with progress & cancel.
-   */
-  fun onImportImageUris(
-    uris: List<Uri>,
-    titleHint: String? = null,
-    script: OcrPageExtractor.OcrScript = OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
-    defaultReadingStyle: String = "AUTO",
-    onCompleted: ((DocumentEntity) -> Unit)? = null,
-  ) {
-    if (uris.isEmpty()) return
-    activeImportJob?.cancel()
-    lateinit var currentJob: Job
-    currentJob =
-      viewModelScope.launch {
-        isImporting.value = true
-        importProgressMessage.value = "Scanning image 1 of ${uris.size}…"
-        try {
-          val saved =
-            withContext(Dispatchers.IO) {
-              val pageTexts = ArrayList<String>(uris.size)
-              OcrPageExtractor().use { extractor ->
-                uris.forEachIndexed { index, uri ->
-                  coroutineContext.ensureActive()
-                  importProgressMessage.value = "Scanning image ${index + 1} of ${uris.size}…"
-                  val text =
-                    try {
-                      extractor.extractTextFromImageUri(
-                        context = appContext,
-                        uri = uri,
-                        script = script,
-                      )
-                    } catch (ce: CancellationException) {
-                      throw ce
-                    } catch (error: Throwable) {
-                      Log.w(TAG, "Skipping unreadable image #${index + 1}", error)
-                      ""
-                    }
-                  if (text.isNotBlank()) {
-                    pageTexts.add(text)
-                  }
-                }
-              }
-              val combined = OcrPageExtractor.stitchOcrPages(pageTexts)
-              if (combined.isBlank()) {
-                return@withContext null
-              }
-              val fallbackTitle =
-                titleHint?.trim()?.takeIf { it.isNotEmpty() }
-                  ?: if (uris.size == 1) "Scanned Page" else "Scanned Pages (${uris.size})"
-              persistTextDocument(
-                rawText = combined,
-                fileType = DocumentFileType.OCR,
-                sourceUri = "ocr://${System.currentTimeMillis()}",
-                fallbackTitle = fallbackTitle,
-                readingStyle = defaultReadingStyle,
-              )
-            }
-          if (saved == null) {
-            statusMessage.value = "No readable text found in selected image(s)."
-          } else {
-            val estMin = (saved.wordCount / 150f).roundToInt().coerceAtLeast(1)
-            statusMessage.value = "Saved \"${saved.title}\" (~$estMin min)"
-            onCompleted?.invoke(saved)
-          }
-        } catch (ce: CancellationException) {
-          throw ce
-        } catch (error: Throwable) {
-          statusMessage.value = error.message ?: "Unable to scan selected images"
-        } finally {
-          if (activeImportJob === currentJob) {
-            isImporting.value = false
-            importProgressMessage.value = null
-            activeImportJob = null
-          }
-        }
-      }
-    activeImportJob = currentJob
+    enqueueStatusMessage("Imported \"$title\" (~$estMin min)")
   }
 
   private suspend fun persistTextDocument(
@@ -660,8 +838,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     return if (line.length <= 48) line else line.take(48).substringBeforeLast(' ').ifBlank { line.take(48) } + "…"
   }
 
+  private fun enqueueStatusMessage(message: String) {
+    val clean = message.trim()
+    if (clean.isEmpty()) return
+    synchronized(messageQueueLock) {
+      if (statusMessage.value == null) {
+        statusMessage.value = clean
+      } else {
+        messageQueue.addLast(clean)
+      }
+    }
+  }
+
   fun clearStatusMessage() {
-    statusMessage.value = null
+    synchronized(messageQueueLock) {
+      statusMessage.value = messageQueue.removeFirstOrNull()
+    }
   }
 
   private data class FetchedWebPage(
@@ -749,6 +941,20 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       }
     return uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
   }
+
+  private fun resolveFileSizeBytes(uri: Uri): Long? =
+    runCatching {
+      appContext.contentResolver
+        .query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+        ?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else null
+          } else {
+            null
+          }
+        }
+    }.getOrNull()
 
   private fun cleanDocumentTitle(rawName: String?, type: DocumentFileType): String? {
     val name = rawName?.trim()?.takeIf { it.isNotEmpty() } ?: return null

@@ -251,4 +251,123 @@ class SpokenTextNormalizerTest {
     val normalizedResult = SpokenTextNormalizer.normalize("Check foo carefully.", Locale.US, customRules = rules)
     assertEquals("Check bar five dollars carefully.", normalizedResult)
   }
+
+  @Test
+  fun `expands all common symbols in English and Hindi without leaving raw dropped symbols`() {
+    val forbiddenSymbols =
+      listOf('%', '&', '+', '=', '°', '₹', '$', '€', '£', '¥', '@', '#', '×', '÷', '≤', '≥', '≠', '≈', '±', '~', '^', '→', '⇒', 'µ', 'μ', '²', '³', '/')
+
+    val enInput =
+      "7.2%., A & B, 2+2=4, 30°C, 98°F, 45°, ₹500, $10, €5, £2, ¥100, 3×4, 8÷2, ±5, x≤5, y≥10, a≠b, π≈3.14, ~20, 2^3, 2*3, user@example.com, @home, #1, #hashtag, a→b, c=>d, 5µm, x², m³, 60 km/h, day/night"
+    val enNormalized = SpokenTextNormalizer.normalize(enInput, Locale.US)
+    for (sym in forbiddenSymbols) {
+      assertFalse("EN normalize leaked '$sym' in: $enNormalized", enNormalized.contains(sym))
+    }
+    assertFalse("EN normalize leaked '*' in: $enNormalized", enNormalized.contains('*'))
+    assertTrue(enNormalized, enNormalized.contains("seven point two percent."))
+    assertTrue(enNormalized, enNormalized.contains("A and B"))
+    assertTrue(enNormalized, enNormalized.contains("two plus two equals four"))
+    assertTrue(enNormalized, enNormalized.contains("thirty degrees Celsius"))
+    assertTrue(enNormalized, enNormalized.contains("ninety-eight degrees Fahrenheit"))
+    assertTrue(enNormalized, enNormalized.contains("forty-five degrees"))
+    assertTrue(enNormalized, enNormalized.contains("five hundred rupees"))
+    assertTrue(enNormalized, enNormalized.contains("ten dollars"))
+    assertTrue(enNormalized, enNormalized.contains("five euros"))
+    assertTrue(enNormalized, enNormalized.contains("two pounds"))
+    assertTrue(enNormalized, enNormalized.contains("one hundred yen"))
+    assertTrue(enNormalized, enNormalized.contains("three times four"))
+    assertTrue(enNormalized, enNormalized.contains("eight divided by two"))
+    assertTrue(enNormalized, enNormalized.contains("plus or minus five"))
+    assertTrue(enNormalized, enNormalized.contains("less than or equal to five"))
+    assertTrue(enNormalized, enNormalized.contains("greater than or equal to ten"))
+    assertTrue(enNormalized, enNormalized.contains("not equal to b"))
+    assertTrue(enNormalized, enNormalized.contains("approximately three point one four"))
+    assertTrue(enNormalized, enNormalized.contains("two to the power of three"))
+    assertTrue(enNormalized, enNormalized.contains("two times three"))
+    assertTrue(enNormalized, enNormalized.contains("user at example dot com"))
+    assertTrue(enNormalized, enNormalized.contains("at home"))
+    assertTrue(enNormalized, enNormalized.contains("number one"))
+    assertTrue(enNormalized, enNormalized.contains("hash hashtag"))
+    assertTrue(enNormalized, enNormalized.contains("a to b"))
+    assertTrue(enNormalized, enNormalized.contains("c gives d"))
+    assertTrue(enNormalized, enNormalized.contains("five micro m"))
+    assertTrue(enNormalized, enNormalized.contains("x squared"))
+    assertTrue(enNormalized, enNormalized.contains("m cubed"))
+    assertTrue(enNormalized, enNormalized.contains("sixty kilometers per hour"))
+    assertTrue(enNormalized, enNormalized.contains("day or night"))
+
+    val enShort = "7.2%, A & B, 2+2=4, 30°C, ₹500, #1, x²"
+    val enSanitized = SpokenTextNormalizer.sanitizeForKokoro(enShort, Locale.US)
+    for (sym in forbiddenSymbols) {
+      assertFalse("EN sanitizeForKokoro leaked '$sym' in: $enSanitized", enSanitized.contains(sym))
+    }
+    assertTrue(enSanitized, enSanitized.contains("seven point two percent"))
+    assertTrue(enSanitized, enSanitized.contains("five hundred rupees"))
+    assertTrue(enSanitized, enSanitized.contains("number one"))
+    assertTrue(enSanitized, enSanitized.contains("x squared"))
+
+    // Verify Hindi normalization + leading neutral token ("15%") staying in Hindi run
+    val hiLocale = Locale.Builder().setLanguage("hi").setRegion("IN").build()
+    val hiInput = "15% छूट, माता & पिता, 2+2=4, 30°C, ₹500, #1, 3×4, 8÷2, x²"
+    val hiRuns = HindiDevanagariG2p.splitHinglishRuns("15% छूट, माता और पिता, 30°C, ₹500", minLatinRunWords = 1)
+    assertTrue("Leading 15% must stay in Devanagari run: $hiRuns", hiRuns.first().isDevanagari)
+    val hiNormalized = SpokenTextNormalizer.normalize(hiInput, hiLocale)
+    for (sym in listOf('%', '&', '+', '=', '°', '₹', '@', '#', '×', '÷', '²')) {
+      assertFalse("HI normalize leaked '$sym' in: $hiNormalized", hiNormalized.contains(sym))
+    }
+    assertTrue(hiNormalized, hiNormalized.contains("प्रतिशत"))
+    assertTrue(hiNormalized, hiNormalized.contains("और"))
+    assertTrue(hiNormalized, hiNormalized.contains("प्लस"))
+    assertTrue(hiNormalized, hiNormalized.contains("बराबर"))
+    assertTrue(hiNormalized, hiNormalized.contains("डिग्री सेल्सियस"))
+    assertTrue(hiNormalized, hiNormalized.contains("रुपये"))
+    assertTrue(hiNormalized, hiNormalized.contains("नंबर"))
+    assertTrue(hiNormalized, hiNormalized.contains("गुणा"))
+    assertTrue(hiNormalized, hiNormalized.contains("भाग"))
+    assertTrue(hiNormalized, hiNormalized.contains("वर्ग"))
+
+    val hiSanitized = SpokenTextNormalizer.sanitizeForKokoro(hiInput, hiLocale)
+    for (sym in listOf('%', '&', '+', '=', '°', '₹', '@', '#', '×', '÷', '²')) {
+      assertFalse("HI sanitizeForKokoro leaked '$sym' in: $hiSanitized", hiSanitized.contains(sym))
+    }
+  }
+
+  @Test
+  fun `KokoroTokenizer expands raw symbols directly for both English and Hindi`() {
+    val tokensText =
+      buildString {
+        append("$ 0\n  1\n")
+        var id = 2
+        val chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?;:-əɪɛæɒʌʊɔɑɡʃʒθðŋʰːˈˌʋɦɲɳʈɖɽɣqxjktdpbszflmnrvwyehouia"
+        for (ch in chars.toSet()) {
+          append("$ch ${id++}\n")
+        }
+      }
+    val tokenToId = KokoroTokenizer.parseTokensText(tokensText)
+    val enLexicon =
+      mapOf(
+        "percent" to "pərsɛnt",
+        "and" to "ænd",
+        "plus" to "plʌs",
+        "equals" to "ikwəlz",
+        "rupees" to "rupiz",
+        "number" to "nʌmbər",
+        "squared" to "skwɛrd",
+      )
+    val rawEn = "7.2%, A & B, 2+2=4, 30°C, ₹500, #1, x²"
+    val enIds = KokoroTokenizer.tokenizeEnglishToChunks(rawEn, enLexicon, tokenToId).flatMap { it.toList() }
+    val noSymbolEnIds =
+      KokoroTokenizer.tokenizeEnglishToChunks("7.2, A  B, 2 2 4, 30, 500, 1, x", enLexicon, tokenToId).flatMap { it.toList() }
+    assertTrue("Direct EN tokenization should emit extra tokens for expanded symbols", enIds.size > noSymbolEnIds.size + 10)
+
+    val rawHi = "15% छूट, माता & पिता, 30°C, ₹500"
+    val hiIds = KokoroTokenizer.tokenizeHindiToChunks(rawHi, tokenToId, enLexicon).flatMap { it.toList() }
+    val noSymbolHiIds =
+      KokoroTokenizer.tokenizeHindiToChunks("15 छूट, माता पिता, 30, 500", tokenToId, enLexicon).flatMap { it.toList() }
+    assertTrue("Direct HI tokenization should emit extra tokens for expanded symbols", hiIds.size > noSymbolHiIds.size + 10)
+
+    // Ensure markdown heading lines preserve leading '# '
+    val headingPreserved = SpokenTextNormalizer.expandUnexpandedSymbols("# Chapter 1", isHindi = false)
+    assertEquals("# Chapter 1", headingPreserved)
+  }
 }

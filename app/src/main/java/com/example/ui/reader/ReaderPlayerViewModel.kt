@@ -17,6 +17,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -25,6 +26,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.example.ReaderApplication
 import com.example.R
+import com.example.SessionTraceLogger
 import com.example.data.AppDatabase
 import com.example.data.AudioBookmarkEntity
 import com.example.data.HindiVoiceEngine
@@ -171,6 +173,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private val playerListener =
     object : Player.Listener {
       override fun onIsPlayingChanged(isPlaying: Boolean) {
+        SessionTraceLogger.play("is_playing", "playing" to isPlaying)
         if (isPlaying) {
           _uiState.update { it.copy(isPlaying = true, isBuffering = false) }
           startListeningTracker()
@@ -180,6 +183,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
           }
         }
+      }
+
+      override fun onPlayerError(error: PlaybackException) {
+        SessionTraceLogger.error("Media3", error, detail = "code=${error.errorCodeName}")
+        SessionTraceLogger.play("player_error", "code" to error.errorCodeName)
       }
 
       override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -221,6 +229,17 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       }
 
       override fun onPlaybackStateChanged(playbackState: Int) {
+        if (SessionTraceLogger.isEnabled) {
+          val stateLabel =
+            when (playbackState) {
+              Player.STATE_IDLE -> "IDLE"
+              Player.STATE_BUFFERING -> "BUFFERING"
+              Player.STATE_READY -> "READY"
+              Player.STATE_ENDED -> "ENDED"
+              else -> playbackState.toString()
+            }
+          SessionTraceLogger.play("state", "state" to stateLabel)
+        }
         if (playbackState == Player.STATE_ENDED && playWhenSynthesized) {
           val currentSession = activeSessionId.get()
           val controller = mediaController
@@ -647,6 +666,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun stopAndReleaseSession() {
+    SessionTraceLogger.play("hard_stop")
     stopVoicePreview()
     playWhenSynthesized = false
     val newSessionId = advanceAndHardStopSession()
@@ -662,6 +682,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val isCurrentlyActive = state.isPlaying || playWhenSynthesized || (controller?.isPlaying == true)
 
     if (isCurrentlyActive) {
+      SessionTraceLogger.ui("tap_pause", "idx" to state.currentSentenceIndex)
+      SessionTraceLogger.play("pause_requested", "idx" to state.currentSentenceIndex)
       playWhenSynthesized = false
       pendingPlaylistRequest = null
       lastPausedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -672,6 +694,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       synthesisQueue.pause()
       _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
     } else {
+      SessionTraceLogger.ui("tap_play", "idx" to state.currentSentenceIndex)
+      SessionTraceLogger.play("play_requested", "idx" to state.currentSentenceIndex, "controllerReady" to (controller != null))
       stopVoicePreview()
       val savedWake = PlaybackForegroundService.getSavedWakePosition(appContext, state.documentId)
       if (savedWake != null) {
@@ -744,6 +768,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val sentences = _uiState.value.sentencesList
     if (index !in sentences.indices) return
 
+    SessionTraceLogger.ui("tap_sentence", "idx" to index)
     stopVoicePreview()
     val newSessionId = advanceAndHardStopSession()
     playWhenSynthesized = true
@@ -757,6 +782,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     if (index !in sentences.indices) return
     if (index == state.currentSentenceIndex) return
 
+    SessionTraceLogger.play("seek_sentence", "from" to state.currentSentenceIndex, "to" to index)
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
     if (wasPlaying) {
@@ -774,6 +800,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val state = _uiState.value
     val sentences = state.sentencesList
     if (sentences.isEmpty() || deltaSeconds == 0) return
+    SessionTraceLogger.play("seek_relative", "deltaSec" to deltaSeconds)
 
     val controller = mediaController
     val currentIdx = state.currentSentenceIndex
@@ -829,6 +856,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     if (sentences.isEmpty() || delta == 0) return
     val targetIdx = (state.currentSentenceIndex + delta).coerceIn(0, sentences.lastIndex)
     if (targetIdx == state.currentSentenceIndex) return
+    SessionTraceLogger.ui(if (delta > 0) "tap_next" else "tap_prev", "to" to targetIdx)
     val wasPlaying = state.isPlaying || playWhenSynthesized
     if (wasPlaying) {
       onSentenceClicked(targetIdx)
@@ -847,6 +875,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   fun onSpeedChange(speed: Float) {
     val clamped = speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+    SessionTraceLogger.ui("speed_change", "speed" to clamped)
     _uiState.update { it.copy(playbackSpeed = clamped) }
     applyStylePlaybackParameters(mediaController, _uiState.value.currentSentenceIndex)
     persistVoicePreferencesToRoom(
@@ -857,6 +886,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun onReadingStyleSelected(style: ReadingStyle) {
+    SessionTraceLogger.ui("style_change", "style" to style.name)
     val state = _uiState.value
     val effective = ReadingStyleEngine.resolveEffectiveStyle(style, documentOpeningSample)
     val currentSpeaker = state.manualSpeakerId
@@ -890,6 +920,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun onSpeakerOverrideSelected(speakerId: Int?) {
+    SessionTraceLogger.ui("voice_change", "speakerId" to (speakerId ?: "auto"))
     val state = _uiState.value
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
@@ -920,6 +951,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   fun onToggleFullCast(enabled: Boolean) {
     val state = _uiState.value
     if (state.isFullCastEnabled == enabled) return
+    SessionTraceLogger.ui("full_cast_toggle", "enabled" to enabled)
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
     ttsEngineManager.configureStyleAndVoice(
@@ -946,6 +978,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   fun onCastVoiceSelected(role: CastRole, speakerId: Int?) {
+    SessionTraceLogger.ui("cast_voice_change", "role" to role.name, "speakerId" to (speakerId ?: "auto"))
     val state = _uiState.value
     val updatedConfig = state.castConfig.withRoleSid(role, speakerId)
     val wasPlaying = state.isPlaying || playWhenSynthesized
@@ -1001,6 +1034,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   fun onHindiVoiceEngineSelected(engine: HindiVoiceEngine) {
     val state = _uiState.value
     if (state.hindiVoiceEngine == engine) return
+    SessionTraceLogger.ui("hindi_engine_change", "engine" to engine.name)
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
     ttsEngineManager.setHindiVoiceEngine(engine, invalidateQueued = true, sessionId = newSessionId)
@@ -1058,6 +1092,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val cleanWord = originalWord.trim()
     val cleanSound = replacementWord.trim()
     if (cleanWord.isEmpty() || cleanSound.isEmpty()) return
+    SessionTraceLogger.ui("fix_pronunciation", "isRegex" to isRegex)
     viewModelScope.launch(Dispatchers.IO) {
       repository.upsertPronunciationRule(
         PronunciationRuleEntity(
@@ -1215,6 +1250,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     if (state.sentencesList.isEmpty()) return
     val idx = state.currentSentenceIndex
     if (idx !in state.sentencesList.indices) return
+    SessionTraceLogger.ui("tap_bookmark", "idx" to idx)
     val docId = state.documentId
     val quoteText = state.sentencesList[idx].text
 
@@ -1366,6 +1402,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           controller.addListener(playerListener)
           applyStylePlaybackParameters(controller, _uiState.value.currentSentenceIndex)
           val pending = pendingPlaylistRequest
+          SessionTraceLogger.play("controller_connected", "pendingRequest" to (pending != null))
           pendingPlaylistRequest = null
           if (pending != null && pending.sessionId == activeSessionId.get() && (!pending.autoPlay || playWhenSynthesized)) {
             executePlaylistRequest(
@@ -1377,6 +1414,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               sessionId = pending.sessionId,
             )
           }
+        }.onFailure { error ->
+          SessionTraceLogger.error("Media3", error, detail = "controller_connect")
         }
       },
       ContextCompat.getMainExecutor(appContext),
@@ -1428,6 +1467,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       launch {
         ttsEngineManager.numSpeakers.collect { count ->
           _uiState.update { it.copy(availableSpeakersCount = count) }
+          SessionTraceLogger.setActiveVoicePackInfo(voicePackManager.state.value, count)
         }
       }
       launch {
@@ -1564,6 +1604,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             }
             is QueueState.Error -> {
               if (queueState.sessionId != currentSession) return@collect
+              SessionTraceLogger.errorMessage(
+                area = "Media3",
+                className = "QueueError",
+                message = queueState.message,
+                detail = "idx=${queueState.failedIndex}",
+              )
               playWhenSynthesized = false
               _uiState.update {
                 it.copy(

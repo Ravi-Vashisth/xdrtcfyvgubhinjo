@@ -95,11 +95,16 @@ object KokoroTokenizer {
     lexicon: Map<String, String>,
     tokenToId: Map<Int, Long>,
     maxInnerTokens: Int = MAX_INNER_TOKENS,
+    onDroppedChars: ((String) -> Unit)? = null,
   ): List<LongArray> {
     if (text.isBlank() || tokenToId.isEmpty()) return emptyList()
-    val normalized = normalizeForTokenization(text)
+    val normalized =
+      SpokenTextNormalizer.expandUnexpandedSymbols(
+        rawText = normalizeForTokenization(text),
+        isHindi = false,
+      )
     val ipa = EnglishOovG2p.toIpa(normalized, lexicon, tokenToId.keys)
-    return tokenizeIpaToChunks(ipa, tokenToId, maxInnerTokens)
+    return tokenizeIpaToChunks(ipa, tokenToId, maxInnerTokens, onDroppedChars)
   }
 
   /**
@@ -110,16 +115,21 @@ object KokoroTokenizer {
     tokenToId: Map<Int, Long>,
     englishLexicon: Map<String, String> = emptyMap(),
     maxInnerTokens: Int = MAX_INNER_TOKENS,
+    onDroppedChars: ((String) -> Unit)? = null,
   ): List<LongArray> {
     if (text.isBlank() || tokenToId.isEmpty()) return emptyList()
-    val normalized = normalizeForTokenization(text)
+    val normalized =
+      SpokenTextNormalizer.expandUnexpandedSymbols(
+        rawText = normalizeForTokenization(text),
+        isHindi = true,
+      )
     val ipa =
       HindiDevanagariG2p.toIpa(
         text = normalized,
         supportedCodepoints = tokenToId.keys,
         englishLexicon = englishLexicon,
       )
-    return tokenizeIpaToChunks(ipa, tokenToId, maxInnerTokens)
+    return tokenizeIpaToChunks(ipa, tokenToId, maxInnerTokens, onDroppedChars)
   }
 
   /**
@@ -130,6 +140,7 @@ object KokoroTokenizer {
     ipa: String,
     tokenToId: Map<Int, Long>,
     maxInnerTokens: Int = MAX_INNER_TOKENS,
+    onDroppedChars: ((String) -> Unit)? = null,
   ): List<LongArray> {
     if (ipa.isEmpty() || tokenToId.isEmpty()) return emptyList()
     val spaceId = tokenToId[' '.code]
@@ -138,12 +149,19 @@ object KokoroTokenizer {
     for (ch in PUNCTUATION_BREAK_CHARS) {
       tokenToId[ch.code]?.let { punctBreakIds.add(it) }
     }
+    val dropped = if (onDroppedChars != null) LinkedHashSet<String>() else null
 
     var i = 0
     while (i < ipa.length) {
       val cp = ipa.codePointAt(i)
       i += Character.charCount(cp)
-      val id = tokenToId[cp] ?: continue
+      val id = tokenToId[cp]
+      if (id == null) {
+        if (dropped != null && dropped.size < 20 && !Character.isWhitespace(cp)) {
+          dropped.add(String(Character.toChars(cp)))
+        }
+        continue
+      }
       if (spaceId != null && id == spaceId) {
         if (ids.isNotEmpty() && ids[ids.lastIndex] != spaceId) {
           ids.add(spaceId)
@@ -151,6 +169,9 @@ object KokoroTokenizer {
       } else {
         ids.add(id)
       }
+    }
+    if (dropped != null && dropped.isNotEmpty()) {
+      onDroppedChars?.invoke(dropped.joinToString(""))
     }
     trimEdgeSpaces(ids, spaceId)
     if (ids.isEmpty()) return emptyList()
@@ -165,6 +186,7 @@ object KokoroTokenizer {
     codepoints: IntArray,
     tokenToId: Map<Int, Long>,
     maxInnerTokens: Int = MAX_INNER_TOKENS,
+    onDroppedChars: ((String) -> Unit)? = null,
   ): List<LongArray> {
     if (codepoints.isEmpty() || tokenToId.isEmpty()) return emptyList()
     val spaceId = tokenToId[' '.code]
@@ -172,9 +194,16 @@ object KokoroTokenizer {
     for (ch in PUNCTUATION_BREAK_CHARS) {
       tokenToId[ch.code]?.let { punctBreakIds.add(it) }
     }
+    val dropped = if (onDroppedChars != null) LinkedHashSet<String>() else null
     val ids = ArrayList<Long>(codepoints.size)
     for (cp in codepoints) {
-      val id = tokenToId[cp] ?: continue
+      val id = tokenToId[cp]
+      if (id == null) {
+        if (dropped != null && dropped.size < 20 && !Character.isWhitespace(cp)) {
+          dropped.add(String(Character.toChars(cp)))
+        }
+        continue
+      }
       if (spaceId != null && id == spaceId) {
         if (ids.isNotEmpty() && ids[ids.lastIndex] != spaceId) {
           ids.add(spaceId)
@@ -182,6 +211,9 @@ object KokoroTokenizer {
       } else {
         ids.add(id)
       }
+    }
+    if (dropped != null && dropped.isNotEmpty()) {
+      onDroppedChars?.invoke(dropped.joinToString(""))
     }
     trimEdgeSpaces(ids, spaceId)
     if (ids.isEmpty()) return emptyList()

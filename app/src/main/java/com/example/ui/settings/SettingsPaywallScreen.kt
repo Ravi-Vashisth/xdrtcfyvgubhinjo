@@ -70,15 +70,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.R
+import com.example.ReaderApplication
+import com.example.SessionTraceLogger
 import com.example.data.AppDatabase
 import com.example.data.HindiVoiceEngine
 import com.example.data.LibraryRepository
 import com.example.data.PronunciationRuleEntity
+import com.example.data.ReaderPreferences
 import com.example.data.VoicePackManager
 import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.security.EntitlementUiState
@@ -91,7 +96,10 @@ import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.HindiVoiceEngineCard
 import com.example.ui.voices.StudioVoiceDownloadBanner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,7 +137,29 @@ fun SettingsPaywallScreen(
   val entitlementState by manager.state.collectAsStateWithLifecycle()
   val studioVoiceState by voiceManager.state.collectAsStateWithLifecycle()
   val studioJustActivated by voiceManager.justActivated.collectAsStateWithLifecycle()
+  val detectedSpeakers by voiceManager.detectedSpeakerCount.collectAsStateWithLifecycle()
   val rules by repository.allPronunciationRules.collectAsStateWithLifecycle(initialValue = emptyList())
+  val readerPreferences =
+    remember(context) {
+      (context.applicationContext as? ReaderApplication)?.readerPreferences
+        ?: ReaderPreferences(context.applicationContext)
+    }
+  val prefsOrNull by readerPreferences.prefsFlow.collectAsStateWithLifecycle(initialValue = null)
+  var traceLogEnabled by remember { mutableStateOf(SessionTraceLogger.isEnabled) }
+  LaunchedEffect(prefsOrNull) {
+    prefsOrNull?.let { loadedPrefs ->
+      traceLogEnabled = loadedPrefs.sessionTraceEnabled
+    }
+  }
+  var traceLogSizeBytes by remember { mutableStateOf(0L) }
+
+  LaunchedEffect(traceLogEnabled) {
+    traceLogSizeBytes = withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+    while (traceLogEnabled) {
+      delay(2_000L)
+      traceLogSizeBytes = withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+    }
+  }
 
   var wordInput by remember { mutableStateOf("") }
   var soundInput by remember { mutableStateOf("") }
@@ -194,6 +224,45 @@ fun SettingsPaywallScreen(
             onDownload = { voiceManager.startDownload() },
             onCancel = { voiceManager.cancelDownload() },
             onDismissActivated = { voiceManager.clearActivationNotice() },
+          )
+        }
+
+        item(key = "diagnostics_log_card") {
+          DiagnosticsLogCard(
+            enabled = traceLogEnabled,
+            logSizeBytes = traceLogSizeBytes,
+            onToggle = { enable ->
+              traceLogEnabled = enable
+              SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
+              SessionTraceLogger.setEnabled(enable, context)
+              coroutineScope.launch {
+                readerPreferences.setSessionTraceEnabled(enable)
+                withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
+                traceLogSizeBytes =
+                  withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+              }
+            },
+            onExport = {
+              coroutineScope.launch {
+                val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
+                if (!ok) {
+                  snackbarHostState.showSnackbar(
+                    context.getString(R.string.diagnostics_log_export_failed),
+                  )
+                }
+              }
+            },
+            onClear = {
+              coroutineScope.launch {
+                withContext(Dispatchers.IO) {
+                  SessionTraceLogger.clear(context)
+                  SessionTraceLogger.flush()
+                }
+                traceLogSizeBytes =
+                  withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
+              }
+            },
           )
         }
 
@@ -831,6 +900,112 @@ private fun PronunciationRuleRow(
           contentDescription = stringResource(R.string.cd_delete_rule, rule.originalWord),
           tint = MaterialTheme.colorScheme.error,
         )
+      }
+    }
+  }
+}
+
+@Composable
+internal fun DiagnosticsLogCard(
+  enabled: Boolean,
+  logSizeBytes: Long,
+  onToggle: (Boolean) -> Unit,
+  onExport: () -> Unit,
+  onClear: () -> Unit,
+) {
+  val sizeText = SessionTraceLogger.formatSize(logSizeBytes)
+  val statusText =
+    when {
+      enabled -> stringResource(R.string.diagnostics_log_status_recording, sizeText)
+      logSizeBytes > 0L -> stringResource(R.string.diagnostics_log_status_saved, sizeText)
+      else -> stringResource(R.string.diagnostics_log_status_off)
+    }
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().testTag("settings_diagnostics_card"),
+  ) {
+    Column(
+      modifier = Modifier.padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.BugReport,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(20.dp),
+        )
+        Text(
+          text = stringResource(R.string.diagnostics_log_title),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+
+      Text(
+        text = stringResource(R.string.diagnostics_log_subtitle),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+          Text(
+            text = stringResource(R.string.diagnostics_log_switch_label),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+          )
+          Text(
+            text = statusText,
+            style = MaterialTheme.typography.labelMedium,
+            color =
+              if (enabled) MaterialTheme.colorScheme.primary
+              else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("settings_trace_log_size"),
+          )
+        }
+        Switch(
+          checked = enabled,
+          onCheckedChange = onToggle,
+          modifier = Modifier.testTag("settings_trace_log_switch"),
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        OutlinedButton(
+          onClick = onExport,
+          enabled = logSizeBytes > 0L,
+          modifier =
+            Modifier.weight(1f).heightIn(min = 48.dp).testTag("settings_export_log_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Share,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text(text = stringResource(R.string.diagnostics_log_export), maxLines = 1)
+        }
+        TextButton(
+          onClick = onClear,
+          enabled = enabled || logSizeBytes > 0L,
+          modifier = Modifier.heightIn(min = 48.dp).testTag("settings_clear_log_button"),
+        ) {
+          Text(text = stringResource(R.string.diagnostics_log_clear))
+        }
       }
     }
   }

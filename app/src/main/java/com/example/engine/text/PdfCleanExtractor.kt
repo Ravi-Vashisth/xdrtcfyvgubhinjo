@@ -6,18 +6,23 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.util.Log
+import com.example.SessionTraceLogger
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.tom_roush.pdfbox.text.TextPosition
 import java.io.File
+import java.io.IOException
 import java.io.Writer
 import java.util.IdentityHashMap
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -26,6 +31,7 @@ data class ExtractedPdfPage(
   val pageNumber: Int,
   val text: String,
   val isScannedImage: Boolean,
+  val ocrReason: String? = null,
 )
 
 /**
@@ -37,6 +43,7 @@ data class ExtractedPdfPage(
  */
 object PdfCleanExtractor {
 
+  private const val TAG = "PdfCleanExtractor"
   const val DEFAULT_TOP_CROP_FRACTION = 0.08f
   const val DEFAULT_BOTTOM_CROP_FRACTION = 0.08f
   const val MIN_PRINTABLE_CHARS = 10
@@ -50,6 +57,10 @@ object PdfCleanExtractor {
   private const val MIN_BODY_GLYPHS_FOR_FONT_HEADING = 40
   private const val MAX_OUTLINE_DEPTH_SAFETY = 32
   private const val MAX_OUTLINE_ITEMS = 500
+  private val legacyHindiFontRegex =
+    Regex(
+      """(?i)(?:krutidev|kruti[\s_\-]*dev|devlys|chanakya|shree[\s_\-]*dev|shivaji|akruti|walkman|dv[\s_\-]*tt|dvbw|aps[\s_\-]*dv|kundli|surekh|susha|gargi|amar[\s_\-]*hindi|bhaskar|baraha|agra|priya)""",
+    )
   private val boldFontNameRegex = Regex("""(?i)(?:bold|semibold|demi|black|heavy)""")
   private val pdfChapterPatternRegex =
     Regex(
@@ -99,18 +110,32 @@ object PdfCleanExtractor {
 
       val inputStream =
         appContext.contentResolver.openInputStream(uri)
-          ?: throw IllegalArgumentException("Unable to open PDF input stream for URI: $uri")
+          ?: throw IOException("Unable to open PDF input stream for URI: $uri")
 
-      inputStream.use { stream ->
-        PDDocument.load(stream, memorySetting).use { document ->
-          extractFromDocument(
-            document = document,
-            topCropFraction = topCropFraction,
-            bottomCropFraction = bottomCropFraction,
-            skipTopLines = skipTopLines,
-            skipBottomLines = skipBottomLines,
-          )
+      try {
+        inputStream.use { stream ->
+          PDDocument.load(stream, memorySetting).use { document ->
+            extractFromDocument(
+              document = document,
+              topCropFraction = topCropFraction,
+              bottomCropFraction = bottomCropFraction,
+              skipTopLines = skipTopLines,
+              skipBottomLines = skipBottomLines,
+            )
+          }
         }
+      } catch (ce: CancellationException) {
+        throw ce
+      } catch (error: InvalidPasswordException) {
+        SessionTraceLogger.error("Pdf", error, detail = "password_protected")
+        throw IllegalStateException("This PDF is password-protected and cannot be imported.", error)
+      } catch (error: IllegalStateException) {
+        SessionTraceLogger.error("Pdf", error)
+        throw error
+      } catch (error: Throwable) {
+        Log.e(TAG, "Failed to extract PDF from URI $uri", error)
+        SessionTraceLogger.error("Pdf", error)
+        throw IllegalStateException(formatPdfError(error), error)
       }
     }
 
@@ -201,6 +226,9 @@ object PdfCleanExtractor {
       var tempCopy: File? = null
       var pfd: ParcelFileDescriptor? = null
       var renderer: PdfRenderer? = null
+      var firstOcrError: Throwable? = null
+      var ocrSuccessCount = 0
+      var ocrAttemptCount = 0
       val ocrExtractor = OcrPageExtractor()
 
       try {
@@ -209,9 +237,12 @@ object PdfCleanExtractor {
             ?: run {
               val copied = File.createTempFile("folio_ocr_", ".pdf", appContext.cacheDir)
               tempCopy = copied
-              appContext.contentResolver.openInputStream(uri)?.use { input ->
-                copied.outputStream().use { output -> input.copyTo(output) }
-              } ?: return@withContext extracted
+              val input =
+                appContext.contentResolver.openInputStream(uri)
+                  ?: throw IOException("Unable to open PDF stream for offline OCR.")
+              input.use { stream ->
+                copied.outputStream().use { output -> stream.copyTo(output) }
+              }
               ParcelFileDescriptor.open(copied, ParcelFileDescriptor.MODE_READ_ONLY)
             }
 
@@ -223,13 +254,16 @@ object PdfCleanExtractor {
                 pfd = null
                 val copied = File.createTempFile("folio_ocr_", ".pdf", appContext.cacheDir)
                 tempCopy = copied
-                appContext.contentResolver.openInputStream(uri)?.use { input ->
-                  copied.outputStream().use { output -> input.copyTo(output) }
-                } ?: return@withContext extracted
+                val input =
+                  appContext.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open PDF stream for offline OCR.")
+                input.use { stream ->
+                  copied.outputStream().use { output -> stream.copyTo(output) }
+                }
                 pfd = ParcelFileDescriptor.open(copied, ParcelFileDescriptor.MODE_READ_ONLY)
                 PdfRenderer(pfd!!)
               } else {
-                return@withContext extracted
+                throw IOException("PDF renderer could not open this file for OCR.")
               }
             }
 
@@ -242,26 +276,54 @@ object PdfCleanExtractor {
           val zeroBasedPage = pageEntry.pageNumber - 1
           if (zeroBasedPage !in 0 until pageCount) continue
 
+          ocrAttemptCount++
           val ocrText =
-            renderAndOcrPage(
-              renderer = renderer,
-              pageIndex = zeroBasedPage,
-              ocrExtractor = ocrExtractor,
-            )
+            try {
+              renderAndOcrPage(
+                renderer = renderer,
+                pageIndex = zeroBasedPage,
+                ocrExtractor = ocrExtractor,
+              )
+            } catch (ce: CancellationException) {
+              throw ce
+            } catch (error: Throwable) {
+              Log.e(TAG, "Offline OCR failed on PDF page ${pageEntry.pageNumber}", error)
+              SessionTraceLogger.error("Pdf", error, detail = "ocr_page=${pageEntry.pageNumber}")
+              if (firstOcrError == null) firstOcrError = error
+              ""
+            }
           if (ocrText.isNotBlank()) {
+            ocrSuccessCount++
             totalChars = totalChars - pageEntry.text.length + ocrText.length
             if (totalChars > maxTotalChars) {
               throw IllegalStateException("This PDF exceeds the 15 MB text limit.")
             }
-            extracted[listIdx] = pageEntry.copy(text = ocrText, isScannedImage = false)
+            extracted[listIdx] =
+              pageEntry.copy(
+                text = OcrPageExtractor.cleanOcrText(ocrText),
+                isScannedImage = false,
+                ocrReason = null,
+              )
+          } else if (pageEntry.ocrReason != null) {
+            // Never keep legacy-font or broken-ToUnicode gibberish when OCR returned empty.
+            totalChars -= pageEntry.text.length
+            extracted[listIdx] = pageEntry.copy(text = "")
           }
         }
-      } catch (ce: kotlinx.coroutines.CancellationException) {
+        val err = firstOcrError
+        if (err != null && ocrAttemptCount > 0 && ocrSuccessCount == 0 && extracted.all { it.text.isBlank() }) {
+          throw IllegalStateException(OcrPageExtractor.formatOcrError(err), err)
+        }
+      } catch (ce: CancellationException) {
         throw ce
       } catch (error: IllegalStateException) {
         throw error
-      } catch (_: Throwable) {
-        // Keep whatever PdfBox extracted if PdfRenderer or OCR fails on a malformed PDF page.
+      } catch (error: Throwable) {
+        Log.e(TAG, "PDF OCR pipeline failed for $uri", error)
+        SessionTraceLogger.error("Pdf", error, detail = "ocr_pipeline")
+        if (extracted.all { it.text.isBlank() || it.ocrReason != null }) {
+          throw IllegalStateException(formatPdfError(error), error)
+        }
       } finally {
         ocrExtractor.close()
         runCatching { renderer?.close() }
@@ -297,12 +359,82 @@ object PdfCleanExtractor {
       bitmap.eraseColor(Color.WHITE)
       pdfPage.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
 
-      runCatching { ocrExtractor.extractTextFromBitmap(bitmap, rotationDegrees = 0) }
-        .getOrDefault("")
+      ocrExtractor.extractTextFromBitmap(
+        bitmap = bitmap,
+        rotationDegrees = 0,
+        script = OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
+        traceSource = "PDF_PAGE",
+        inputWidth = baseW,
+        inputHeight = baseH,
+        originalRotationDegrees = 0,
+      )
     } finally {
       bitmap?.takeIf { !it.isRecycled }?.recycle()
       runCatching { pdfPage.close() }
     }
+  }
+
+  /** Classifies PDF extraction/rendering exceptions into concise, honest user-facing copy. */
+  fun formatPdfError(error: Throwable): String =
+    when (error) {
+      is InvalidPasswordException -> "This PDF is password-protected and cannot be imported."
+      is SecurityException -> "Permission denied while opening this PDF."
+      is OutOfMemoryError -> "Out of memory while reading this PDF."
+      is IOException -> {
+        val msg = error.localizedMessage.orEmpty()
+        if (msg.contains("password", ignoreCase = true) || msg.contains("encrypt", ignoreCase = true)) {
+          "This PDF is password-protected and cannot be imported."
+        } else {
+          "This PDF is corrupted or unreadable."
+        }
+      }
+      else -> error.localizedMessage?.takeIf { it.isNotBlank() } ?: "Unable to read this PDF."
+    }
+
+  /**
+   * Detects whether a PDF page uses a legacy non-Unicode Hindi font (e.g., KrutiDev, DevLys,
+   * Chanakya, Shree-Dev) or exhibits broken ToUnicode/PUA replacement encoding so offline ML Kit
+   * Devanagari OCR can recover clean Unicode Hindi text.
+   */
+  internal fun detectOcrFallbackReason(
+    pageText: String,
+    fontNames: Set<String>,
+  ): String? {
+    val printableCount = pageText.count { !it.isWhitespace() && !it.isISOControl() }
+    if (printableCount < MIN_PRINTABLE_CHARS) return "scanned"
+
+    val hasDevanagari = pageText.any { it.code in 0x0900..0x097F }
+    if (!hasDevanagari && fontNames.any { legacyHindiFontRegex.containsMatchIn(it) }) {
+      return "legacy_hindi_font"
+    }
+    if (hasBrokenToUnicodeEncoding(pageText)) {
+      return "broken_tounicode"
+    }
+    return null
+  }
+
+  internal fun hasBrokenToUnicodeEncoding(text: String): Boolean {
+    var nonSpace = 0
+    var replacementOrPua = 0
+    var letters = 0
+    var weirdControl = 0
+    for (ch in text) {
+      if (ch.isWhitespace()) continue
+      nonSpace++
+      val code = ch.code
+      when {
+        ch == '\uFFFD' || code in 0xE000..0xF8FF -> replacementOrPua++
+        ch.isISOControl() -> weirdControl++
+        Character.isLetter(ch) -> letters++
+      }
+    }
+    if (nonSpace < MIN_PRINTABLE_CHARS) return false
+    if (replacementOrPua >= 5 || replacementOrPua * 100 >= nonSpace * 15) return true
+    if (weirdControl * 100 >= nonSpace * 15) return true
+    // Purely numeric pages/tables aren't broken ToUnicode; require very low letter+digit share.
+    val digits = text.count { it.isDigit() }
+    val validAlnum = letters + digits
+    return validAlnum * 100 < nonSpace * 25
   }
 
   private fun validateCropBounds(
@@ -365,10 +497,12 @@ object PdfCleanExtractor {
       val minY = pageHeight * topCropFraction
       val maxY = pageHeight * (1f - bottomCropFraction)
 
+      val pageFontNames = HashSet<String>()
       val croppedGlyphs =
         glyphs.mapNotNull { glyph ->
           if (glyph.unicode.isNotEmpty() && glyph.yDirAdj >= minY && glyph.yDirAdj <= maxY) {
             val fName = runCatching { glyph.font?.name }.getOrNull().orEmpty()
+            if (fName.isNotEmpty()) pageFontNames.add(fName)
             val desc = runCatching { glyph.font?.fontDescriptor }.getOrNull()
             val bold =
               isBoldFontName(fName) ||
@@ -404,13 +538,28 @@ object PdfCleanExtractor {
       if (totalChars > maxTotalChars) {
         throw IllegalStateException("This PDF exceeds the 15 MB text limit.")
       }
-      val printableCount = pageText.count { !it.isWhitespace() && !it.isISOControl() }
+      val ocrReason = detectOcrFallbackReason(pageText, pageFontNames)
+      if (ocrReason != null && SessionTraceLogger.isEnabled) {
+        val matchedFonts =
+          pageFontNames
+            .filter { legacyHindiFontRegex.containsMatchIn(it) }
+            .take(3)
+            .joinToString(",")
+            .ifEmpty { null }
+        SessionTraceLogger.importEvent(
+          "pdf_page_ocr_trigger",
+          "page" to pageNumber,
+          "reason" to ocrReason,
+          "fonts" to matchedFonts,
+        )
+      }
 
       pages.add(
         ExtractedPdfPage(
           pageNumber = pageNumber,
           text = pageText,
-          isScannedImage = printableCount < MIN_PRINTABLE_CHARS,
+          isScannedImage = ocrReason != null,
+          ocrReason = ocrReason,
         ),
       )
     }

@@ -1,5 +1,6 @@
 package com.example.engine.text
 
+import com.example.SessionTraceLogger
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -245,7 +246,7 @@ object EpubAndWebExtractor {
             )
           }
         bytesReadSoFar += chapterBytes.size
-        val doc = Jsoup.parse(String(chapterBytes, Charsets.UTF_8), "")
+        val doc = Jsoup.parse(decodeTextBytes(chapterBytes), "")
         val fragmentTitles = lookupFragmentTitles(spineInfo.fragmentTitlesByPath, entryPath)
         if (fragmentTitles.isNotEmpty()) {
           injectFragmentTocHeadings(doc, fragmentTitles)
@@ -263,6 +264,12 @@ object EpubAndWebExtractor {
           chapters.add(chapterText)
         }
       }
+      SessionTraceLogger.importEvent(
+        "epub_parsed",
+        "chapters" to chapters.size,
+        "chars" to extractedCharsSoFar,
+        "uncompressedBytes" to bytesReadSoFar,
+      )
       return chapters
     }
   }
@@ -662,5 +669,44 @@ object EpubAndWebExtractor {
     }
 
     return parts.joinToString("\n\n").trim()
+  }
+
+  /**
+   * Decodes raw text/HTML bytes with BOM awareness so Hindi `.txt` and EPUB chapter files saved as
+   * UTF-8 with BOM, UTF-16 LE, or UTF-16 BE never turn into replacement characters or gibberish.
+   */
+  fun detectTextEncoding(bytes: ByteArray): String =
+    when {
+      bytes.size >= 3 &&
+        (bytes[0].toInt() and 0xFF) == 0xEF &&
+        (bytes[1].toInt() and 0xFF) == 0xBB &&
+        (bytes[2].toInt() and 0xFF) == 0xBF -> "UTF-8-BOM"
+      bytes.size >= 2 &&
+        (bytes[0].toInt() and 0xFF) == 0xFF &&
+        (bytes[1].toInt() and 0xFF) == 0xFE -> "UTF-16LE"
+      bytes.size >= 2 &&
+        (bytes[0].toInt() and 0xFF) == 0xFE &&
+        (bytes[1].toInt() and 0xFF) == 0xFF -> "UTF-16BE"
+      else -> "UTF-8"
+    }
+
+  fun decodeTextBytes(bytes: ByteArray): String {
+    if (bytes.isEmpty()) return ""
+    return when {
+      bytes.size >= 3 &&
+        (bytes[0].toInt() and 0xFF) == 0xEF &&
+        (bytes[1].toInt() and 0xFF) == 0xBB &&
+        (bytes[2].toInt() and 0xFF) == 0xBF ->
+        String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
+      bytes.size >= 2 &&
+        (bytes[0].toInt() and 0xFF) == 0xFF &&
+        (bytes[1].toInt() and 0xFF) == 0xFE ->
+        String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+      bytes.size >= 2 &&
+        (bytes[0].toInt() and 0xFF) == 0xFE &&
+        (bytes[1].toInt() and 0xFF) == 0xFF ->
+        String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+      else -> String(bytes, Charsets.UTF_8)
+    }
   }
 }

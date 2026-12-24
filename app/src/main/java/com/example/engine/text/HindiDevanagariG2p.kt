@@ -207,7 +207,8 @@ object HindiDevanagariG2p {
       }
     }
 
-    for (token in tokens) {
+    for (idx in tokens.indices) {
+      val token = tokens[idx]
       val hasDeva = containsDevanagari(token)
       val hasLatin = token.any { it in 'a'..'z' || it in 'A'..'Z' }
       val tokenIsDeva =
@@ -215,7 +216,20 @@ object HindiDevanagariG2p {
           hasDeva && !hasLatin -> true
           hasLatin && !hasDeva -> false
           hasDeva -> true
-          else -> currentIsDeva ?: false // attach neutral punctuation/digits to preceding run
+          currentIsDeva != null -> currentIsDeva // attach neutral tokens to preceding run
+          else -> {
+            // Leading neutral tokens (e.g., "15%" or "₹500" before "छूट") follow the next scripted word.
+            var lookahead = true
+            for (j in idx + 1 until tokens.size) {
+              val nextHasDeva = containsDevanagari(tokens[j])
+              val nextHasLatin = tokens[j].any { it in 'a'..'z' || it in 'A'..'Z' }
+              if (nextHasDeva || nextHasLatin) {
+                lookahead = nextHasDeva
+                break
+              }
+            }
+            lookahead
+          }
         }
 
       if (currentIsDeva == null) {
