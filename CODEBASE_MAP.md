@@ -119,14 +119,16 @@
   Key: `app_name` ("Folio Voice"), UI labels, dialog strings, license disclosures
 - `app/build.gradle.kts`: Module build configuration specifying dependencies (Media3, Room, PdfBox-Android, ML Kit, `onnxruntime-android:1.32.0`, Play Review KTX, Compose; unused `play:integrity`, `commons-compress`, and `google-services` plugin removed), Gradle-resolved offline Robolectric SDK 34 (`prepareRobolectricSdk`, `RobolectricSdkArgsProvider`), dual ARM ABIs (`arm64-v8a`, `armeabi-v7a`), `org/bouncycastle/pqc/**` resource exclusions, and 16 KB page-size JNI packaging (`useLegacyPackaging = false`).
   Key: `applicationId` ("com.aistudio.audioreader.kxzmpq"), `minSdk = 28`, `compileSdk = 36.1`, `targetSdk = 36`, `prepareRobolectricSdk`
-- `app/proguard-rules.pro`: Tightened R8 keep rules preserving ONNX Runtime JNI methods/types (`ai.onnxruntime` sessions, tensors, info, exceptions, enums), `PDFBoxResourceLoader`, and Room app entities/DAOs/projections (`DocumentSummary`, `DocumentContentRefs`)/converters/enums while relying on consumer rules for RevenueCat, Room runtime, and PdfBox `SecurityHandler`/`documentinterchange` and dropping whole-package keeps for Jsoup/Readability4J.
-  Key: `-keepclasseswithmembernames` `ai.onnxruntime.**`, `-keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader`, `-keep class com.example.data.DocumentSummary`, `-keep class com.example.data.DocumentContentRefs`, `-keep @androidx.room.Entity`, `-keep @androidx.room.Dao`
+- `app/proguard-rules.pro`: Tightened R8 keep rules preserving ONNX Runtime JNI methods/types (`ai.onnxruntime` sessions, tensors, info, exceptions, enums), `PDFBoxResourceLoader`, persisted enums (`DocumentFileType`, `VoiceRole`, `ScriptType`, `ReadingStyle`, `AppThemeMode`), and Room app entities/DAOs/projections (`DocumentSummary`, `DocumentContentRefs`)/converters while relying on consumer rules for RevenueCat, Room runtime, and PdfBox `SecurityHandler`/`documentinterchange` and dropping whole-package keeps for Jsoup/Readability4J.
+  Key: `-keepclasseswithmembernames` `ai.onnxruntime.**`, `-keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader`, `-keep class com.example.data.DocumentSummary`, `-keep class com.example.data.DocumentContentRefs`, `-keep @androidx.room.Entity`, `-keep @androidx.room.Dao`, persisted enum keeps
 - `metadata.json`: AI Studio platform metadata synchronizing application name and description with Android resources.
   Key: `name` ("Folio Voice"), `majorCapabilities`
-- `README.md`: Comprehensive project overview, feature summary, architecture breakdown, and open-source license disclosures for the public GitHub repository.
-  Key: Features, Architecture, License disclosures
+- `README.md`: Minimal placeholder file containing only `test trial`.
+  Key: `test trial`
 - `.github/workflows/android_ci.yml`: GitHub Actions CI workflow automating Android app compilation and unit testing on every push and pull request.
   Key: `assembleDebug`, `testDebugUnitTest`
+- `.github/workflows/android_release.yml`: GitHub Actions Release workflow (tagged `v*` pushes and manual dispatch) verifying unit tests, `lintVitalRelease`, R8-minified APK + AAB builds (with `RELEASE_KEYSTORE_BASE64`/`RELEASE_STORE_PASSWORD`/`RELEASE_KEY_PASSWORD` secrets or ephemeral `upload` trial keystore fallback and optional `REVENUECAT_ANDROID_API_KEY`), and uploading APK, AAB, and R8 mapping artifacts.
+  Key: `testDebugUnitTest`, `lintVitalRelease`, `assembleRelease`, `bundleRelease`, `release-mapping`
 
 ### Appendix: Test Files
 - `app/src/test/java/com/example/data/ModelDownloadWorkerTest.kt`: Unit tests verifying SHA-256 digest computation, `verifyExpectedSha256()`, ZIP extraction safety (Zip-Slip and executable blocking), and HTTP `Range` (`206`/`200`/`416`) resume action resolution.

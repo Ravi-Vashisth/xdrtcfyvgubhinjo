@@ -45,6 +45,10 @@
 -keep class com.example.data.DocumentContentRefs { *; }
 -keep class com.example.data.DocumentTypeConverters { *; }
 -keep enum com.example.data.DocumentFileType { *; }
+-keep enum com.example.engine.text.VoiceRole { *; }
+-keep enum com.example.engine.text.ScriptType { *; }
+-keep enum com.example.engine.text.ReadingStyle { *; }
+-keep enum com.example.ui.theme.AppThemeMode { *; }
 
 # Jsoup & Readability4J need no whole-package keeps; silence optional SLF4J warning.
 -dontwarn org.slf4j.**

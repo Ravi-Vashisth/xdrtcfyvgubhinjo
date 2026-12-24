@@ -1,0 +1,110 @@
+name: Android Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  release:
+    name: Build Minified Android Release (APK & AAB)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+          cache: 'gradle'
+
+      - name: Configure Optional Build Secrets
+        env:
+          REVENUECAT_ANDROID_API_KEY: ${{ secrets.REVENUECAT_ANDROID_API_KEY }}
+        run: |
+          if [ -n "$REVENUECAT_ANDROID_API_KEY" ]; then
+            printf 'REVENUECAT_ANDROID_API_KEY=%s\n' "$REVENUECAT_ANDROID_API_KEY" > .env
+          fi
+
+      - name: Prepare Release Signing Keystore
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${{ runner.temp }}/release-upload.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            # NOTE: app/build.gradle.kts release signingConfig expects keyAlias "upload".
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            {
+              echo "STORE_PASSWORD<<EOF_STORE"
+              echo "$RELEASE_STORE_PASSWORD"
+              echo "EOF_STORE"
+              echo "KEY_PASSWORD<<EOF_KEY"
+              echo "$RELEASE_KEY_PASSWORD"
+              echo "EOF_KEY"
+            } >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=release-upload-key" >> "$GITHUB_ENV"
+          else
+            echo "::warning::RELEASE_KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD not set; generating ephemeral trial keystore (not for Play Store upload)."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass android \
+              -alias upload \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -dname "CN=Folio Voice Trial Release,O=Folio Voice,C=US"
+            echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "SIGNING_MODE=ephemeral-trial" >> "$GITHUB_ENV"
+          fi
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run Unit Tests
+        run: ./gradlew testDebugUnitTest --no-daemon
+
+      - name: Run Release Vital Lint
+        run: ./gradlew lintVitalRelease --no-daemon
+
+      - name: Build Minified Release APK & AAB
+        run: ./gradlew assembleRelease bundleRelease --no-daemon
+
+      - name: Summarize Release Outputs
+        if: always()
+        run: |
+          {
+            echo "### Release Build Summary"
+            echo "- Signing mode: \`${SIGNING_MODE:-unknown}\`"
+            ls -lh app/build/outputs/apk/release/*.apk app/build/outputs/bundle/release/*.aab 2>/dev/null || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: app-release-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload Release AAB
+        uses: actions/upload-artifact@v6
+        with:
+          name: app-release-aab
+          path: app/build/outputs/bundle/release/*.aab
+
+      - name: Upload R8 Mapping Files
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-mapping
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/mapping/release/mapping.txt
+            app/build/outputs/mapping/release/mapping.prt
