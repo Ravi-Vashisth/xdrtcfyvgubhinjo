@@ -267,6 +267,7 @@ class VoiceEngineRouter(
         synthesizeViaHybridOrKokoro(
           chunk = chunk,
           preparedText = preparedText,
+          rawText = chunk.text,
           index = index,
           targetFile = targetFile,
           tmpFile = tmpFile,
@@ -415,6 +416,7 @@ class VoiceEngineRouter(
               hasOnnxModel() ->
                 synthesizeTextRuns(
                   text = prepared,
+                  rawText = segment.text,
                   speakerId = segment.speakerId,
                   genderHint = segment.genderHint,
                   sampleRate = targetSampleRate,
@@ -543,6 +545,7 @@ class VoiceEngineRouter(
         synthesizeViaHybridOrKokoro(
           chunk = chunk,
           preparedText = prepared,
+          rawText = sampleText,
           index = -1,
           targetFile = targetFile,
           tmpFile = tmpFile,
@@ -614,6 +617,7 @@ class VoiceEngineRouter(
    */
   private suspend fun synthesizeTextRuns(
     text: String,
+    rawText: String = text,
     speakerId: Int,
     genderHint: CastGenderHint,
     sampleRate: Int,
@@ -630,7 +634,7 @@ class VoiceEngineRouter(
           speed = 1.0f,
           speakerId = speakerId,
           traceChunkIndex = index,
-          traceRawText = text,
+          traceRawText = rawText,
         ) ?: return emptyList()
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
@@ -641,10 +645,15 @@ class VoiceEngineRouter(
     }
 
     val runs =
-      HindiDevanagariG2p.splitHinglishRuns(
-        text = text,
-        minLatinRunWords = if (useSystemHindi) MIN_LATIN_WORDS_FOR_SPLIT else 1,
-      )
+      if (useSystemHindi) {
+        // Keep mixed Hindi + English sentences in one smooth hi-IN call when System Hindi is active.
+        listOf(HindiDevanagariG2p.LanguageRun(text = text, isDevanagari = true))
+      } else {
+        HindiDevanagariG2p.splitHinglishRuns(
+          text = text,
+          minLatinRunWords = MIN_LATIN_WORDS_FOR_KOKORO_SPLIT,
+        )
+      }
     if (runs.isEmpty()) return emptyList()
     val isMultiRun = runs.size > 1
 
@@ -656,6 +665,7 @@ class VoiceEngineRouter(
 
     for ((runIdx, run) in runs.withIndex()) {
       if (!isSessionActive(sessionId)) return emptyList()
+      val traceRunRaw = if (!isMultiRun) rawText else run.text
       if (run.isDevanagari) {
         if (useSystemHindi) {
           // Pass clean Devanagari/Hinglish directly to Android hi-IN TTS as one natural phrase.
@@ -696,7 +706,8 @@ class VoiceEngineRouter(
                 speakerId = hindiSid,
                 speed = 1.0f,
                 traceChunkIndex = index,
-                traceRawText = run.text,
+                traceRawText = traceRunRaw,
+                traceNormalizedText = normalizedRun,
               ) ?: continue
             val pauseBefore =
               when {
@@ -717,7 +728,7 @@ class VoiceEngineRouter(
             speed = 1.0f,
             speakerId = speakerId,
             traceChunkIndex = index,
-            traceRawText = run.text,
+            traceRawText = traceRunRaw,
           ) ?: continue
         val pauseBefore = if (segments.isEmpty()) 0L else 40L
         segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
@@ -730,6 +741,7 @@ class VoiceEngineRouter(
   private suspend fun synthesizeViaHybridOrKokoro(
     chunk: SpeechChunk,
     preparedText: String,
+    rawText: String = preparedText,
     index: Int,
     targetFile: File,
     tmpFile: File,
@@ -750,6 +762,7 @@ class VoiceEngineRouter(
       val segments =
         synthesizeTextRuns(
           text = preparedText,
+          rawText = rawText,
           speakerId = speakerId,
           genderHint = genderHint,
           sampleRate = sampleRate,
@@ -1032,6 +1045,7 @@ class VoiceEngineRouter(
   companion object {
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     const val MIN_LATIN_WORDS_FOR_SPLIT = 5
+    const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
     private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
     private val GOOGLE_HI_FEMALE_TOKENS = setOf("hia", "hic", "hie", "hin-a", "hin-c", "hin-e")
     private val GOOGLE_HI_MALE_TOKENS = setOf("hid", "hif", "hih", "hin-d", "hin-f", "hin-h")

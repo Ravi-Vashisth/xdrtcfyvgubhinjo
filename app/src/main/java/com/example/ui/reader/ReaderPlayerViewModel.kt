@@ -98,6 +98,7 @@ data class ReaderUiState(
   val isCurrentDocHindi: Boolean = false,
   val isMissingOfflineHindiVoice: Boolean = false,
   val hindiInstallBannerDismissed: Boolean = false,
+  val studioVoiceBannerDismissed: Boolean = false,
   val hasCompletedPositiveMilestone: Boolean = false,
   val statusMessage: String? = null,
 )
@@ -148,6 +149,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var persistedBookmarksBySentence: Map<Int, List<AudioBookmarkEntity>> = emptyMap()
   private var hasLoadedPronunciationRules = false
   private var listeningTrackerJob: Job? = null
+  private val listeningTrackerLock = Any()
   private var activePlaySegmentStartMs: Long = 0L
   private data class PendingPlaylistRequest(
     val items: List<SynthesizedItem>,
@@ -667,11 +669,31 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   fun stopAndReleaseSession() {
     SessionTraceLogger.play("hard_stop")
+    stopAndFlushListeningTracker()
     stopVoicePreview()
     playWhenSynthesized = false
     val newSessionId = advanceAndHardStopSession()
     synthesisQueue.startNewSession(requestedSessionId = newSessionId, deleteAllFiles = true)
     _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+  }
+
+  /**
+   * Cancels idle/paused prefetch synthesis and voice preview when leaving the Reader screen
+   * so CPU/RAM stay cool, while leaving active background playback completely untouched.
+   */
+  fun onLeaveReader() {
+    val state = _uiState.value
+    val activelyPlaying =
+      state.isPlaying || playWhenSynthesized || (mediaController?.isPlaying == true)
+    if (activelyPlaying) return
+    stopVoicePreview()
+    pendingPlaylistRequest = null
+    ttsEngineManager.voiceRouter.stopActiveSynthesis()
+    synthesisQueue.pause()
+    if (state.isBuffering) {
+      _uiState.update { it.copy(isBuffering = false) }
+    }
+    SessionTraceLogger.play("leave_reader_cancel_prefetch", "idx" to state.currentSentenceIndex)
   }
 
   fun onPlayPauseClicked() {
@@ -1059,6 +1081,13 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   fun dismissHindiInstallBanner() {
     _uiState.update { it.copy(hindiInstallBannerDismissed = true) }
+  }
+
+  fun dismissStudioVoiceBanner() {
+    _uiState.update { it.copy(studioVoiceBannerDismissed = true) }
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { readerPreferences.setStudioVoiceBannerDismissed(true) }
+    }
   }
 
   fun onPreviewVoiceBySpeakerId(speakerId: Int, sampleText: String? = null) {
@@ -1483,7 +1512,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       launch {
         readerPreferences.prefsFlow.collect { prefs ->
           ttsEngineManager.setHindiVoiceEngine(prefs.hindiVoiceEngine, invalidateQueued = false)
-          _uiState.update { it.copy(hindiVoiceEngine = prefs.hindiVoiceEngine) }
+          _uiState.update {
+            it.copy(
+              hindiVoiceEngine = prefs.hindiVoiceEngine,
+              studioVoiceBannerDismissed = prefs.studioVoiceBannerDismissed,
+            )
+          }
         }
       }
       launch {
@@ -1529,33 +1563,63 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   private fun startListeningTracker() {
-    if (listeningTrackerJob?.isActive == true) return
-    activePlaySegmentStartMs = SystemClock.elapsedRealtime()
-    listeningTrackerJob =
-      viewModelScope.launch {
-        while (isActive) {
-          delay(LISTENING_TICK_MS)
-          val now = SystemClock.elapsedRealtime()
-          val deltaSec = ((now - activePlaySegmentStartMs) / 1000L).toInt()
-          if (deltaSec >= 1) {
-            activePlaySegmentStartMs = now
-            runCatching { readerPreferences.recordListeningSeconds(deltaSec) }
+    synchronized(listeningTrackerLock) {
+      if (listeningTrackerJob?.isActive == true) return
+      activePlaySegmentStartMs = SystemClock.elapsedRealtime()
+      listeningTrackerJob =
+        viewModelScope.launch(Dispatchers.IO) {
+          while (isActive) {
+            delay(LISTENING_TICK_MS)
+            val deltaSec =
+              synchronized(listeningTrackerLock) {
+                val now = SystemClock.elapsedRealtime()
+                val elapsedSec =
+                  if (activePlaySegmentStartMs > 0L) {
+                    ((now - activePlaySegmentStartMs) / 1000L).toInt()
+                  } else {
+                    0
+                  }
+                if (elapsedSec >= 1) {
+                  activePlaySegmentStartMs = now
+                }
+                elapsedSec
+              }
+            if (deltaSec >= 1) {
+              val speed = _uiState.value.playbackSpeed
+              runCatching {
+                readerPreferences.recordListeningSeconds(
+                  deltaSeconds = deltaSec,
+                  playbackSpeed = speed,
+                )
+              }
+            }
           }
         }
-      }
+    }
   }
 
   private fun stopAndFlushListeningTracker() {
-    val wasActive = listeningTrackerJob?.isActive == true
-    listeningTrackerJob?.cancel()
-    listeningTrackerJob = null
-    if (wasActive && activePlaySegmentStartMs > 0L) {
-      val now = SystemClock.elapsedRealtime()
-      val deltaSec = ((now - activePlaySegmentStartMs) / 1000L).toInt()
-      activePlaySegmentStartMs = 0L
-      if (deltaSec >= 1) {
-        viewModelScope.launch(Dispatchers.IO) {
-          runCatching { readerPreferences.recordListeningSeconds(deltaSec) }
+    val (deltaSec, speed) =
+      synchronized(listeningTrackerLock) {
+        val wasActive = listeningTrackerJob?.isActive == true
+        listeningTrackerJob?.cancel()
+        listeningTrackerJob = null
+        val elapsedSec =
+          if (wasActive && activePlaySegmentStartMs > 0L) {
+            ((SystemClock.elapsedRealtime() - activePlaySegmentStartMs) / 1000L).toInt()
+          } else {
+            0
+          }
+        activePlaySegmentStartMs = 0L
+        elapsedSec to _uiState.value.playbackSpeed
+      }
+    if (deltaSec >= 1) {
+      viewModelScope.launch(Dispatchers.IO) {
+        runCatching {
+          readerPreferences.recordListeningSeconds(
+            deltaSeconds = deltaSec,
+            playbackSpeed = speed,
+          )
         }
       }
     }

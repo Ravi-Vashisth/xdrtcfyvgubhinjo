@@ -48,12 +48,17 @@ import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -115,7 +120,7 @@ import com.example.engine.text.VoiceRole
 import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
-import com.example.ui.voices.StudioVoiceDownloadBanner
+import com.example.ui.voices.ReaderStudioVoiceStrip
 import com.example.ui.voices.launchInstallHindiTtsData
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -303,6 +308,7 @@ fun ReaderPlayerScreen(
   val onClearStatus = remember(viewModel) { viewModel::clearStatusMessage }
   val onDownloadVoice = remember(viewModel) { viewModel.voicePackManager::startDownload }
   val onCancelVoiceDownload = remember(viewModel) { viewModel.voicePackManager::cancelDownload }
+  val onDismissStudioVoice = remember(viewModel) { viewModel::dismissStudioVoiceBanner }
   val onDismissVoiceActivated = remember(viewModel) { viewModel.voicePackManager::clearActivationNotice }
 
   ReaderPlayerContent(
@@ -333,6 +339,7 @@ fun ReaderPlayerScreen(
     onClearStatusMessage = onClearStatus,
     onDownloadVoice = onDownloadVoice,
     onCancelVoiceDownload = onCancelVoiceDownload,
+    onDismissStudioVoice = onDismissStudioVoice,
     onDismissVoiceActivated = onDismissVoiceActivated,
     modifier = modifier,
     onNavigateBack = onNavigateBack,
@@ -370,6 +377,7 @@ fun ReaderPlayerContent(
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
   onCancelVoiceDownload: () -> Unit = {},
+  onDismissStudioVoice: () -> Unit = {},
   onDismissVoiceActivated: () -> Unit = {},
   onNavigateBack: (() -> Unit)? = null,
 ) {
@@ -405,6 +413,7 @@ fun ReaderPlayerContent(
   var showAppearanceSheet by remember { mutableStateOf(false) }
   var showChaptersSheet by remember { mutableStateOf(false) }
   var showBookmarksSheet by remember { mutableStateOf(false) }
+  var showMoreMenu by remember { mutableStateOf(false) }
   var pronunciationTargetWord by remember(docKey) { mutableStateOf<String?>(null) }
   var jumpPillDismissed by remember(docKey) { mutableStateOf(false) }
   val chapterEntries = remember(uiState.sentencesList) { buildChapterIndex(uiState.sentencesList) }
@@ -504,6 +513,29 @@ fun ReaderPlayerContent(
       currentIndex = uiState.currentSentenceIndex,
       speed = uiState.playbackSpeed,
     )
+  val (elapsedSec, remainingSec) =
+    remember(uiState.sentencesList, uiState.currentSentenceIndex, uiState.playbackSpeed) {
+      if (uiState.sentencesList.isEmpty()) {
+        0 to 0
+      } else {
+        val safeIdx = uiState.currentSentenceIndex.coerceIn(0, uiState.sentencesList.size)
+        var elapsedMs = 0L
+        var remainingMs = 0L
+        for (i in uiState.sentencesList.indices) {
+          val dur =
+            ReaderPlayerViewModel.estimateSentenceDurationMs(
+              uiState.sentencesList[i],
+              uiState.playbackSpeed,
+            )
+          if (i < safeIdx) {
+            elapsedMs += dur
+          } else {
+            remainingMs += dur
+          }
+        }
+        (elapsedMs / 1000L).toInt() to (remainingMs / 1000L).toInt()
+      }
+    }
 
   LaunchedEffect(uiState.statusMessage) {
     val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -565,13 +597,15 @@ fun ReaderPlayerContent(
         title = {
           Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth(),
           ) {
-            AudioWaveIndicator(
-              isPlaying = uiState.isPlaying,
-              color = themeState.mode.accentColor,
-            )
+            AnimatedVisibility(visible = uiState.isPlaying) {
+              AudioWaveIndicator(
+                isPlaying = uiState.isPlaying,
+                color = themeState.mode.accentColor,
+              )
+            }
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = uiState.documentTitle.ifBlank { stringResource(R.string.app_name) },
@@ -662,17 +696,74 @@ fun ReaderPlayerContent(
               )
             }
           }
-          IconButton(
-            onClick = toggleCropOverlay,
-            modifier = Modifier.testTag("toggle_crop_overlay_button"),
-          ) {
-            Icon(
-              imageVector = Icons.Outlined.ContentCut,
-              contentDescription = stringResource(R.string.cd_toggle_crop_guides),
-              tint =
-                if (showCropOverlay) themeState.mode.accentColor
-                else themeState.mode.textColor.copy(alpha = 0.5f),
-            )
+          Box {
+            IconButton(
+              onClick = { showMoreMenu = true },
+              modifier = Modifier.testTag("reader_more_menu_button"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.MoreHoriz,
+                contentDescription = stringResource(R.string.cd_reader_more_options),
+                tint =
+                  if (showCropOverlay) themeState.mode.accentColor
+                  else themeState.mode.textColor,
+              )
+            }
+            DropdownMenu(
+              expanded = showMoreMenu,
+              onDismissRequest = { showMoreMenu = false },
+            ) {
+              DropdownMenuItem(
+                text = { Text(stringResource(R.string.reader_menu_fix_pronunciation)) },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Rounded.RecordVoiceOver,
+                    contentDescription = null,
+                  )
+                },
+                onClick = {
+                  showMoreMenu = false
+                  pronunciationTargetWord = ""
+                },
+                modifier = Modifier.testTag("reader_menu_fix_pronunciation"),
+              )
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = stringResource(R.string.reader_menu_crop_guides),
+                    color =
+                      if (showCropOverlay) themeState.mode.accentColor
+                      else MaterialTheme.colorScheme.onSurface,
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = Icons.Outlined.ContentCut,
+                    contentDescription = null,
+                    tint =
+                      if (showCropOverlay) themeState.mode.accentColor
+                      else MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                },
+                trailingIcon =
+                  if (showCropOverlay) {
+                    {
+                      Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = themeState.mode.accentColor,
+                      )
+                    }
+                  } else {
+                    null
+                  },
+                onClick = {
+                  showMoreMenu = false
+                  toggleCropOverlay()
+                },
+                modifier = Modifier.testTag("toggle_crop_overlay_button"),
+              )
+            }
           }
         },
       )
@@ -690,6 +781,8 @@ fun ReaderPlayerContent(
         isCurrentBookmarked = uiState.currentSentenceIndex in uiState.bookmarkedIndices,
         currentSentenceIndex = uiState.currentSentenceIndex,
         totalSentences = uiState.sentencesList.size,
+        elapsedSeconds = elapsedSec,
+        remainingSeconds = remainingSec,
         surfaceColor = themeState.mode.surfaceColor,
         textColor = themeState.mode.textColor,
         accentColor = themeState.mode.accentColor,
@@ -713,17 +806,18 @@ fun ReaderPlayerContent(
       modifier = Modifier.fillMaxSize().padding(innerPadding),
       horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-      StudioVoiceDownloadBanner(
+      ReaderStudioVoiceStrip(
         state = voicePackState,
         justActivated = voiceJustActivated,
+        isDismissed = uiState.studioVoiceBannerDismissed,
         onDownload = onDownloadVoice,
         onCancel = onCancelVoiceDownload,
+        onDismiss = onDismissStudioVoice,
         onDismissActivated = onDismissVoiceActivated,
         containerColor = themeState.mode.surfaceColor,
         contentColor = themeState.mode.textColor,
         accentColor = themeState.mode.accentColor,
-        accentContentColor = themeState.mode.backgroundColor,
-        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
       )
 
       AnimatedVisibility(

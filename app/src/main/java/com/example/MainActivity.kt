@@ -52,6 +52,7 @@ import com.example.ui.ocr.CameraScanScreen
 import com.example.ui.reader.ReaderPlayerScreen
 import com.example.ui.reader.ReaderPlayerViewModel
 import com.example.ui.settings.SettingsPaywallScreen
+import com.example.ui.stats.ReadingStatsScreen
 import com.example.ui.theme.ReaderTheme
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.VoicePackScreen
@@ -137,6 +138,7 @@ private sealed interface AppScreen {
     val openingText: String = "",
   ) : AppScreen
   data object CameraScan : AppScreen
+  data object Stats : AppScreen
   data object VoicePacks : AppScreen
   data object Settings : AppScreen
 }
@@ -360,6 +362,7 @@ private fun FolioVoiceAppShell(
         AppScreen.Library -> "Library"
         is AppScreen.Reader -> "Reader(docId=${s.documentId ?: "none"},chunks=${s.chunks.size})"
         AppScreen.CameraScan -> "CameraScan"
+        AppScreen.Stats -> "Stats"
         AppScreen.VoicePacks -> "VoicePacks"
         AppScreen.Settings -> "Settings"
       }
@@ -584,41 +587,50 @@ private fun FolioVoiceAppShell(
     }
   }
 
-  when (val screen = currentScreen) {
-    AppScreen.Library -> {
-      LibraryScreen(
-        viewModel = libraryViewModel,
-        miniPlayerState = miniPlayerState,
-        dailyListeningSeconds = todayListeningSeconds,
-        streakDays = activeStreakDays,
-        onOpenDocument = { doc ->
-          coroutineScope.launch {
-            val loaded = loadDocumentChunks(context, doc)
-            if (loaded.isMissingCacheFile) {
-              readerViewModel.stopAndReleaseSession()
-              missingCacheDoc = doc
-              return@launch
+  val openDocumentInReader: (DocumentSummary) -> Unit =
+    remember(context, readerViewModel, libraryViewModel, persistedPrefs.defaultReadingStyle) {
+      { doc ->
+        libraryViewModel.onOpenDocument(doc.id)
+        coroutineScope.launch {
+          val loaded = loadDocumentChunks(context, doc)
+          if (loaded.isMissingCacheFile) {
+            readerViewModel.stopAndReleaseSession()
+            missingCacheDoc = doc
+            return@launch
+          }
+          if (loaded.chunks.isEmpty()) {
+            readerViewModel.stopAndReleaseSession()
+            return@launch
+          }
+          val savedStyle =
+            if (doc.readingStyle.equals("AUTO", ignoreCase = true) &&
+              !persistedPrefs.defaultReadingStyle.equals("AUTO", ignoreCase = true)
+            ) {
+              ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
+            } else {
+              ReadingStyle.fromNameOrAuto(doc.readingStyle)
             }
-            if (loaded.chunks.isEmpty()) {
-              readerViewModel.stopAndReleaseSession()
-              return@launch
-            }
-            val savedStyle =
-              if (doc.readingStyle.equals("AUTO", ignoreCase = true) &&
-                !persistedPrefs.defaultReadingStyle.equals("AUTO", ignoreCase = true)
-              ) {
-                ReadingStyle.fromNameOrAuto(persistedPrefs.defaultReadingStyle)
-              } else {
-                ReadingStyle.fromNameOrAuto(doc.readingStyle)
-              }
-            val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
-            readerViewModel.openBook(
-              title = doc.title,
-              sentences = loaded.chunks,
+          val castCfg = CastVoiceConfig.fromStorageString(doc.castVoiceConfig)
+          readerViewModel.openBook(
+            title = doc.title,
+            sentences = loaded.chunks,
+            documentId = doc.id,
+            initialSentenceIndex = doc.lastReadIndex,
+            topCropFraction = doc.topCropFraction,
+            bottomCropFraction = doc.bottomCropFraction,
+            readingStyle = savedStyle,
+            speakerId = doc.speakerId,
+            playbackSpeed = doc.playbackSpeed,
+            isFullCastEnabled = doc.isFullCastEnabled,
+            castConfig = castCfg,
+            openingText = loaded.openingText,
+          )
+          currentScreen =
+            AppScreen.Reader(
               documentId = doc.id,
+              title = doc.title,
+              chunks = loaded.chunks,
               initialSentenceIndex = doc.lastReadIndex,
-              topCropFraction = doc.topCropFraction,
-              bottomCropFraction = doc.bottomCropFraction,
               readingStyle = savedStyle,
               speakerId = doc.speakerId,
               playbackSpeed = doc.playbackSpeed,
@@ -626,21 +638,22 @@ private fun FolioVoiceAppShell(
               castConfig = castCfg,
               openingText = loaded.openingText,
             )
-            currentScreen =
-              AppScreen.Reader(
-                documentId = doc.id,
-                title = doc.title,
-                chunks = loaded.chunks,
-                initialSentenceIndex = doc.lastReadIndex,
-                readingStyle = savedStyle,
-                speakerId = doc.speakerId,
-                playbackSpeed = doc.playbackSpeed,
-                isFullCastEnabled = doc.isFullCastEnabled,
-                castConfig = castCfg,
-                openingText = loaded.openingText,
-              )
-          }
+        }
+      }
+    }
+
+  when (val screen = currentScreen) {
+    AppScreen.Library -> {
+      LibraryScreen(
+        viewModel = libraryViewModel,
+        miniPlayerState = miniPlayerState,
+        dailyListeningSeconds = todayListeningSeconds,
+        streakDays = activeStreakDays,
+        onOpenStats = {
+          SessionTraceLogger.ui("tap_reading_stats")
+          currentScreen = AppScreen.Stats
         },
+        onOpenDocument = openDocumentInReader,
         onCameraScanRequested = {
           SessionTraceLogger.ui("tap_camera_scan")
           currentScreen = AppScreen.CameraScan
@@ -690,6 +703,7 @@ private fun FolioVoiceAppShell(
         viewModel = readerViewModel,
         onNavigateBack = {
           SessionTraceLogger.ui("back", "from" to "Reader")
+          readerViewModel.onLeaveReader()
           currentScreen = AppScreen.Library
         },
         modifier = Modifier.fillMaxSize(),
@@ -710,6 +724,25 @@ private fun FolioVoiceAppShell(
         },
         onNavigateBack = {
           SessionTraceLogger.ui("back", "from" to "CameraScan")
+          currentScreen = AppScreen.Library
+        },
+        modifier = Modifier.fillMaxSize(),
+      )
+    }
+
+    AppScreen.Stats -> {
+      ReadingStatsScreen(
+        persistedPrefs = persistedPrefs,
+        documents = libraryUiState.documents,
+        onUpdateDailyGoalMinutes = { minutes ->
+          val prefsStore = app?.readerPreferences ?: ReaderPreferences(context.applicationContext)
+          coroutineScope.launch(Dispatchers.IO) {
+            runCatching { prefsStore.setDailyGoalMinutes(minutes) }
+          }
+        },
+        onOpenDocument = openDocumentInReader,
+        onNavigateBack = {
+          SessionTraceLogger.ui("back", "from" to "Stats")
           currentScreen = AppScreen.Library
         },
         modifier = Modifier.fillMaxSize(),

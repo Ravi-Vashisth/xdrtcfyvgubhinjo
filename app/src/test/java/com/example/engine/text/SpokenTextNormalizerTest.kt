@@ -370,4 +370,29 @@ class SpokenTextNormalizerTest {
     val headingPreserved = SpokenTextNormalizer.expandUnexpandedSymbols("# Chapter 1", isHindi = false)
     assertEquals("# Chapter 1", headingPreserved)
   }
+
+  @Test
+  fun `normalizes FY year ranges rupee dot-thousands typos and URL slashes without injecting or`() {
+    val input =
+      "See Sec. 42 and Art. 14 on https://example.com/docs/v1 or secure-phone-apps.github.io/Secure-Phone-Guide for FY 2025-26 budget ₹1,25.000, day/night and and/or."
+    val normalized = SpokenTextNormalizer.normalize(input, Locale.US)
+
+    assertFalse("URL/domain slashes must not leak: $normalized", normalized.contains('/'))
+    assertFalse("https:// URL must be stripped cleanly: $normalized", normalized.contains("example.com"))
+    assertFalse("Bare domain slash must not speak 'or' between path segments: $normalized", normalized.contains("github.io or Secure"))
+    assertTrue("Domain path should remain readable with spaces: $normalized", normalized.contains("secure-phone-apps.github.io Secure-Phone-Guide"))
+    assertTrue("Sec. and Art. should expand naturally: $normalized", normalized.contains("Section forty-two and Article fourteen"))
+    assertTrue("FY year range must expand: $normalized", normalized.contains("twenty twenty-five to twenty-six"))
+    assertTrue("OCR rupee dot-thousands typo must become lakh: $normalized", normalized.contains("one lakh twenty-five thousand rupees"))
+    assertTrue("Prose slashes must still speak 'or': $normalized", normalized.contains("day or night and and or"))
+
+    val sanitized =
+      SpokenTextNormalizer.sanitizeForKokoro(
+        "FY 2025-26 budget ₹1,25.000 via secure-phone-apps.github.io/Secure-Phone-Guide",
+        Locale.US,
+      )
+    assertTrue(sanitized, sanitized.contains("twenty twenty-five to twenty-six"))
+    assertTrue(sanitized, sanitized.contains("one lakh twenty-five thousand rupees"))
+    assertFalse(sanitized, sanitized.contains("github.io or Secure"))
+  }
 }

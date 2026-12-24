@@ -316,4 +316,30 @@ class PdfCleanExtractorTest {
     assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(utf16BeBom))
     assertEquals(hindi, EpubAndWebExtractor.decodeTextBytes(hindi.toByteArray(Charsets.UTF_8)))
   }
+
+  @Test
+  fun `computeOcrRenderDimensions upscales narrow pages to crisp DPI while capping at MAX_OCR_RENDER_DIM`() {
+    val (w, h) = PdfCleanExtractor.computeOcrRenderDimensions(391, 612)
+    assertTrue("Narrow PDF short side ($w) should upscale to >= 1200px", w >= 1200)
+    assertTrue("Long side ($h) must respect MAX_OCR_RENDER_DIM", h <= PdfCleanExtractor.MAX_OCR_RENDER_DIM)
+    assertEquals(1200, w)
+    assertEquals(1878, h)
+
+    val (largeW, largeH) = PdfCleanExtractor.computeOcrRenderDimensions(1600, 2400)
+    assertEquals(PdfCleanExtractor.MAX_OCR_RENDER_DIM, largeH)
+    assertEquals(1466, largeW)
+  }
+
+  @Test
+  fun `detectOcrFallbackReason flags APS-C-DV and Priyanka legacy Hindi fonts`() {
+    val asciiGibberish = "lqgklu dk lcls egRoiw.kZ Hkkx"
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(asciiGibberish, setOf("APS-C-DV-Chanakya")),
+    )
+    assertEquals(
+      "legacy_hindi_font",
+      PdfCleanExtractor.detectOcrFallbackReason(asciiGibberish, setOf("Priyanka-Normal")),
+    )
+  }
 }

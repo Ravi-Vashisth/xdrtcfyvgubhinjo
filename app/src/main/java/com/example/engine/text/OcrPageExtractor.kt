@@ -118,6 +118,7 @@ class OcrPageExtractor : Closeable {
                       top = box.top,
                       right = box.right,
                       bottom = box.bottom,
+                      angle = line.angle,
                     ),
                   )
                 } else {
@@ -136,6 +137,7 @@ class OcrPageExtractor : Closeable {
                     top = box.top,
                     right = box.right,
                     bottom = box.bottom,
+                    angle = 0f,
                   ),
                 )
               } else {
@@ -163,6 +165,14 @@ class OcrPageExtractor : Closeable {
 
           if (SessionTraceLogger.isEnabled) {
             val elapsedMs = (android.os.SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
+            val firstThreeBoxes =
+              visionText.textBlocks
+                .take(3)
+                .mapNotNull { b ->
+                  b.boundingBox?.let { r -> "${r.top},${r.left},${r.bottom},${r.right}" }
+                }
+                .joinToString("|")
+                .ifEmpty { null }
             SessionTraceLogger.ocr(
               source = traceSource,
               inputWidth = inputWidth,
@@ -176,6 +186,7 @@ class OcrPageExtractor : Closeable {
               columnMode = detectedColumnMode,
               elapsedMs = elapsedMs,
               textPreview = orderedText,
+              blockBoxes = firstThreeBoxes,
             )
           }
 
@@ -246,6 +257,7 @@ class OcrPageExtractor : Closeable {
     val top: Int,
     val right: Int,
     val bottom: Int,
+    val angle: Float = 0f,
   ) {
     val width: Int get() = (right - left).coerceAtLeast(0)
     val height: Int get() = (bottom - top).coerceAtLeast(0)
@@ -277,16 +289,17 @@ class OcrPageExtractor : Closeable {
       pageWidth: Int = 0,
       pageHeight: Int = 0,
     ): Pair<String, String> {
-      val valid =
+      val rawValid =
         rawLines.mapNotNull { line ->
           val trimmed = line.text.trim()
           if (trimmed.isEmpty() || line.width <= 0 || line.height <= 0) null
           else line.copy(text = trimmed)
         }
-      if (valid.isEmpty()) return "" to "1-col"
+      if (rawValid.isEmpty()) return "" to "1-col"
 
-      val effectiveWidth = if (pageWidth > 0) pageWidth else valid.maxOf { it.right }
-      val effectiveHeight = if (pageHeight > 0) pageHeight else valid.maxOf { it.bottom }
+      val effectiveWidth = if (pageWidth > 0) pageWidth else rawValid.maxOf { it.right }
+      val effectiveHeight = if (pageHeight > 0) pageHeight else rawValid.maxOf { it.bottom }
+      val valid = normalizeUpsideDownLinesIfNeeded(rawValid, effectiveWidth, effectiveHeight)
       val heights =
         valid
           .filter { countReadableChars(it.text) >= 2 }
@@ -338,6 +351,25 @@ class OcrPageExtractor : Closeable {
       return joined to columnMode
     }
 
+    private fun normalizeUpsideDownLinesIfNeeded(
+      lines: List<OcrLayoutLine>,
+      pageWidth: Int,
+      pageHeight: Int,
+    ): List<OcrLayoutLine> {
+      if (lines.isEmpty() || pageHeight <= 0 || pageWidth <= 0) return lines
+      val upsideDownCount = lines.count { kotlin.math.abs(it.angle) > 135f }
+      if (upsideDownCount * 2 <= lines.size) return lines
+      return lines.map { line ->
+        line.copy(
+          left = (pageWidth - line.right).coerceAtLeast(0),
+          top = (pageHeight - line.bottom).coerceAtLeast(0),
+          right = (pageWidth - line.left).coerceAtLeast(0),
+          bottom = (pageHeight - line.top).coerceAtLeast(0),
+          angle = 0f,
+        )
+      }
+    }
+
     private fun countReadableChars(text: String): Int {
       var count = 0
       for (ch in text) {
@@ -375,6 +407,10 @@ class OcrPageExtractor : Closeable {
             val overlapY = minOf(rowBottom, cand.bottom) - maxOf(rowTop, cand.top)
             val minH = minOf(rowHeight, cand.height).coerceAtLeast(1)
             if (overlapY < minH * 0.5f) continue
+            // Never merge vertically stacked lines whose horizontal spans significantly overlap.
+            val overlapX = minOf(rowMaxRight, cand.right) - maxOf(rowMinLeft, cand.left)
+            val minW = minOf((rowMaxRight - rowMinLeft).coerceAtLeast(1), cand.width.coerceAtLeast(1))
+            if (overlapX > minW * 0.35f) continue
             val gapRight = cand.left - rowMaxRight
             val gapLeft = rowMinLeft - cand.right
             val horizGap = maxOf(gapRight, gapLeft)
@@ -400,7 +436,7 @@ class OcrPageExtractor : Closeable {
           )
         }
       }
-      return result
+      return result.sortedWith(compareBy<OcrLayoutLine> { it.top }.thenBy { it.left })
     }
 
     private fun orderLinesWithColumnDetection(
@@ -422,6 +458,13 @@ class OcrPageExtractor : Closeable {
         val substantialLeft = left.count { countReadableChars(it.text) >= 2 }
         val substantialRight = right.count { countReadableChars(it.text) >= 2 }
         if (substantialLeft < 2 || substantialRight < 2) continue
+
+        // Require genuinely non-overlapping columns and avoid splitting predominantly full-width single-column prose.
+        val leftMaxRight = left.maxOf { it.right }
+        val rightMinLeft = right.minOf { it.left }
+        if (leftMaxRight > rightMinLeft + gutterTol) continue
+        val columnCoverage = left.size + right.size
+        if (columnCoverage * 2 < lines.size) continue
 
         val leftTop = left.minOf { it.top }
         val leftBottom = left.maxOf { it.bottom }
@@ -458,7 +501,7 @@ class OcrPageExtractor : Closeable {
 
       // Slice page into vertical bands around spanning headers/footers so titles stay above columns.
       val groups = ArrayList<List<OcrLayoutLine>>()
-      var bandStartY = Int.MIN_VALUE
+      var bandStartY = Float.NEGATIVE_INFINITY
       for (span in spanning) {
         val bandLeft =
           leftAll.filter { it.centerY >= bandStartY && it.centerY < span.top }
@@ -469,7 +512,7 @@ class OcrPageExtractor : Closeable {
         if (bandLeft.isNotEmpty()) groups.add(bandLeft)
         if (bandRight.isNotEmpty()) groups.add(bandRight)
         groups.add(listOf(span))
-        bandStartY = span.bottom
+        bandStartY = span.top.toFloat()
       }
       val tailLeft =
         leftAll.filter { it.centerY >= bandStartY }
@@ -512,11 +555,13 @@ class OcrPageExtractor : Closeable {
     }
 
     /**
-     * Runs OCR with automatic Devanagari+Latin fallback:
+     * Runs OCR with automatic script fallback & cross-check:
      * - If [preferredScript] is [OcrScript.ENGLISH_ONLY] and returns empty or tiny/garbled text,
      *   automatically retries with [OcrScript.AUTO_HINDI_EN] (which reads both Hindi and English).
-     * - If the primary recognizer throws a recoverable [MlKitException], tries the alternate
-     *   recognizer once before logging and rethrowing the original error.
+     * - If [preferredScript] is [OcrScript.AUTO_HINDI_EN] and returns predominantly English/Latin text
+     *   (< 5% Devanagari letters) or mixes stray Bengali script characters, automatically re-runs
+     *   with [OcrScript.ENGLISH_ONLY] and picks the cleaner result.
+     * - Sanitizes leaked Bengali digits (`০-৯` -> `0-9`) when text is Devanagari/Latin.
      */
     internal suspend fun recognizeWithFallback(
       preferredScript: OcrScript,
@@ -546,10 +591,31 @@ class OcrPageExtractor : Closeable {
                   SessionTraceLogger.error("Ocr", fallbackError, detail = "latin_fallback")
                   ""
                 }
-              if (fallback.isNotBlank()) return fallback
+              if (fallback.isNotBlank()) return sanitizeBengaliLeakage(fallback)
               throw error
             }
-          primaryResult
+
+          if (primaryResult.isNotBlank() && shouldRetryEnglishForDevanagariPass(primaryResult)) {
+            val englishRetry =
+              try {
+                runRecognizer(OcrScript.ENGLISH_ONLY)
+              } catch (ce: CancellationException) {
+                throw ce
+              } catch (error: Throwable) {
+                Log.w(TAG, "Latin retry after AUTO_HINDI_EN failed; keeping primary result", error)
+                ""
+              }
+            if (englishRetry.isNotBlank()) {
+              val sanitizedPrimary = sanitizeBengaliLeakage(primaryResult)
+              val sanitizedEnglish = sanitizeBengaliLeakage(englishRetry)
+              return if (scoreOcrQuality(sanitizedEnglish) >= scoreOcrQuality(sanitizedPrimary)) {
+                sanitizedEnglish
+              } else {
+                sanitizedPrimary
+              }
+            }
+          }
+          sanitizeBengaliLeakage(primaryResult)
         }
 
         OcrScript.ENGLISH_ONLY -> {
@@ -560,10 +626,10 @@ class OcrPageExtractor : Closeable {
               throw ce
             } catch (error: Throwable) {
               Log.w(TAG, "Latin OCR failed; retrying with Devanagari+Latin", error)
-              return runRecognizer(OcrScript.AUTO_HINDI_EN)
+              return sanitizeBengaliLeakage(runRecognizer(OcrScript.AUTO_HINDI_EN))
             }
           if (!isWeakOrGarbledOcrText(latinResult)) {
-            return latinResult
+            return sanitizeBengaliLeakage(latinResult)
           }
           val devanagariRetry =
             try {
@@ -572,12 +638,79 @@ class OcrPageExtractor : Closeable {
               throw ce
             } catch (error: Throwable) {
               Log.w(TAG, "Devanagari+Latin retry failed after weak Latin result", error)
-              if (latinResult.isNotBlank()) return latinResult
+              if (latinResult.isNotBlank()) return sanitizeBengaliLeakage(latinResult)
               throw error
             }
-          if (devanagariRetry.isNotBlank()) devanagariRetry else latinResult
+          val chosen = if (devanagariRetry.isNotBlank()) devanagariRetry else latinResult
+          sanitizeBengaliLeakage(chosen)
         }
       }
+    }
+
+    internal fun shouldRetryEnglishForDevanagariPass(text: String): Boolean {
+      var devanagariLetters = 0
+      var latinLetters = 0
+      var bengaliChars = 0
+      for (ch in text) {
+        val code = ch.code
+        when {
+          ch == '\u0964' || ch == '\u0965' -> Unit // Exclude danda punctuation from letter ratio
+          code in 0x0900..0x0963 || code in 0x0970..0x097F -> devanagariLetters++
+          ch in 'A'..'Z' || ch in 'a'..'z' -> latinLetters++
+          code in 0x0980..0x09FF -> bengaliChars++
+        }
+      }
+      val totalLetters = devanagariLetters + latinLetters + bengaliChars
+      if (totalLetters == 0) return false
+      if (bengaliChars > 0 && latinLetters >= bengaliChars) return true
+      return devanagariLetters * 100 < totalLetters * 5
+    }
+
+    internal fun sanitizeBengaliLeakage(text: String): String {
+      if (text.isEmpty() || text.none { it in '\u09E6'..'\u09EF' }) return text
+      var devanagariOrLatinLetters = 0
+      var bengaliLetters = 0
+      for (ch in text) {
+        val code = ch.code
+        when {
+          code in 0x0900..0x0963 || ch in 'A'..'Z' || ch in 'a'..'z' -> devanagariOrLatinLetters++
+          code in 0x0985..0x09DF -> bengaliLetters++
+        }
+      }
+      if (devanagariOrLatinLetters < bengaliLetters) return text
+
+      val sb = StringBuilder(text.length)
+      var changed = false
+      for (ch in text) {
+        if (ch in '\u09E6'..'\u09EF') {
+          sb.append(('0'.code + (ch.code - '\u09E6'.code)).toChar())
+          changed = true
+        } else {
+          sb.append(ch)
+        }
+      }
+      return if (changed) sb.toString() else text
+    }
+
+    internal fun scoreOcrQuality(text: String): Int {
+      var validWordChars = 0
+      var bengaliChars = 0
+      var replacementOrPua = 0
+      var weirdSymbols = 0
+      for (ch in text) {
+        if (ch.isWhitespace()) continue
+        val code = ch.code
+        when {
+          ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' -> validWordChars++
+          code in 0x0900..0x097F -> validWordChars++
+          code in 0x0980..0x09FF -> bengaliChars++
+          ch == '\uFFFD' || ch in '\uE000'..'\uF8FF' -> replacementOrPua++
+          ch in ".,;:!?\"'()-–—/।॥%$₹€£@#&+*=[]{}" -> Unit
+          !Character.isLetterOrDigit(ch) -> weirdSymbols++
+          else -> validWordChars++
+        }
+      }
+      return validWordChars - bengaliChars * 8 - replacementOrPua * 10 - weirdSymbols * 2
     }
 
     /**
@@ -665,11 +798,12 @@ class OcrPageExtractor : Closeable {
     fun stitchOcrPages(pageTexts: List<String>): String =
       pageTexts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
 
-    /** Reflows OCR blocks cleanly while preserving paragraph breaks and Hindi dandas. */
+    /** Reflows OCR blocks cleanly while preserving paragraph breaks, ASCII digits, and Hindi dandas. */
     fun cleanOcrText(raw: String): String {
       if (raw.isBlank()) return ""
+      val sanitized = sanitizeBengaliLeakage(raw)
       return TextCleanupHelper.joinLines(
-        lines = raw.lines(),
+        lines = sanitized.lines(),
         stripClutter = true,
         splitOnShortSentence = false,
       )

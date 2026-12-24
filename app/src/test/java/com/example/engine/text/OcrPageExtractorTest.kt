@@ -140,4 +140,66 @@ class OcrPageExtractorTest {
     assertEquals("Second left paragraph stays grouped together.", paragraphs[2])
     assertEquals("Right column starts here and continues with its flow. Right column ends well.", paragraphs[3])
   }
+
+  @Test
+  fun reconstructReadingOrder_mixedHindiEnglishSingleColumnNeverReversesOrSplits() {
+    // Regression test mirroring "The Lion and the Mouse" capture (1821x2200) where Moral previously jumped first
+    val lines =
+      listOf(
+        OcrPageExtractor.OcrLayoutLine("सीख (Moral): छोटे जीव भी बड़े काम आ सकते हैं।", left = 110, top = 1650, right = 1620, bottom = 1715),
+        OcrPageExtractor.OcrLayoutLine("चूहे ने अपने तेज दांतों से जाल काट दिया।", left = 105, top = 1280, right = 1580, bottom = 1340),
+        OcrPageExtractor.OcrLayoutLine("कुछ दिनों बाद शेर शिकारी के जाल में फंस गया।", left = 105, top = 980, right = 1610, bottom = 1040),
+        OcrPageExtractor.OcrLayoutLine("एक दिन एक छोटा चूहा सोते हुए शेर पर चढ़ गया।", left = 105, top = 560, right = 1600, bottom = 620),
+        OcrPageExtractor.OcrLayoutLine("The Lion and the Mouse", left = 420, top = 180, right = 1380, bottom = 250),
+      )
+
+    val ordered = OcrPageExtractor.reconstructReadingOrder(lines, pageWidth = 1821, pageHeight = 2200)
+    val titleIdx = ordered.indexOf("The Lion and the Mouse")
+    val p1Idx = ordered.indexOf("एक दिन एक छोटा चूहा")
+    val p2Idx = ordered.indexOf("कुछ दिनों बाद शेर")
+    val p3Idx = ordered.indexOf("चूहे ने अपने तेज")
+    val moralIdx = ordered.indexOf("सीख (Moral):")
+    org.junit.Assert.assertTrue("Title must precede body: $ordered", titleIdx in 0 until p1Idx)
+    org.junit.Assert.assertTrue("Body paragraph order reversed: $ordered", p1Idx < p2Idx && p2Idx < p3Idx)
+    org.junit.Assert.assertTrue("Moral must come last: $ordered", p3Idx < moralIdx)
+
+    // Upside-down image (line angles near 180 degrees) flips strictly back to top-to-bottom order
+    val upsideDown =
+      listOf(
+        OcrPageExtractor.OcrLayoutLine("Bottom moral upside down.", left = 200, top = 150, right = 1400, bottom = 220, angle = 179.4f),
+        OcrPageExtractor.OcrLayoutLine("Top title upside down.", left = 300, top = 1750, right = 1300, bottom = 1820, angle = -178.9f),
+      )
+    val corrected = OcrPageExtractor.reconstructReadingOrder(upsideDown, pageWidth = 1800, pageHeight = 2200)
+    org.junit.Assert.assertTrue(
+      "Expected rotated title first, got:\n$corrected",
+      corrected.indexOf("Top title upside down.") < corrected.indexOf("Bottom moral upside down."),
+    )
+  }
+
+  @Test
+  fun recognizeWithFallback_retriesEnglishWhenDevanagariIsMinimalOrLeaksBengali() = kotlinx.coroutines.runBlocking {
+    val called = mutableListOf<OcrPageExtractor.OcrScript>()
+    val result =
+      OcrPageExtractor.recognizeWithFallback(OcrPageExtractor.OcrScript.AUTO_HINDI_EN) { script ->
+        called.add(script)
+        when (script) {
+          OcrPageExtractor.OcrScript.AUTO_HINDI_EN -> "Secure Phone Guide Section ১: Use encryption and ২FA."
+          OcrPageExtractor.OcrScript.ENGLISH_ONLY -> "Secure Phone Guide Section 1: Use encryption and 2FA."
+        }
+      }
+    assertEquals(
+      listOf(OcrPageExtractor.OcrScript.AUTO_HINDI_EN, OcrPageExtractor.OcrScript.ENGLISH_ONLY),
+      called,
+    )
+    assertEquals("Secure Phone Guide Section 1: Use encryption and 2FA.", result)
+
+    // Genuine Hindi prose must NOT trigger English-only replacement, and stray Bengali digits normalize to ASCII digits
+    assertEquals(
+      "अध्याय 12: यह कहानी 2026 की है।",
+      OcrPageExtractor.sanitizeBengaliLeakage("अध्याय १२: यह कहानी २०२६ की है।".replace('१', '\u09E7').replace('२', '\u09E8').replace('०', '\u09E6').replace('६', '\u09EC')),
+    )
+    // Pure Bengali prose preserves Bengali digits
+    val genuineBengali = "অধ্যায় ১২: বাংলা ভাষা।"
+    assertEquals(genuineBengali, OcrPageExtractor.sanitizeBengaliLeakage(genuineBengali))
+  }
 }

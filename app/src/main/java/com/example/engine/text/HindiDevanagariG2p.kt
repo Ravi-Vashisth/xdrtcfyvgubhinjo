@@ -181,12 +181,16 @@ object HindiDevanagariG2p {
   fun containsDevanagari(text: String): Boolean =
     text.any { it in '\u0900'..'\u097F' }
 
+  private val timeOnlyTokenRegex = Regex("""^\d{1,2}:\d{2}(?::\d{2})?$""")
+  private val meridiemTokenRegex = Regex("""^[AaPp]\.?[Mm]\.?[,.;:!?।॥\)\]"']*$""")
+  private val combinedTimeMeridiemRegex = Regex("""^\d{1,2}:\d{2}(?::\d{2})?\s+[AaPp]\.?[Mm]\.?[,.;:!?।॥\)\]"']*$""")
+
   /**
    * Splits mixed Hinglish text into ordered Devanagari and non-Devanagari (English) runs.
    *
-   * When [minLatinRunWords] > 1 (e.g., `5` for Android `hi-IN` TTS), short embedded English phrases,
-   * acronyms, and numbers with fewer than [minLatinRunWords] consecutive alphabetic words stay inside
-   * the Devanagari run so the whole sentence plays in one natural TTS call.
+   * Keeps clock expressions like `5:30 PM` or `11:00 a.m.` glued together as neutral units so
+   * meridiem markers never break a Hindi sentence into alternating voices. When [minLatinRunWords] > 1,
+   * short embedded English words stay inside the Devanagari run for smoother prosody.
    */
   fun splitHinglishRuns(
     text: String,
@@ -195,7 +199,21 @@ object HindiDevanagariG2p {
     if (text.isBlank()) return emptyList()
     if (!containsDevanagari(text)) return listOf(LanguageRun(text.trim(), isDevanagari = false))
 
-    val tokens = text.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    val rawTokens = text.trim().split(Regex("""\s+""")).filter { it.isNotEmpty() }
+    val tokens = ArrayList<String>(rawTokens.size)
+    var tIdx = 0
+    while (tIdx < rawTokens.size) {
+      val curr = rawTokens[tIdx]
+      val next = rawTokens.getOrNull(tIdx + 1)
+      if (next != null && timeOnlyTokenRegex.matches(curr) && meridiemTokenRegex.matches(next)) {
+        tokens.add("$curr $next")
+        tIdx += 2
+      } else {
+        tokens.add(curr)
+        tIdx += 1
+      }
+    }
+
     val rawRuns = mutableListOf<LanguageRun>()
     val current = StringBuilder()
     var currentIsDeva: Boolean? = null
@@ -209,8 +227,9 @@ object HindiDevanagariG2p {
 
     for (idx in tokens.indices) {
       val token = tokens[idx]
+      val isTimeMeridiem = combinedTimeMeridiemRegex.matches(token)
       val hasDeva = containsDevanagari(token)
-      val hasLatin = token.any { it in 'a'..'z' || it in 'A'..'Z' }
+      val hasLatin = !isTimeMeridiem && token.any { it in 'a'..'z' || it in 'A'..'Z' }
       val tokenIsDeva =
         when {
           hasDeva && !hasLatin -> true
@@ -221,8 +240,9 @@ object HindiDevanagariG2p {
             // Leading neutral tokens (e.g., "15%" or "₹500" before "छूट") follow the next scripted word.
             var lookahead = true
             for (j in idx + 1 until tokens.size) {
+              val nextIsTime = combinedTimeMeridiemRegex.matches(tokens[j])
               val nextHasDeva = containsDevanagari(tokens[j])
-              val nextHasLatin = tokens[j].any { it in 'a'..'z' || it in 'A'..'Z' }
+              val nextHasLatin = !nextIsTime && tokens[j].any { it in 'a'..'z' || it in 'A'..'Z' }
               if (nextHasDeva || nextHasLatin) {
                 lookahead = nextHasDeva
                 break

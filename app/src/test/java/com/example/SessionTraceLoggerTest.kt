@@ -102,6 +102,21 @@ class SessionTraceLoggerTest {
       rtf = 0.26f,
       cacheStatus = "miss",
     )
+    SessionTraceLogger.ocr(
+      source = "CAMERA",
+      inputWidth = 3072,
+      inputHeight = 4080,
+      scaledWidth = 1654,
+      scaledHeight = 2200,
+      rotationDegrees = 0,
+      recognizer = "Devanagari+Latin",
+      blockCount = 3,
+      lineCount = 12,
+      columnMode = "1-col",
+      elapsedMs = 240L,
+      textPreview = "The Lion and the Mouse",
+      blockBoxes = "180,420,250,1380|560,105,620,1600",
+    )
     SessionTraceLogger.setEnabled(false, app)
     SessionTraceLogger.flush()
 
@@ -112,6 +127,8 @@ class SessionTraceLoggerTest {
     assertTrue(content.contains(" [UI] tap_play idx=3"))
     assertTrue(content.contains(" [TTS] synth chunk=3 voice=sid:31"))
     assertTrue(content.contains("raw=\"₹500 किताब\""))
+    assertTrue(content.contains(" [OCR] ocr_result source=CAMERA in=3072x4080 scaled=1654x2200 rot=0"))
+    assertTrue(content.contains("boxes=180,420,250,1380|560,105,620,1600"))
     assertTrue(content.contains(" [UI] trace_session_stopped"))
     assertFalse(SessionTraceLogger.isEnabled)
   }

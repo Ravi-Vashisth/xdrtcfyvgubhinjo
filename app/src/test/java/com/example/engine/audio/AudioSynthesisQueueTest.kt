@@ -384,4 +384,60 @@ class AudioSynthesisQueueTest {
       cacheRoot.deleteRecursively()
     }
   }
+
+  @Test
+  fun `pause cancels background prefetch synthesis promptly while preserving session for later resume`() =
+    runBlocking {
+      val context: Context = ApplicationProvider.getApplicationContext()
+      val stopCalls = AtomicInteger(0)
+      val startedSlots = CopyOnWriteArrayList<Int>()
+      val releaseFirst = CompletableDeferred<Unit>()
+      val firstCancelled = CompletableDeferred<Unit>()
+      val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+      val queue =
+        AudioSynthesisQueue(
+          context = context,
+          voiceRouter = VoiceEngineRouter(context, KokoroOrtEngine(context)),
+          parentScope = scope,
+          slotSynthesizer = { _, _, sentenceIdx, _, _, targetFile, _, _, _ ->
+            startedSlots.add(sentenceIdx)
+            if (sentenceIdx == 0 && !releaseFirst.isCompleted) {
+              try {
+                releaseFirst.await()
+              } catch (ce: kotlinx.coroutines.CancellationException) {
+                firstCancelled.complete(Unit)
+                throw ce
+              }
+            }
+            writeDummyWav(targetFile)
+          },
+          onStopExternalSynthesis = { stopCalls.incrementAndGet() },
+        )
+      try {
+        val sentences = (0 until 5).map { i -> chunk("Prefetch sentence number $i stays intact.") }
+        queue.setChunks(sentences, bookId = "leaveTest", sessionId = 1L)
+        queue.playSentence(0, sessionId = 1L, fastStart = false)
+
+        awaitCondition { startedSlots.contains(0) }
+        val stopsBefore = stopCalls.get()
+        queue.pause()
+        firstCancelled.await()
+        delay(50L)
+
+        assertTrue("Expected external synthesis stop on pause()", stopCalls.get() > stopsBefore)
+        assertEquals("Prefetch must not synthesize later sentences after pause()", listOf(0), startedSlots.toList())
+
+        // Returning to Reader and tapping Play again resumes cleanly on the preserved session
+        releaseFirst.complete(Unit)
+        queue.playSentence(0, sessionId = 1L, fastStart = false)
+        awaitCondition {
+          val st = queue.state.value
+          st is QueueState.Ready && st.currentIndex == 0 && st.sessionId == 1L
+        }
+      } finally {
+        queue.clear()
+        scope.cancel()
+      }
+    }
 }

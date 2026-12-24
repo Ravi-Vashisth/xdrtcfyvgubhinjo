@@ -63,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,7 +85,7 @@ import com.example.engine.text.VoiceRole
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.ThemeState
 import com.example.ui.voices.AllStudioVoicesSheet
-import com.example.ui.voices.HindiVoiceEngineSelector
+import com.example.ui.voices.CompactHindiVoiceEngineRow
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -405,16 +406,14 @@ internal fun AppearanceBottomSheet(
           }
         }
 
-        HindiVoiceEngineSelector(
+        CompactHindiVoiceEngineRow(
           selectedEngine = hindiVoiceEngine,
           systemHindiStatus = systemHindiVoiceStatus,
           onSelectEngine = onHindiVoiceEngineSelected,
           onRefreshStatus = onRefreshSystemHindiVoices,
           onShowMessage = onShowMessage,
-          contentColor = themeState.mode.textColor,
           secondaryColor = themeState.mode.textColor.copy(alpha = 0.7f),
           accentColor = themeState.mode.accentColor,
-          optionSurfaceColor = themeState.mode.backgroundColor.copy(alpha = 0.55f),
           modifier = Modifier.padding(top = 6.dp),
         )
       }
@@ -946,7 +945,7 @@ internal fun ChaptersIndexSheet(
         )
         if (chapters.isNotEmpty()) {
           Text(
-            text = stringResource(R.string.chapters_index_count, chapters.size),
+            text = pluralStringResource(R.plurals.chapters_index_count, chapters.size, chapters.size),
             style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
             color = textColor.copy(alpha = 0.65f),
           )

@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.view.MotionEvent
+import android.view.Surface
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -157,11 +159,13 @@ fun CameraScanScreen(
   val noTextMsg = stringResource(R.string.ocr_no_text_found)
   val captureFailMsg = stringResource(R.string.ocr_capture_failed)
 
+  val view = LocalView.current
   val onSnapPage =
-    remember(context, imageCapture, ocrExtractor, selectedScript) {
+    remember(context, view, imageCapture, ocrExtractor, selectedScript) {
       {
         if (!isProcessing) {
           isProcessing = true
+          imageCapture.targetRotation = view.display?.rotation ?: Surface.ROTATION_0
           SessionTraceLogger.ui("camera_shutter", "script" to selectedScript.name)
           imageCapture.takePicture(
             ContextCompat.getMainExecutor(context),
@@ -385,6 +389,7 @@ private fun CameraViewfinder(
         cameraProvider = provider
         val preview =
           Preview.Builder().build().also { it.surfaceProvider = previewView.surfaceProvider }
+        previewView.display?.rotation?.let { imageCapture.targetRotation = it }
         provider.unbindAll()
         activeCamera =
           provider.bindToLifecycle(

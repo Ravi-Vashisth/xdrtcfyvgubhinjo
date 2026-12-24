@@ -46,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
@@ -56,6 +55,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -67,6 +67,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
@@ -109,6 +111,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -146,6 +150,7 @@ private enum class LibraryFilter(val labelRes: Int) {
   PDFS(R.string.filter_pdfs),
   EPUBS(R.string.filter_epubs),
   WEB(R.string.filter_web),
+  SCANS(R.string.filter_scans),
 }
 
 @Composable
@@ -157,6 +162,7 @@ fun LibraryScreen(
   miniPlayerState: MiniPlayerState? = null,
   dailyListeningSeconds: Int = 0,
   streakDays: Int = 0,
+  onOpenStats: () -> Unit = {},
   onOpenVoicePacks: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
   onImportImageUris: ((List<Uri>) -> Unit)? = null,
@@ -174,6 +180,7 @@ fun LibraryScreen(
       miniPlayerState = miniPlayerState,
       dailyListeningSeconds = dailyListeningSeconds,
       streakDays = streakDays,
+      onOpenStats = onOpenStats,
       onToggleSimpleMode = {
         currentThemeState.toggleSimpleMode()
         viewModel.setSimpleMode(currentThemeState.isSimpleMode)
@@ -212,6 +219,7 @@ private fun LibraryContent(
   miniPlayerState: MiniPlayerState?,
   dailyListeningSeconds: Int,
   streakDays: Int,
+  onOpenStats: () -> Unit,
   onToggleSimpleMode: () -> Unit,
   onOpenDocument: (DocumentSummary) -> Unit,
   onDeleteDocument: (Long) -> Unit,
@@ -270,6 +278,7 @@ private fun LibraryContent(
             LibraryFilter.PDFS -> doc.fileType == DocumentFileType.PDF
             LibraryFilter.EPUBS -> doc.fileType == DocumentFileType.EPUB
             LibraryFilter.WEB -> doc.fileType == DocumentFileType.WEB
+            LibraryFilter.SCANS -> doc.fileType == DocumentFileType.OCR
           }
         val matchesQuery =
           searchQuery.isBlank() || doc.title.contains(searchQuery.trim(), ignoreCase = true)
@@ -332,21 +341,38 @@ private fun LibraryContent(
                 else ->
                   stringResource(R.string.listening_streak_badge, 0)
               }
-            Surface(
-              shape = RoundedCornerShape(999.dp),
-              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-              modifier = Modifier.testTag("listening_streak_pill"),
+            val openStatsDescription = stringResource(R.string.cd_open_reading_stats)
+            Box(
+              contentAlignment = Alignment.Center,
+              modifier =
+                Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                  .clip(RoundedCornerShape(999.dp))
+                  .clickable(
+                    role = Role.Button,
+                    onClickLabel = openStatsDescription,
+                    onClick = {
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onOpenStats()
+                    },
+                  )
+                  .semantics { contentDescription = openStatsDescription }
+                  .testTag("listening_streak_pill"),
             ) {
-              Text(
-                text = streakLabel,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-              )
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+              ) {
+                Text(
+                  text = streakLabel,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+              }
             }
           }
         },
@@ -471,7 +497,7 @@ private fun LibraryContent(
                 isSimpleMode = uiState.isSimpleMode,
                 bottomPadding = bottomContentPadding,
                 onOpenDocument = onOpenDocument,
-                onDeleteDocument = onDeleteDocument,
+                onRequestDelete = { pendingDeleteDoc = it },
               )
             }
           }
@@ -713,7 +739,7 @@ private fun LibraryListView(
   isSimpleMode: Boolean,
   bottomPadding: androidx.compose.ui.unit.Dp,
   onOpenDocument: (DocumentSummary) -> Unit,
-  onDeleteDocument: (Long) -> Unit,
+  onRequestDelete: (DocumentSummary) -> Unit,
 ) {
   LazyColumn(
     modifier = Modifier.fillMaxSize().testTag("library_list"),
@@ -743,7 +769,7 @@ private fun LibraryListView(
         LibraryDocumentCard(
           document = doc,
           onOpen = { onOpenDocument(doc) },
-          onDelete = { onDeleteDocument(doc.id) },
+          onRequestDelete = { onRequestDelete(doc) },
         )
       }
     }
@@ -920,16 +946,44 @@ private fun BookshelfBookCell(
                   modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                 )
               }
-              IconButton(
-                onClick = onRequestDelete,
-                modifier = Modifier.testTag("shelf_delete_document_${document.id}"),
-              ) {
-                Icon(
-                  imageVector = Icons.Outlined.Delete,
-                  contentDescription = stringResource(R.string.cd_delete_document, document.title),
-                  tint = Color(0xFFFAF3E6).copy(alpha = 0.85f),
-                  modifier = Modifier.size(18.dp),
-                )
+              var shelfMenuExpanded by remember { mutableStateOf(false) }
+              Box {
+                IconButton(
+                  onClick = { shelfMenuExpanded = true },
+                  modifier = Modifier.testTag("shelf_menu_document_${document.id}"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = stringResource(R.string.cd_document_options, document.title),
+                    tint = Color(0xFFFAF3E6).copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                DropdownMenu(
+                  expanded = shelfMenuExpanded,
+                  onDismissRequest = { shelfMenuExpanded = false },
+                ) {
+                  DropdownMenuItem(
+                    text = { Text(stringResource(R.string.document_menu_open)) },
+                    onClick = {
+                      shelfMenuExpanded = false
+                      onOpen()
+                    },
+                  )
+                  DropdownMenuItem(
+                    text = {
+                      Text(
+                        text = stringResource(R.string.document_menu_delete),
+                        color = MaterialTheme.colorScheme.error,
+                      )
+                    },
+                    onClick = {
+                      shelfMenuExpanded = false
+                      onRequestDelete()
+                    },
+                    modifier = Modifier.testTag("shelf_delete_document_${document.id}"),
+                  )
+                }
               }
             }
 
@@ -1206,11 +1260,12 @@ private fun HeroContinueCard(
 private fun LibraryDocumentCard(
   document: DocumentSummary,
   onOpen: () -> Unit,
-  onDelete: () -> Unit,
+  onRequestDelete: () -> Unit,
 ) {
   val progressFraction = computeProgressFraction(document)
   val progressPercent = (progressFraction * 100).roundToInt()
   val estMinutes = estimateTotalMinutes(document)
+  var menuExpanded by remember { mutableStateOf(false) }
 
   Card(
     onClick = onOpen,
@@ -1266,15 +1321,43 @@ private fun LibraryDocumentCard(
           }
         }
 
-        IconButton(
-          onClick = onDelete,
-          modifier = Modifier.testTag("delete_document_${document.id}"),
-        ) {
-          Icon(
-            imageVector = Icons.Outlined.Delete,
-            contentDescription = stringResource(R.string.cd_delete_document, document.title),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-          )
+        Box {
+          IconButton(
+            onClick = { menuExpanded = true },
+            modifier = Modifier.testTag("document_menu_${document.id}"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.MoreVert,
+              contentDescription = stringResource(R.string.cd_document_options, document.title),
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+          ) {
+            DropdownMenuItem(
+              text = { Text(stringResource(R.string.document_menu_open)) },
+              onClick = {
+                menuExpanded = false
+                onOpen()
+              },
+              modifier = Modifier.testTag("document_menu_open_${document.id}"),
+            )
+            DropdownMenuItem(
+              text = {
+                Text(
+                  text = stringResource(R.string.document_menu_delete),
+                  color = MaterialTheme.colorScheme.error,
+                )
+              },
+              onClick = {
+                menuExpanded = false
+                onRequestDelete()
+              },
+              modifier = Modifier.testTag("delete_document_${document.id}"),
+            )
+          }
         }
       }
 
@@ -1668,7 +1751,6 @@ private fun formatOcrEstimate(scannedPages: Int): String =
 
 @Composable
 private fun formatShelfAuthorOrSource(doc: DocumentSummary): String {
-  if (doc.sourceUri.startsWith("sample://")) return stringResource(R.string.shelf_source_classic)
   if (doc.fileType == DocumentFileType.NOTE) return stringResource(R.string.shelf_source_note)
   if (doc.fileType == DocumentFileType.OCR) return stringResource(R.string.shelf_source_scanned)
   if (doc.fileType == DocumentFileType.WEB) {

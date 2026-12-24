@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +30,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.R
@@ -72,6 +76,114 @@ fun HindiVoiceEngineCard(
       accentColor = MaterialTheme.colorScheme.primary,
       optionSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow,
       modifier = Modifier.padding(16.dp),
+    )
+  }
+}
+
+/**
+ * Compact single-row 2-chip Hindi Voice Engine selector for the Reader "Aa" Appearance sheet,
+ * keeping Theme Palette, Text Size, and Line Height easy to reach without long scrolling.
+ */
+@Composable
+fun CompactHindiVoiceEngineRow(
+  selectedEngine: HindiVoiceEngine,
+  systemHindiStatus: SystemHindiVoiceStatus,
+  onSelectEngine: (HindiVoiceEngine) -> Unit,
+  onRefreshStatus: () -> Unit,
+  onShowMessage: (String) -> Unit = {},
+  secondaryColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+  accentColor: Color = MaterialTheme.colorScheme.primary,
+  modifier: Modifier = Modifier,
+) {
+  val context = LocalContext.current
+
+  LifecycleResumeEffect(Unit) {
+    onRefreshStatus()
+    onPauseOrDispose {}
+  }
+
+  Column(
+    modifier = modifier.fillMaxWidth().testTag("hindi_voice_compact_row"),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.hindi_voice_engine_title),
+        style = MaterialTheme.typography.labelMedium,
+        color = secondaryColor,
+      )
+      if (
+        systemHindiStatus.isChecked &&
+          !systemHindiStatus.hasOfflineVoice &&
+          selectedEngine == HindiVoiceEngine.SYSTEM_HI_IN
+      ) {
+        TextButton(
+          onClick = {
+            val launched = launchInstallHindiTtsData(context)
+            if (!launched) {
+              onShowMessage(context.getString(R.string.hindi_system_install_unavailable))
+            }
+          },
+          contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("install_hindi_tts_button"),
+        ) {
+          Text(
+            text = stringResource(R.string.hindi_system_install_button),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = accentColor,
+            maxLines = 1,
+          )
+        }
+      }
+    }
+
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      FilterChip(
+        selected = selectedEngine == HindiVoiceEngine.SYSTEM_HI_IN,
+        onClick = { onSelectEngine(HindiVoiceEngine.SYSTEM_HI_IN) },
+        label = {
+          Text(
+            text = stringResource(R.string.hindi_engine_compact_system),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        },
+        modifier =
+          Modifier.weight(1f)
+            .heightIn(min = 48.dp)
+            .testTag("hindi_engine_option_system"),
+      )
+      FilterChip(
+        selected = selectedEngine == HindiVoiceEngine.KOKORO_BETA,
+        onClick = { onSelectEngine(HindiVoiceEngine.KOKORO_BETA) },
+        label = {
+          Text(
+            text = stringResource(R.string.hindi_engine_compact_kokoro),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        },
+        modifier =
+          Modifier.weight(1f)
+            .heightIn(min = 48.dp)
+            .testTag("hindi_engine_option_kokoro"),
+      )
+    }
+
+    Text(
+      text = stringResource(R.string.hindi_voice_engine_subtitle),
+      style = MaterialTheme.typography.bodySmall,
+      color = secondaryColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -216,6 +328,13 @@ fun HindiVoiceEngineSelector(
       surfaceColor = optionSurfaceColor,
       testTag = "hindi_engine_option_kokoro",
       onClick = { onSelectEngine(HindiVoiceEngine.KOKORO_BETA) },
+    )
+
+    Text(
+      text = stringResource(R.string.hindi_mixed_hinglish_tip),
+      style = MaterialTheme.typography.bodySmall,
+      color = secondaryColor,
+      modifier = Modifier.padding(horizontal = 4.dp),
     )
   }
 }

@@ -46,9 +46,15 @@ object SpokenTextNormalizer {
   private val indianRsCueRegex by lazy { Regex("""(?i)(?:\bRs\.(?!\w)|\bRs(?=\s+\d))""") }
 
   private val isoDateRegex by lazy { Regex("""\b(1\d{3}|20\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b""") }
+  private val yearRangeRegex by lazy {
+    Regex("""\b(1\d{3}|20\d{2})\s*[-–—]\s*(\d{2,4})(?!\s*[-–—]\s*\d)\b""")
+  }
   private val numericRangeRegex by lazy { Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)\b""") }
   private val versionNumberRegex by lazy { Regex("""\b(?:v\.?\s*)?(\d+(?:\.\d+){2,})\b""", RegexOption.IGNORE_CASE) }
   private val ordinalRegex by lazy { Regex("""\b(\d+)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE) }
+  private val ocrCurrencyDotThousandsRegex by lazy {
+    Regex("""([₹$€£¥]\s*\d{1,3}(?:,\d{2,3})+)\.(\d{3})(?!\d)""")
+  }
 
   // Currency: optional negative sign, symbol (₹, $, €, £, ¥), number with optional commas & decimals, optional K/M/B/T suffix
   private val currencyRegex by lazy {
@@ -82,6 +88,9 @@ object SpokenTextNormalizer {
   private val yearPairSlashRegex by lazy { Regex("""\b(1\d{3}|20\d{2})/(\d{2,4})\b""") }
   private val fractionSlashRegex by lazy { Regex("""(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)""") }
   private val andOrRegex by lazy { Regex("""(?i)\band/or\b""") }
+  private val urlOrDomainPathRegex by lazy {
+    Regex("""(?i)(?:\bhttps?://|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,10}(?=/))[^\s<>()\[\]"']*""")
+  }
   private val wordPairSlashRegex by lazy { Regex("""([A-Za-z]+)/([A-Za-z]+)""") }
   private val remainingSlashRegex by lazy { Regex("""(\S)/(\S)""") }
 
@@ -182,6 +191,10 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)approx\.(?!\w)""") to "approximately",
       Regex("""(?i)(?<!\w)dept\.(?!\w)""") to "Department",
       Regex("""(?i)(?<!\w)ch\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Chapter",
+      Regex("""(?i)(?<!\w)sec\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Section",
+      Regex("""(?i)(?<!\w)art\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Article",
+      Regex("""(?i)(?<!\w)para\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Paragraph",
+      Regex("""(?i)(?<!\w)cl\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Clause",
       Regex("""(?i)(?<!\w)no\.(?=\s*\d)""") to "Number",
       Regex("""(?i)(?<!\w)pp\.(?=\s*\d)""") to "pages",
       Regex("""(?i)(?<!\w)p\.(?=\s*\d)""") to "page",
@@ -221,6 +234,7 @@ object SpokenTextNormalizer {
     text = expandRomanChapters(text, effectiveLocale)
     text = expandAbbreviations(text)
     text = saintAbbrevRegex.replace(text, "Saint")
+    text = fixOcrCurrencyDotThousands(text)
     text = expandIndianShorthand(text, effectiveLocale)
     text = expandCurrencies(text, effectiveLocale)
     text = expandPercentages(text, effectiveLocale)
@@ -234,6 +248,7 @@ object SpokenTextNormalizer {
     text = stripFootnoteMarkers(text)
     text = expandVersionNumbers(text, effectiveLocale)
     text = expandOrdinals(text, effectiveLocale)
+    text = expandYearRanges(text, effectiveLocale)
     text = expandNumericRanges(text, effectiveLocale)
     text = separateAlphanumericTokens(text)
     text = expandCuedYears(text, effectiveLocale)
@@ -259,6 +274,7 @@ object SpokenTextNormalizer {
     val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
     var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
     text = stripMarkdownEmphasis(text)
+    text = fixOcrCurrencyDotThousands(text)
     text = expandIndianShorthand(text, effectiveLocale)
     text = expandCurrencies(text, effectiveLocale)
     text = expandPercentages(text, effectiveLocale)
@@ -269,6 +285,8 @@ object SpokenTextNormalizer {
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
     text = expandOrdinals(text, effectiveLocale)
+    text = expandYearRanges(text, effectiveLocale)
+    text = expandNumericRanges(text, effectiveLocale)
     text = separateAlphanumericTokens(text)
     text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
@@ -403,8 +421,13 @@ object SpokenTextNormalizer {
   private fun expandSlashes(input: String, locale: Locale): String {
     if (!input.contains('/')) return input
     val isHindi = locale.language == "hi"
+    // Space out slashes inside URLs and bare domain paths first so wordPairSlashRegex never turns them into "or".
+    val urlSpaced =
+      urlOrDomainPathRegex.replace(input) { match ->
+        multiHorizontalSpaceRegex.replace(match.value.replace('/', ' '), " ").trim()
+      }
     var text =
-      slashDateRegex.replace(input) { match ->
+      slashDateRegex.replace(urlSpaced) { match ->
         val p1 = match.groupValues[1].toIntOrNull() ?: return@replace match.value
         val p2 = match.groupValues[2].toIntOrNull() ?: return@replace match.value
         val year = match.groupValues[3].toLongOrNull() ?: return@replace match.value
@@ -1028,6 +1051,29 @@ object SpokenTextNormalizer {
     return ordinalRegex.replace(input) { match ->
       val number = match.groupValues[1].toLongOrNull() ?: return@replace match.value
       spellOrdinalOrCardinal(number, locale)
+    }
+  }
+
+  private fun fixOcrCurrencyDotThousands(input: String): String {
+    if (!input.contains('.')) return input
+    return ocrCurrencyDotThousandsRegex.replace(input, "$1,$2")
+  }
+
+  private fun expandYearRanges(input: String, locale: Locale): String {
+    return yearRangeRegex.replace(input) { match ->
+      val startYear = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+      val endRaw = match.groupValues[2]
+      val endNum = endRaw.toLongOrNull() ?: return@replace match.value
+      val leftSpoken = spellYear(startYear, locale)
+      val rightSpoken =
+        if (endRaw.length == 4) {
+          spellYear(endNum, locale)
+        } else if (endRaw.length == 2 && endNum < 10L) {
+          if (locale.language == "en") "oh ${spellCardinal(endNum, locale)}" else spellCardinal(endNum, locale)
+        } else {
+          spellCardinal(endNum, locale)
+        }
+      "$leftSpoken ${toRangeWord(locale)} $rightSpoken"
     }
   }
 

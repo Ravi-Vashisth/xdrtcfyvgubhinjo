@@ -344,6 +344,7 @@ class KokoroOrtEngine(
     @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
     traceChunkIndex: Int = -1,
     traceRawText: String? = null,
+    traceNormalizedText: String? = null,
     traceStyle: String? = null,
     traceSpeed: Float? = null,
   ): ShortArray? {
@@ -395,7 +396,7 @@ class KokoroOrtEngine(
         speed = traceSpeed,
         lang = "hi_ipa",
         rawText = traceRawText,
-        normalizedText = null,
+        normalizedText = traceNormalizedText ?: traceRawText,
         droppedChars = droppedChars,
         tokenCount = chunks.sumOf { it.size },
       )

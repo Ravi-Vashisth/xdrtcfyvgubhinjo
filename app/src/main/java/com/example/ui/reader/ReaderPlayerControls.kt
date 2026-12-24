@@ -95,6 +95,18 @@ internal fun formatPlaybackSpeed(speed: Float): String {
   return "${formatted}x"
 }
 
+internal fun formatPlayerTime(totalSeconds: Int): String {
+  val safe = totalSeconds.coerceAtLeast(0)
+  val hours = safe / 3600
+  val mins = (safe % 3600) / 60
+  val secs = safe % 60
+  return if (hours > 0) {
+    String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+  } else {
+    String.format(Locale.US, "%d:%02d", mins, secs)
+  }
+}
+
 @Composable
 fun AudioWaveIndicator(
   isPlaying: Boolean,
@@ -461,6 +473,8 @@ internal fun BottomPlayerBar(
   isCurrentBookmarked: Boolean,
   currentSentenceIndex: Int,
   totalSentences: Int,
+  elapsedSeconds: Int = 0,
+  remainingSeconds: Int = 0,
   surfaceColor: Color,
   textColor: Color,
   accentColor: Color,
@@ -512,22 +526,50 @@ internal fun BottomPlayerBar(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        // Expressive Wavy Progress Scrubber + compact Share quote action
+        // Expressive Wavy Progress Scrubber + time labels + compact Share quote action
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          WavyProgressScrubber(
-            currentSentenceIndex = currentSentenceIndex,
-            totalSentences = totalSentences,
-            isPlaying = isPlaying,
-            accentColor = accentColor,
-            textColor = textColor,
-            thumbInnerColor = onAccentColor,
-            onSeek = onSeekToSentence,
-            modifier = Modifier.weight(1f),
-          )
+          Column(modifier = Modifier.weight(1f)) {
+            WavyProgressScrubber(
+              currentSentenceIndex = currentSentenceIndex,
+              totalSentences = totalSentences,
+              isPlaying = isPlaying,
+              accentColor = accentColor,
+              textColor = textColor,
+              thumbInnerColor = onAccentColor,
+              onSeek = onSeekToSentence,
+              modifier = Modifier.fillMaxWidth(),
+            )
+            if (totalSentences > 0) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = formatPlayerTime(elapsedSeconds),
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  color = textColor.copy(alpha = 0.65f),
+                  modifier = Modifier.testTag("player_elapsed_time"),
+                )
+                Text(
+                  text = "${(currentSentenceIndex + 1).coerceIn(1, totalSentences)} / $totalSentences",
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  color = textColor.copy(alpha = 0.48f),
+                  modifier = Modifier.testTag("player_chunk_progress"),
+                )
+                Text(
+                  text = "-${formatPlayerTime(remainingSeconds)}",
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  color = textColor.copy(alpha = 0.65f),
+                  modifier = Modifier.testTag("player_remaining_time"),
+                )
+              }
+            }
+          }
           if (canShareQuote) {
             IconButton(
               onClick = onShareQuote,

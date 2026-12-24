@@ -48,7 +48,8 @@ object PdfCleanExtractor {
   const val DEFAULT_BOTTOM_CROP_FRACTION = 0.08f
   const val MIN_PRINTABLE_CHARS = 10
   const val MAX_EXTRACTED_TEXT_CHARS = 15_000_000
-  private const val MAX_OCR_RENDER_DIM = 2048
+  internal const val MAX_OCR_RENDER_DIM = OcrPageExtractor.MAX_IMAGE_DIM_PX
+  private const val MIN_OCR_SHORT_SIDE_PX = 1200
   private const val SCRATCH_DIR_NAME = "pdfbox_scratch"
   private const val HEADING_FONT_RATIO = 1.22f
   private const val MAX_HEADING_CHARS = 80
@@ -59,7 +60,7 @@ object PdfCleanExtractor {
   private const val MAX_OUTLINE_ITEMS = 500
   private val legacyHindiFontRegex =
     Regex(
-      """(?i)(?:krutidev|kruti[\s_\-]*dev|devlys|chanakya|shree[\s_\-]*dev|shivaji|akruti|walkman|dv[\s_\-]*tt|dvbw|aps[\s_\-]*dv|kundli|surekh|susha|gargi|amar[\s_\-]*hindi|bhaskar|baraha|agra|priya)""",
+      """(?i)(?:krutidev|kruti[\s_\-]*dev|devlys|chanakya|shree[\s_\-]*dev|shivaji|akruti|walkman|dv[\s_\-]*tt|dvbw|aps[\s_\-]*c[\s_\-]*dv|aps[\s_\-]*dv|kundli|surekh|susha|gargi|amar[\s_\-]*hindi|bhaskar|baraha|agra|priyanka|priya)""",
     )
   private val boldFontNameRegex = Regex("""(?i)(?:bold|semibold|demi|black|heavy)""")
   private val pdfChapterPatternRegex =
@@ -334,6 +335,17 @@ object PdfCleanExtractor {
       extracted
     }
 
+  internal fun computeOcrRenderDimensions(baseWidth: Int, baseHeight: Int): Pair<Int, Int> {
+    val safeW = baseWidth.coerceAtLeast(1)
+    val safeH = baseHeight.coerceAtLeast(1)
+    val shortSide = minOf(safeW, safeH).toFloat()
+    val longSide = maxOf(safeW, safeH).toFloat()
+    val desiredScale = maxOf(2.0f, MIN_OCR_SHORT_SIDE_PX.toFloat() / shortSide)
+    val maxAllowedScale = MAX_OCR_RENDER_DIM.toFloat() / longSide
+    val scale = minOf(desiredScale, maxAllowedScale)
+    return (safeW * scale).toInt().coerceAtLeast(1) to (safeH * scale).toInt().coerceAtLeast(1)
+  }
+
   private suspend fun renderAndOcrPage(
     renderer: PdfRenderer,
     pageIndex: Int,
@@ -344,16 +356,7 @@ object PdfCleanExtractor {
     return try {
       val baseW = pdfPage.width.coerceAtLeast(1)
       val baseH = pdfPage.height.coerceAtLeast(1)
-      val desiredScale = 2.0f
-      val maxDim = maxOf(baseW, baseH) * desiredScale
-      val scale =
-        if (maxDim > MAX_OCR_RENDER_DIM) {
-          MAX_OCR_RENDER_DIM.toFloat() / maxOf(baseW, baseH).toFloat()
-        } else {
-          desiredScale
-        }
-      val targetW = (baseW * scale).toInt().coerceAtLeast(1)
-      val targetH = (baseH * scale).toInt().coerceAtLeast(1)
+      val (targetW, targetH) = computeOcrRenderDimensions(baseW, baseH)
 
       bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
       bitmap.eraseColor(Color.WHITE)

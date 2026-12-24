@@ -154,6 +154,7 @@ object SessionTraceLogger {
     columnMode: String,
     elapsedMs: Long,
     textPreview: String,
+    blockBoxes: String? = null,
     extra: String? = null,
   ) {
     if (!isEnabled) return
@@ -167,6 +168,9 @@ object SessionTraceLogger {
       add("lines" to lineCount)
       add("cols" to columnMode)
       add("elapsedMs" to elapsedMs)
+      if (!blockBoxes.isNullOrBlank()) {
+        add("boxes" to blockBoxes)
+      }
       if (!extra.isNullOrBlank()) {
         add("extra" to extra)
       }

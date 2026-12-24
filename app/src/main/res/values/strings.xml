@@ -81,7 +81,7 @@
     <string name="pro_status_active">Folio Voice Pro Active</string>
     <string name="pro_status_active_subtitle">Unlocked offline &amp; synced across flights, trains, and commutes.</string>
     <string name="pro_status_free_title">Upgrade to Folio Voice Pro</string>
-    <string name="pro_status_free_subtitle">Unlock unlimited PDFs, OCR scans, and multi-language Kokoro voices offline.</string>
+    <string name="pro_status_free_subtitle">Unlock Full Cast multi-voice studio, Reading Styles, unlimited pronunciation rules, and extra themes &amp; quote cards.</string>
     <string name="pro_buy_lifetime">Lifetime Pro</string>
     <string name="pro_buy_annual">Annual Pro</string>
     <string name="pro_restore_purchases">Restore Purchases</string>
@@ -112,6 +112,7 @@
     <string name="filter_pdfs">PDFs</string>
     <string name="filter_epubs">EPUBs</string>
     <string name="filter_web">Web Links</string>
+    <string name="filter_scans">Scans</string>
     <string name="listening_streak_badge">🎧 %1$dm today</string>
     <string name="listening_streak_with_days">🎧 %1$dm • %2$dd streak</string>
     <string name="listening_streak_under_min">🎧 &lt;1m today</string>
@@ -140,6 +141,9 @@
     <string name="studio_voice_extracting">Activating Studio AI Voice…</string>
     <string name="studio_voice_active">Studio AI Voice Active</string>
     <string name="studio_voice_retry">Retry</string>
+    <string name="studio_voice_reader_strip_label">Studio AI Voice offline</string>
+    <string name="studio_voice_get">Get</string>
+    <string name="cd_dismiss_studio_voice_banner">Dismiss Studio AI Voice banner</string>
     <string name="engine_badge_ai">Studio AI</string>
     <string name="engine_badge_loading">Loading AI…</string>
     <string name="engine_badge_system">System Voice</string>
@@ -190,7 +194,9 @@
     <string name="voice_selected_feedback">Selected %1$s</string>
 
     <string name="hindi_voice_engine_title">Hindi Voice Engine</string>
-    <string name="hindi_voice_engine_subtitle">Applies to Devanagari text. English always uses Studio AI.</string>
+    <string name="hindi_voice_engine_subtitle">For Devanagari text. English uses Studio AI.</string>
+    <string name="hindi_engine_compact_system">Android Hindi</string>
+    <string name="hindi_engine_compact_kokoro">Kokoro Hindi (Beta)</string>
     <string name="hindi_engine_system_title">Indian System Hindi (Recommended • Built-in)</string>
     <string name="hindi_engine_system_subtitle">Routes Hindi to Android\'s offline hi-IN voices. Zero extra storage.</string>
     <string name="hindi_engine_kokoro_title">Kokoro Hindi (Offline Beta)</string>
@@ -200,6 +206,7 @@
     <string name="hindi_system_voices_missing">No offline hi-IN voice installed yet.</string>
     <string name="hindi_system_install_button">Install Offline Hindi Voice</string>
     <string name="hindi_system_install_unavailable">Voice installer unavailable. Open System Text-to-Speech settings to download Hindi.</string>
+    <string name="hindi_mixed_hinglish_tip">Tip: Android Hindi handles mixed Hindi + English sentences most smoothly.</string>
 
     <string name="line_height_compact">Compact</string>
     <string name="line_height_normal">Normal</string>
@@ -225,9 +232,18 @@
     <string name="hindi_reader_banner_title">Better Hindi voice available</string>
     <string name="hindi_reader_banner_subtitle">No offline hi-IN voice installed. Using fallback until downloaded.</string>
     <string name="cd_dismiss_hindi_banner">Dismiss Hindi voice banner</string>
+    <string name="cd_document_options">More options for %1$s</string>
+    <string name="document_menu_open">Open</string>
+    <string name="document_menu_delete">Delete</string>
+    <string name="cd_reader_more_options">More reader options</string>
+    <string name="reader_menu_fix_pronunciation">Fix pronunciation</string>
+    <string name="reader_menu_crop_guides">Header &amp; footer crop</string>
     <string name="cd_chapters_index">Open chapters and index</string>
     <string name="chapters_index_title">Chapters &amp; Index</string>
-    <string name="chapters_index_count">%1$d sections</string>
+    <plurals name="chapters_index_count">
+        <item quantity="one">%1$d section</item>
+        <item quantity="other">%1$d sections</item>
+    </plurals>
     <string name="chapters_index_current">Current</string>
     <string name="chapters_index_empty_title">No chapters or section headings detected</string>
     <string name="chapters_index_empty_subtitle">Short notes and articles without headings appear as a single continuous section.</string>
@@ -247,4 +263,28 @@
     <string name="diagnostics_log_clear">Clear</string>
     <string name="diagnostics_log_cleared">Test log cleared</string>
     <string name="diagnostics_log_export_failed">Unable to export test log on this device.</string>
+
+    <string name="cd_open_reading_stats">Open Reading Stats</string>
+    <string name="reading_stats_title">Reading Stats</string>
+    <string name="reading_stats_privacy_pill">100% offline • Zero tracking</string>
+    <string name="stats_today_goal_title">Today\'s Listening Goal</string>
+    <string name="stats_today_goal_progress">%1$d / %2$d min</string>
+    <string name="stats_goal_chip_min">%1$d min</string>
+    <string name="stats_goal_reached">Daily goal reached</string>
+    <string name="stats_goal_percent">%1$d%% of daily goal</string>
+    <string name="stats_current_streak_label">Current Streak</string>
+    <string name="stats_best_streak_label">Best Streak</string>
+    <plurals name="stats_streak_days">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days</item>
+    </plurals>
+    <string name="stats_last_7_days_title">Last 7 Days</string>
+    <string name="stats_week_total_label">%1$s this week</string>
+    <string name="stats_chart_empty">Start listening to see your weekly chart</string>
+    <string name="stats_tile_total_time">Total Time</string>
+    <string name="stats_tile_books_finished">Books Finished</string>
+    <string name="stats_tile_words_heard">Words Heard</string>
+    <string name="stats_tile_avg_speed">Avg Speed</string>
+    <string name="stats_most_listened_title">Most Listened</string>
+    <string name="stats_most_listened_empty">No listening progress yet. Open a book from your Library to start tracking.</string>
 </resources>

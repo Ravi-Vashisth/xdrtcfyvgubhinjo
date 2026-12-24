@@ -179,4 +179,25 @@ class HindiDevanagariG2pTest {
     assertFalse("Inline English should not emit raw ASCII 'c': $mixed", mixed.contains('c'))
     assertEquals("mɛːnneː dɒktɒr koː d̪eːkʰaː", mixed)
   }
+
+  @Test
+  fun keepsTimeMeridiemAndSingleEnglishTokensInHindiRunAtKokoroThresholdTwo() {
+    val withTime = HindiDevanagariG2p.splitHinglishRuns("शाम 5:30 PM को मिलते हैं।", minLatinRunWords = 1)
+    assertEquals(1, withTime.size)
+    assertTrue(withTime[0].isDevanagari)
+    assertEquals("शाम 5:30 PM को मिलते हैं।", withTime[0].text)
+
+    val withAmDot = HindiDevanagariG2p.splitHinglishRuns("सुबह 11:00 a.m. तक आएं।", minLatinRunWords = 1)
+    assertEquals(1, withAmDot.size)
+    assertTrue(withAmDot[0].isDevanagari)
+
+    val singleStrayWords = HindiDevanagariG2p.splitHinglishRuns("आज Zoom मीटिंग OK है।", minLatinRunWords = 2)
+    assertEquals(1, singleStrayWords.size)
+    assertTrue(singleStrayWords[0].isDevanagari)
+
+    val multiWordEnglish = HindiDevanagariG2p.splitHinglishRuns("आज मैंने AI audio reader इस्तेमाल किया।", minLatinRunWords = 2)
+    assertEquals(3, multiWordEnglish.size)
+    assertEquals("AI audio reader", multiWordEnglish[1].text)
+    assertFalse(multiWordEnglish[1].isDevanagari)
+  }
 }

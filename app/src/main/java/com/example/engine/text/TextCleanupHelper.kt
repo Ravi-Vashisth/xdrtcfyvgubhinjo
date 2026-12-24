@@ -36,6 +36,7 @@ object TextCleanupHelper {
       "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
       "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
       "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
+      "sec.", "art.", "para.", "cl.",
     )
 
   private fun endsWithHeadingDisqualifier(line: String): Boolean =

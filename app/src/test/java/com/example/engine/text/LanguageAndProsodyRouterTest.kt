@@ -106,6 +106,16 @@ class LanguageAndProsodyRouterTest {
     assertEquals(2, endEllipsis.size)
     assertEquals("Wait...", endEllipsis[0].text)
     assertEquals("She opened the door.", endEllipsis[1].text)
+
+    val legalAndRefAbbrevs =
+      LanguageAndProsodyRouter.route(
+        "Read Sec. 42, Art. 14, Fig. 3, Vol. 2, No. 5, Ch. 7, Para. 4, Cl. 2, and A vs. B carefully.",
+      )
+    assertEquals(
+      "Legal/reference abbreviations must not trigger false sentence splits: $legalAndRefAbbrevs",
+      1,
+      legalAndRefAbbrevs.size,
+    )
   }
 
   @Test
