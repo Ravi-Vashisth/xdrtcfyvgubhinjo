@@ -241,6 +241,7 @@ class KokoroOrtEngine(
     traceRawText: String?,
     traceStyle: String?,
     traceSpeed: Float?,
+    speed: Float = KOKORO_SPEED,
   ): FloatArray? {
     if (text.isBlank()) return null
     val isHindi =
@@ -292,6 +293,7 @@ class KokoroOrtEngine(
           fileLength = voicesFileLength,
           chunks = chunks,
           speakerId = safeSpeakerId,
+          speed = speed,
         )
       logRtf(
         chars = text.length,
@@ -313,12 +315,13 @@ class KokoroOrtEngine(
   }
 
   /**
-   * Synthesizes English text directly to 16-bit PCM [ShortArray] with Kokoro speed locked at `1.0f`.
-   * ExoPlayer applies user playback speeds (`0.65x–2.2x`) cleanly downstream.
+   * Synthesizes English text directly to 16-bit PCM [ShortArray].
+   * ExoPlayer applies user playback speeds (`0.65x–2.2x`) downstream; callers may pass a subtle
+   * relative pace factor (e.g., for mixed-language balance), clamped to `0.5f..2.0f`.
    */
   fun synthesizePcm(
     text: String,
-    @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
+    speed: Float = KOKORO_SPEED,
     speakerId: Int = 0,
     traceChunkIndex: Int = -1,
     traceRawText: String? = null,
@@ -334,6 +337,7 @@ class KokoroOrtEngine(
         traceRawText = traceRawText,
         traceStyle = traceStyle,
         traceSpeed = traceSpeed,
+        speed = speed,
       ) ?: return null
     return floatSamplesToPcm(samples)
   }
@@ -344,7 +348,7 @@ class KokoroOrtEngine(
   fun synthesizePhonemes(
     codepoints: IntArray,
     speakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
-    @Suppress("UNUSED_PARAMETER") speed: Float = KOKORO_SPEED,
+    speed: Float = KOKORO_SPEED,
     traceChunkIndex: Int = -1,
     traceRawText: String? = null,
     traceNormalizedText: String? = null,
@@ -386,6 +390,7 @@ class KokoroOrtEngine(
           fileLength = voicesFileLength,
           chunks = chunks,
           speakerId = safeSpeakerId,
+          speed = speed,
         )
       val pcm = audio?.let { floatSamplesToPcm(it) }
       logRtf(
@@ -417,6 +422,7 @@ class KokoroOrtEngine(
     hiSpeakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
     enSpeakerId: Int? = null,
     blendEnabled: Boolean = false,
+    speed: Float = KOKORO_SPEED,
     traceChunkIndex: Int = -1,
     traceRawText: String? = null,
     traceNormalizedText: String? = null,
@@ -480,6 +486,7 @@ class KokoroOrtEngine(
             innerIds = chunkIds,
             speakerId = safeHiSid,
             styleOverride = styleOverride,
+            speed = speed,
           ) ?: return@withLock null
         if (samples.isNotEmpty()) parts.add(samples)
       }
@@ -524,14 +531,15 @@ class KokoroOrtEngine(
     fileLength: Long,
     chunks: List<LongArray>,
     speakerId: Int,
+    speed: Float = KOKORO_SPEED,
   ): FloatArray? {
     if (chunks.size == 1) {
-      return runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunks[0], speakerId)
+      return runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunks[0], speakerId, speed = speed)
     }
 
     val parts = ArrayList<FloatArray>(chunks.size)
     for (chunk in chunks) {
-      val samples = runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunk, speakerId)
+      val samples = runSingleChunkLocked(env, ortSession, binding, raf, fileLength, chunk, speakerId, speed = speed)
       if (samples != null && samples.isNotEmpty()) {
         parts.add(samples)
       }
@@ -548,6 +556,7 @@ class KokoroOrtEngine(
     innerIds: LongArray,
     speakerId: Int,
     styleOverride: FloatArray? = null,
+    speed: Float = KOKORO_SPEED,
   ): FloatArray? {
     if (innerIds.isEmpty()) return null
     val padded = KokoroTokenizer.wrapWithPad(innerIds)
@@ -577,10 +586,11 @@ class KokoroOrtEngine(
       inputs[binding.tokensInput] = tokenTensor
       inputs[binding.styleInput] = styleTensor
       if (binding.speedInput != null) {
+        val safeSpeed = speed.takeIf { it.isFinite() }?.coerceIn(MIN_KOKORO_SPEED, MAX_KOKORO_SPEED) ?: KOKORO_SPEED
         speedTensor =
           OnnxTensor.createTensor(
             env,
-            FloatBuffer.wrap(floatArrayOf(KOKORO_SPEED)),
+            FloatBuffer.wrap(floatArrayOf(safeSpeed)),
             longArrayOf(1L),
           )
         inputs[binding.speedInput] = speedTensor
@@ -802,6 +812,8 @@ class KokoroOrtEngine(
     const val BLEND_HI_WEIGHT = 0.60f
     const val BLEND_EN_WEIGHT = 0.40f
     const val KOKORO_SPEED = 1.0f
+    const val MIN_KOKORO_SPEED = 0.5f
+    const val MAX_KOKORO_SPEED = 2.0f
     const val STYLE_ROWS = 510
     const val STYLE_DIM = 256
     private const val FLOAT_BYTES = 4L

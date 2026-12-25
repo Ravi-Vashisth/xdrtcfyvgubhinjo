@@ -920,7 +920,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val newSessionId = advanceAndHardStopSession()
     playWhenSynthesized = true
     updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true, sessionId = newSessionId)
-    synthesisQueue.playSentence(index, sessionId = newSessionId, fastStart = true)
+    synthesisQueue.playSentence(index, sessionId = newSessionId, fastStart = false)
   }
 
   fun onSeekToSentence(index: Int) {

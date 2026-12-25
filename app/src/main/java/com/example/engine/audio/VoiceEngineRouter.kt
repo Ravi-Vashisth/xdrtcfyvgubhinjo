@@ -808,14 +808,17 @@ class VoiceEngineRouter(
             )
           for (chunkPoints in phonemeChunks) {
             if (!isSessionActive(sessionId)) return emptyList()
+            val hindiSpeed =
+              if (hasBothScripts) KOKORO_HINDI_PAIRED_SPEED else KokoroOrtEngine.KOKORO_SPEED
             val pcm =
               ttsWrapper.synthesizePhonemes(
                 codepoints = chunkPoints,
                 speakerId = hindiSid,
-                speed = 1.0f,
+                speed = hindiSpeed,
                 traceChunkIndex = index,
                 traceRawText = traceRunRaw,
                 traceNormalizedText = normalizedRun,
+                traceSpeed = if (hasBothScripts) hindiSpeed else null,
               ) ?: continue
             val pauseBefore =
               when {
@@ -883,22 +886,13 @@ class VoiceEngineRouter(
   ): List<AudioDspProcessor.PcmSegment> {
     if (segments.size <= 1) return segments
     val safeRate = sampleRate.coerceAtLeast(8000)
-    val marginSamples = (safeRate * 25) / 1000
     val fadeSamples = (safeRate * 11) / 1000
     val trimmed =
       segments.map { seg ->
-        val pcm = seg.pcm
-        var first = 0
-        while (first < pcm.size && kotlin.math.abs(pcm[first].toInt()) < 120) first++
-        var last = pcm.size - 1
-        while (last > first && kotlin.math.abs(pcm[last].toInt()) < 120) last--
-        if (first >= last) {
-          seg
-        } else {
-          val start = (first - marginSamples).coerceAtLeast(0)
-          val end = (last + marginSamples + 1).coerceAtMost(pcm.size)
-          AudioDspProcessor.PcmSegment(pcm = pcm.copyOfRange(start, end), pauseBeforeMs = seg.pauseBeforeMs)
-        }
+        AudioDspProcessor.PcmSegment(
+          pcm = trimSubSpanSilence(seg.pcm, safeRate),
+          pauseBeforeMs = seg.pauseBeforeMs,
+        )
       }
 
     val rmsValues =
@@ -1249,10 +1243,38 @@ class VoiceEngineRouter(
   companion object {
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
+    const val KOKORO_HINDI_PAIRED_SPEED = 1.12f
+    const val SUB_SPAN_SILENCE_MARGIN_MS = 50
+    const val SUB_SPAN_SILENCE_THRESHOLD = 180
+
+    /**
+     * Trims excessive leading/trailing near-silence on synthesized sub-spans while preserving
+     * a soft [marginMs] edge margin (~50 ms). Returns [pcm] unchanged if empty or all-silent.
+     */
+    internal fun trimSubSpanSilence(
+      pcm: ShortArray,
+      sampleRate: Int,
+      marginMs: Int = SUB_SPAN_SILENCE_MARGIN_MS,
+      threshold: Int = SUB_SPAN_SILENCE_THRESHOLD,
+    ): ShortArray {
+      if (pcm.isEmpty()) return pcm
+      val safeRate = sampleRate.coerceAtLeast(8000)
+      val marginSamples = (safeRate * marginMs.coerceAtLeast(0)) / 1000
+      val safeThreshold = threshold.coerceAtLeast(1)
+      var first = 0
+      while (first < pcm.size && kotlin.math.abs(pcm[first].toInt()) < safeThreshold) first++
+      var last = pcm.size - 1
+      while (last > first && kotlin.math.abs(pcm[last].toInt()) < safeThreshold) last--
+      if (first >= last) return pcm
+      val start = (first - marginSamples).coerceAtLeast(0)
+      val end = (last + marginSamples + 1).coerceAtMost(pcm.size)
+      return if (start == 0 && end == pcm.size) pcm else pcm.copyOfRange(start, end)
+    }
+
     private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
     private val englishNeedsFullNormalizeRegex =
       Regex(
-        """(?i)(?:\b(?:p\.a|e\.g|i\.e|w\.r\.t|a\.k\.a|et\s+al|etc|viz|esp|misc|vs|pvt|ltd|inc|corp|govt|est|assoc|univ|intl|ref|rev|min|max|avg|dr|mr|mrs|ms|prof|sr|jr|figs?|eqs?|vol|approx|dept|ch|sec|art|para|cl|nos?|pp?|rs|fy)\b|\b(?:YoY|QoQ|MoM)\b|\d+\s*(?:hrs?|mins?|secs?|yrs?|mos|km|cm|mm|kg|mg|ml|ft|lbs?|oz|mph|kcal|cal|kbps|mbps|gbps|kb|mb|gb|tb|ghz|mhz|khz|hz|kwh|kw|mw|mah|bps|g|m|l)\b|\*\*|https?://|www\.)""",
+        """(?i)(?:\b(?:p\.a|e\.g|i\.e|w\.r\.t|a\.k\.a|et\s+al|etc|viz|esp|misc|vs|pvt|ltd|inc|corp|govt|est|assoc|univ|intl|ref|rev|min|max|avg|dr|mr|mrs|ms|prof|sr|jr|figs?|eqs?|vol|approx|dept|ch|sec|art|para|cl|nos?|pp?|rs|fy|yoy|qoq|mom)\b|\d+\s*(?:hrs?|mins?|secs?|yrs?|mos|km|cm|mm|kg|mg|ml|ft|lbs?|oz|mph|kcal|cal|kbps|mbps|gbps|kb|mb|gb|tb|ghz|mhz|khz|hz|kwh|kw|mw|mah|bps|g|m|l)\b|\*\*|https?://|www\.)""",
       )
     private val GOOGLE_HI_FEMALE_TOKENS = setOf("hia", "hic", "hie", "hin-a", "hin-c", "hin-e")
     private val GOOGLE_HI_MALE_TOKENS = setOf("hid", "hif", "hih", "hin-d", "hin-f", "hin-h")

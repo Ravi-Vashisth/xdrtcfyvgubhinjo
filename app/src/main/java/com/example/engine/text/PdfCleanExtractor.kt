@@ -3,6 +3,7 @@ package com.example.engine.text
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -32,6 +33,7 @@ data class ExtractedPdfPage(
   val text: String,
   val isScannedImage: Boolean,
   val ocrReason: String? = null,
+  val tableRects: List<RectF> = emptyList(),
 )
 
 /**
@@ -284,6 +286,7 @@ object PdfCleanExtractor {
                 renderer = renderer,
                 pageIndex = zeroBasedPage,
                 ocrExtractor = ocrExtractor,
+                tableRects = pageEntry.tableRects,
               )
             } catch (ce: CancellationException) {
               throw ce
@@ -350,6 +353,7 @@ object PdfCleanExtractor {
     renderer: PdfRenderer,
     pageIndex: Int,
     ocrExtractor: OcrPageExtractor,
+    tableRects: List<RectF> = emptyList(),
   ): String {
     val pdfPage = renderer.openPage(pageIndex)
     var bitmap: Bitmap? = null
@@ -370,6 +374,7 @@ object PdfCleanExtractor {
         inputWidth = baseW,
         inputHeight = baseH,
         originalRotationDegrees = 0,
+        tableRects = tableRects,
       )
     } finally {
       bitmap?.takeIf { !it.isRecycled }?.recycle()
@@ -616,6 +621,7 @@ object PdfCleanExtractor {
           }
         }
 
+      val detectedTableRects = ArrayList<RectF>()
       val orderedLines =
         extractLinesFromGlyphs(
           glyphs = croppedGlyphs,
@@ -624,6 +630,8 @@ object PdfCleanExtractor {
           skipBottomLines = skipBottomLines,
           outlineTitles = outlineTitlesByPage[pageNumber].orEmpty(),
           pageNumber = pageNumber,
+          pageHeight = pageHeight,
+          outTableRects = detectedTableRects,
         )
 
       val pageText = TextCleanupHelper.joinLines(orderedLines)
@@ -663,6 +671,7 @@ object PdfCleanExtractor {
           text = pageText,
           isScannedImage = ocrReason != null,
           ocrReason = ocrReason,
+          tableRects = detectedTableRects,
         ),
       )
     }
@@ -731,6 +740,8 @@ object PdfCleanExtractor {
     skipBottomLines: Int = 0,
     outlineTitles: Set<String> = emptySet(),
     pageNumber: Int = 1,
+    pageHeight: Float = 0f,
+    outTableRects: MutableList<RectF>? = null,
   ): List<String> {
     if (glyphs.isEmpty()) return emptyList()
 
@@ -891,7 +902,14 @@ object PdfCleanExtractor {
 
     if (segments.isEmpty()) return emptyList()
 
-    val orderedSegments = sortColumnsReadingOrder(segments, pageWidth, pageNumber = pageNumber)
+    val orderedSegments =
+      sortColumnsReadingOrder(
+        segments = segments,
+        pageWidth = pageWidth,
+        pageNumber = pageNumber,
+        pageHeight = pageHeight,
+        outTableRects = outTableRects,
+      )
     val lines = ArrayList<String>(orderedSegments.size)
     var i = 0
     while (i < orderedSegments.size) {
@@ -1340,6 +1358,8 @@ object PdfCleanExtractor {
     segments: List<TextSegment>,
     pageWidth: Float,
     pageNumber: Int = 1,
+    pageHeight: Float = 0f,
+    outTableRects: MutableList<RectF>? = null,
   ): List<TextSegment> {
     if (pageWidth <= 0f) return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
 
@@ -1400,6 +1420,20 @@ object PdfCleanExtractor {
           val maxCols = region.maxOf { it.size }
           val combinedText = region.flatten().joinToString(" ") { it.text }
           val cue = TextCleanupHelper.tableSpokenCueFor(combinedText)
+          if (outTableRects != null && pageWidth > 0f && pageHeight > 0f) {
+            val tableLeft = region.flatten().minOf { it.minX }
+            val tableRight = region.flatten().maxOf { it.maxX }
+            val tableTop = region.first().minOf { it.y - it.fontSizeInPt }
+            val tableBottom = region.last().maxOf { it.y + it.fontSizeInPt * 0.35f }
+            outTableRects.add(
+              RectF(
+                ((tableLeft / pageWidth) - 0.02f).coerceIn(0f, 1f),
+                ((tableTop / pageHeight) - 0.015f).coerceIn(0f, 1f),
+                ((tableRight / pageWidth) + 0.02f).coerceIn(0f, 1f),
+                ((tableBottom / pageHeight) + 0.015f).coerceIn(0f, 1f),
+              ),
+            )
+          }
           // Never emit two consecutive skip cues for adjacent table rows.
           if (collapsedSegments.lastOrNull()?.text != cue) {
             collapsedSegments.add(

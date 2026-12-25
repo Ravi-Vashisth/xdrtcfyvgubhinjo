@@ -9,6 +9,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.RectF
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
@@ -67,6 +68,7 @@ class OcrPageExtractor : Closeable {
     inputWidth: Int = bitmap.width,
     inputHeight: Int = bitmap.height,
     originalRotationDegrees: Int = rotationDegrees,
+    tableRects: List<RectF> = emptyList(),
   ): String {
     if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
       throw IOException("Decoded image bitmap is empty or recycled")
@@ -80,6 +82,7 @@ class OcrPageExtractor : Closeable {
         inputWidth = inputWidth,
         inputHeight = inputHeight,
         originalRotationDegrees = originalRotationDegrees,
+        tableRects = tableRects,
       )
     }
   }
@@ -92,6 +95,7 @@ class OcrPageExtractor : Closeable {
     inputWidth: Int,
     inputHeight: Int,
     originalRotationDegrees: Int,
+    tableRects: List<RectF> = emptyList(),
   ): String {
     val startMs = android.os.SystemClock.elapsedRealtime()
     val client = getOrCreateRecognizer(script)
@@ -155,7 +159,12 @@ class OcrPageExtractor : Closeable {
             when {
               layoutLines.isNotEmpty() -> {
                 val (reconstructed, colMode) =
-                  reconstructReadingOrderWithMeta(layoutLines, uprightWidth, uprightHeight)
+                  reconstructReadingOrderWithMeta(
+                    rawLines = layoutLines,
+                    pageWidth = uprightWidth,
+                    pageHeight = uprightHeight,
+                    tableRects = tableRects,
+                  )
                 detectedColumnMode = colMode
                 if (unboxedBlocks.isEmpty()) {
                   reconstructed
@@ -302,12 +311,14 @@ class OcrPageExtractor : Closeable {
       rawLines: List<OcrLayoutLine>,
       pageWidth: Int = 0,
       pageHeight: Int = 0,
-    ): String = reconstructReadingOrderWithMeta(rawLines, pageWidth, pageHeight).first
+      tableRects: List<RectF> = emptyList(),
+    ): String = reconstructReadingOrderWithMeta(rawLines, pageWidth, pageHeight, tableRects).first
 
     internal fun reconstructReadingOrderWithMeta(
       rawLines: List<OcrLayoutLine>,
       pageWidth: Int = 0,
       pageHeight: Int = 0,
+      tableRects: List<RectF> = emptyList(),
     ): Pair<String, String> {
       val rawValid =
         rawLines.mapNotNull { line ->
@@ -344,7 +355,15 @@ class OcrPageExtractor : Closeable {
         }
       if (denoised.isEmpty()) return "" to "1-col"
 
-      val merged = mergeAdjacentRowFragments(denoised, medianHeight)
+      val tableFiltered =
+        if (tableRects.isNotEmpty() && effectiveWidth > 0 && effectiveHeight > 0) {
+          applyTableRectSuppression(denoised, effectiveWidth, effectiveHeight, tableRects, medianHeight)
+        } else {
+          denoised
+        }
+      if (tableFiltered.isEmpty()) return "" to "1-col"
+
+      val merged = mergeAdjacentRowFragments(tableFiltered, medianHeight)
       val paragraphGroups =
         if (effectiveWidth > 0 && merged.size >= 4) {
           orderLinesWithColumnDetection(merged, effectiveWidth, medianHeight)
@@ -396,6 +415,63 @@ class OcrPageExtractor : Closeable {
         if (Character.isLetterOrDigit(ch)) count++
       }
       return count
+    }
+
+    /**
+     * Drops every OCR line whose center falls inside a PDFBox-detected normalized table [RectF]
+     * (0..1 page coordinates) and inserts ONE spanning placeholder skip cue at that table's Y position.
+     */
+    private fun applyTableRectSuppression(
+      lines: List<OcrLayoutLine>,
+      pageWidth: Int,
+      pageHeight: Int,
+      tableRects: List<RectF>,
+      medianHeight: Int,
+    ): List<OcrLayoutLine> {
+      val pageTextSample = lines.joinToString(" ") { it.text }
+      val pixelRects =
+        tableRects.map { r ->
+          RectF(
+            r.left.coerceIn(0f, 1f) * pageWidth,
+            r.top.coerceIn(0f, 1f) * pageHeight,
+            r.right.coerceIn(0f, 1f) * pageWidth,
+            r.bottom.coerceIn(0f, 1f) * pageHeight,
+          )
+        }
+      val droppedPerRect = Array(pixelRects.size) { StringBuilder() }
+      val kept = ArrayList<OcrLayoutLine>(lines.size + pixelRects.size)
+
+      for (line in lines) {
+        val cx = (line.left + line.right) * 0.5f
+        val cy = (line.top + line.bottom) * 0.5f
+        val matchedIdx =
+          pixelRects.indexOfFirst { rect ->
+            cx >= rect.left && cx <= rect.right && cy >= rect.top && cy <= rect.bottom
+          }
+        if (matchedIdx >= 0) {
+          droppedPerRect[matchedIdx].append(' ').append(line.text)
+        } else {
+          kept.add(line)
+        }
+      }
+
+      for ((idx, rect) in pixelRects.withIndex()) {
+        val droppedText = droppedPerRect[idx].toString().trim()
+        val cueSource = droppedText.ifEmpty { pageTextSample }
+        val cue = TextCleanupHelper.tableSpokenCueFor(cueSource)
+        val topPx = rect.top.toInt().coerceIn(0, (pageHeight - 1).coerceAtLeast(0))
+        val bottomPx = (topPx + medianHeight.coerceAtLeast(12)).coerceAtMost(pageHeight.coerceAtLeast(topPx + 1))
+        kept.add(
+          OcrLayoutLine(
+            text = cue,
+            left = 0,
+            top = topPx,
+            right = pageWidth.coerceAtLeast(1),
+            bottom = bottomPx,
+          ),
+        )
+      }
+      return kept
     }
 
     private fun mergeAdjacentRowFragments(
@@ -477,7 +553,17 @@ class OcrPageExtractor : Closeable {
         val right = lines.filter { it.left >= splitX - gutterTol && it.width < maxColWidth }
         val substantialLeft = left.count { countReadableChars(it.text) >= 2 }
         val substantialRight = right.count { countReadableChars(it.text) >= 2 }
-        if (substantialLeft < 2 || substantialRight < 2) continue
+        if (substantialLeft < 3 || substantialRight < 3) continue
+
+        // Guard against narrow short 1-word table/side columns (e.g., "स्थिति / उत्तीर्ण / उत्तीर्ण") triggering 2-col splits.
+        val multiWordLeft = left.count { it.text.trim().contains(' ') }
+        val multiWordRight = right.count { it.text.trim().contains(' ') }
+        if (multiWordLeft < 2 || multiWordRight < 2) continue
+
+        val leftSpan = left.maxOf { it.right } - left.minOf { it.left }
+        val rightSpan = right.maxOf { it.right } - right.minOf { it.left }
+        val minColSpan = pageWidth * 0.18f
+        if (leftSpan < minColSpan || rightSpan < minColSpan) continue
 
         // Require genuinely non-overlapping columns and avoid splitting predominantly full-width single-column prose.
         val leftMaxRight = left.maxOf { it.right }

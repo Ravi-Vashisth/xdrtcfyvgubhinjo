@@ -68,6 +68,18 @@ object SpokenTextNormalizer {
   private val currencyRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£¥])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?((?i:[KMBT]))?(?![A-Za-z0-9])""")
   }
+  private val currencyFollowingScaleRegex by lazy {
+    Regex("""^\s*(करोड़|लाख|अरब|हज़ार|हजार|(?i:cr\.?|crores?|lakhs?|lac\.?|lk\.?|million|billion|k|m|b)(?![A-Za-z])|L(?![A-Za-z]))""")
+  }
+  private val ocrZoomRegex by lazy { Regex("""\bZ00m\b""") }
+  private val ocrH20Regex by lazy { Regex("""(?<![A-Za-z0-9])H20(?![A-Za-z0-9])""") }
+  private val ocrRupeeGrRegex by lazy { Regex("""(?<=₹\s?\d{1,6}(?:\.\d{1,3})?)\s+Gr\b""") }
+  private val ocrDevaRaRupeeRegex by lazy { Regex("""(?<![\u0900-\u097F])र(?=\s*\d)""") }
+  private val ocrHashPlusMinusUnitRegex by lazy {
+    Regex("""#(?=\d+(?:\.\d+)?\s*(?:mm|cm|m|km|kg|mg|g|ml|mL|L|%|°))""")
+  }
+  private val gluedAmpersandLetterRegex by lazy { Regex("""&(?=[A-Za-z])""") }
+  private val gluedKramankDigitRegex by lazy { Regex("""क्रमांक(\d)""") }
 
   // Percentage: optional negative sign, digits with optional commas/decimals, followed by %
   private val percentRegex by lazy {
@@ -307,9 +319,9 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)min\.(?=\s*[-+±₹$€£¥]?\d)""") to "minimum",
       Regex("""(?i)(?<!\w)max\.(?=\s*[-+±₹$€£¥]?\d)""") to "maximum",
       Regex("""(?i)(?<!\w)avg\.(?!\w)""") to "average",
-      Regex("""(?<!\w)YoY(?!\w)""") to "year over year",
-      Regex("""(?<!\w)QoQ(?!\w)""") to "quarter over quarter",
-      Regex("""(?<!\w)MoM(?!\w)""") to "month over month",
+      Regex("""(?i)(?<!\w)YoY(?!\w)""") to "year over year",
+      Regex("""(?i)(?<!\w)QoQ(?!\w)""") to "quarter over quarter",
+      Regex("""(?<!\w)(?:MoM(?!\w)|(?i:mom)(?!\w)(?=\s*(?:[+\-−±]\s*\d|\b(?:growth|change|up|down|decline|increase|drop|bps|%|percent)\b)))""") to "month over month",
       Regex("""(?<!\w)Dr\.(?!\w)""") to "Doctor",
       Regex("""(?<!\w)Mr\.(?!\w)""") to "Mister",
       Regex("""(?<!\w)Mrs\.(?!\w)""") to "Missus",
@@ -359,9 +371,10 @@ object SpokenTextNormalizer {
     listOf(
       Regex("""(?<![\p{L}\p{M}\p{N}_])कि\.ग्रा\.(?![\p{L}\p{M}])""") to "किलोग्राम",
       Regex("""(?<![\p{L}\p{M}\p{N}_])कि\.मी\.(?![\p{L}\p{M}])""") to "किलोमीटर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])कि\.म\.(?![\p{L}\p{M}])""") to "किलोमीटर",
       Regex("""(?<![\p{L}\p{M}\p{N}_])से\.मी\.(?![\p{L}\p{M}])""") to "सेंटीमीटर",
       Regex("""(?<![\p{L}\p{M}\p{N}_])मि\.ली\.(?![\p{L}\p{M}])""") to "मिलीलीटर",
-      Regex("""(?<![\p{L}\p{M}\p{N}_])ई\.पू\.(?![\p{L}\p{M}])""") to "ईसा पूर्व",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])ई\.\s*पू\.(?![\p{L}\p{M}])""") to "ईसा पूर्व",
       Regex("""(?<![\p{L}\p{M}\p{N}_])डॉ\.(?![\p{L}\p{M}])""") to "डॉक्टर",
       Regex("""(?<![\p{L}\p{M}\p{N}_])प्रो\.(?![\p{L}\p{M}])""") to "प्रोफेसर",
       Regex("""(?<![\p{L}\p{M}\p{N}_])पं\.(?![\p{L}\p{M}])""") to "पंडित",
@@ -370,6 +383,7 @@ object SpokenTextNormalizer {
       Regex("""(?<![\p{L}\p{M}\p{N}_])सं\.(?![\p{L}\p{M}])""") to "संख्या",
       Regex("""(?<![\p{L}\p{M}\p{N}_])पृ\.(?![\p{L}\p{M}])""") to "पृष्ठ",
       Regex("""(?<![\p{L}\p{M}\p{N}_])दि\.(?![\p{L}\p{M}])""") to "दिनांक",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])ई\.(?=\s*[\d\u0966-\u096F])""") to "ईस्वी",
       Regex("""(?<=[\d\u0966-\u096F]\s{0,2})ई\.(?![\p{L}\p{M}])""") to "ईस्वी",
     )
   }
@@ -404,6 +418,7 @@ object SpokenTextNormalizer {
     val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
 
     var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
+    text = fixOcrArtifacts(text)
     text = replaceTableBlocks(text)
     text = dehyphenateAndStripClutter(text)
     text = unwrapSoftNewlines(text)
@@ -464,6 +479,7 @@ object SpokenTextNormalizer {
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(rawText)
     val effectiveLocale = resolveEffectiveLocale(rawText, locale, hasDevanagari)
     var text = if (hasDevanagari) convertDevanagariDigitsToAscii(rawText) else rawText
+    text = fixOcrArtifacts(text)
     text = stripMarkdownEmphasis(text)
     text = fixOcrCurrencyDotThousands(text)
     text = expandIndianShorthand(text, effectiveLocale)
@@ -1017,7 +1033,12 @@ object SpokenTextNormalizer {
             val windowStart = (match.range.first - 60).coerceAtLeast(0)
             val windowEnd = (match.range.last + 60).coerceAtMost(input.length)
             val window = input.substring(windowStart, windowEnd)
-            if (liquidCueRegex.containsMatchIn(window)) {
+            val after = input.substring((match.range.last + 1).coerceAtMost(input.length))
+            val isPunctBound = literPunctBoundaryRegex.containsMatchIn(after)
+            if (financeCueRegex.containsMatchIn(window)) {
+              return@replace match.value
+            }
+            if (liquidCueRegex.containsMatchIn(window) || isPunctBound) {
               if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
             } else {
               return@replace match.value
@@ -1329,8 +1350,10 @@ object SpokenTextNormalizer {
     return multiSpaceNumericLines >= 2
   }
 
+  private val literPunctBoundaryRegex by lazy { Regex("""^\s*(?:[),.;:!?]|$)""") }
+
   private val danglingUrlPrepositionRegex by lazy {
-    Regex("""(?i)\s+\b(?:at|on|via|from)\s*([.!?])""")
+    Regex("""(?i)\s+\b(?:at|on|in|via|from|to)\s*([.!?])""")
   }
 
   private fun stripUrlsAndCitations(input: String): String {
@@ -1498,8 +1521,25 @@ object SpokenTextNormalizer {
     return text
   }
 
+  private fun fixOcrArtifacts(input: String): String {
+    var text = input
+    if (text.contains("Z00m")) text = ocrZoomRegex.replace(text, "Zoom")
+    if (text.contains("H20")) text = ocrH20Regex.replace(text, "H2O")
+    if (text.contains('₹') && text.contains("Gr")) text = ocrRupeeGrRegex.replace(text, " Cr")
+    if (text.contains('र')) text = ocrDevaRaRupeeRegex.replace(text, "₹")
+    if (text.contains('#')) text = ocrHashPlusMinusUnitRegex.replace(text, "±")
+    if (text.contains('&')) text = gluedAmpersandLetterRegex.replace(text, "& ")
+    if (text.contains("क्रमांक")) text = gluedKramankDigitRegex.replace(text, "क्रमांक $1")
+    return text
+  }
+
   private fun expandCurrencies(input: String, locale: Locale): String {
-    return currencyRegex.replace(input) { match ->
+    val sb = StringBuilder(input.length + 16)
+    var cursor = 0
+    for (match in currencyRegex.findAll(input)) {
+      if (match.range.first < cursor) continue
+      sb.append(input, cursor, match.range.first)
+
       val isNegative = match.groupValues[1].isNotEmpty()
       val symbol = match.groupValues[2]
       val rawWhole = match.groupValues[3]
@@ -1507,7 +1547,12 @@ object SpokenTextNormalizer {
       val fracRaw = match.groupValues[4]
       val scaleSuffix = match.groupValues[5]
 
-      val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
+      val wholeValue = wholeRaw.toLongOrNull()
+      if (wholeValue == null) {
+        sb.append(match.value)
+        cursor = match.range.last + 1
+        continue
+      }
       val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
       val useIndianGrouping =
         if (symbol == "₹") {
@@ -1525,7 +1570,37 @@ object SpokenTextNormalizer {
             spellCardinal(wholeValue, locale)
           }
         val unitPlural = currencyUnit(symbol, count = 2, locale = locale)
-        return@replace "$negativePrefix$numericText $scaleWord $unitPlural"
+        sb.append("$negativePrefix$numericText $scaleWord $unitPlural")
+        cursor = match.range.last + 1
+        continue
+      }
+
+      // Check for a trailing Hindi or English scale word (e.g., "₹12.5 करोड़" / "₹12.5 Cr")
+      // so decimal rupees speak "बारह दशमलव पाँच करोड़ रुपये" instead of "बारह रुपये और पचास पैसे करोड़".
+      val afterMatch = input.substring((match.range.last + 1).coerceAtMost(input.length))
+      val trailingScaleMatch = if (fracRaw.isNotEmpty()) currencyFollowingScaleRegex.find(afterMatch) else null
+      if (trailingScaleMatch != null) {
+        val rawScale = trailingScaleMatch.groupValues[1]
+        val spokenScale =
+          when {
+            rawScale.startsWith("करोड़") || rawScale.startsWith("Cr", ignoreCase = true) || rawScale.startsWith("crore", ignoreCase = true) ->
+              if (locale.language == "hi") "करोड़" else "crore"
+            rawScale.startsWith("लाख") || rawScale.startsWith("lakh", ignoreCase = true) || rawScale.startsWith("lac", ignoreCase = true) || rawScale.startsWith("lk", ignoreCase = true) || rawScale == "L" || rawScale == "l" ->
+              if (locale.language == "hi") "लाख" else "lakh"
+            rawScale.startsWith("अरब") -> if (locale.language == "hi") "अरब" else "billion"
+            rawScale.startsWith("हज़ार") || rawScale.startsWith("हजार") || rawScale.equals("K", ignoreCase = true) ->
+              if (locale.language == "hi") "हज़ार" else "thousand"
+            rawScale.equals("M", ignoreCase = true) || rawScale.equals("million", ignoreCase = true) ->
+              if (locale.language == "hi") "मिलियन" else "million"
+            rawScale.equals("B", ignoreCase = true) || rawScale.equals("billion", ignoreCase = true) ->
+              if (locale.language == "hi") "बिलियन" else "billion"
+            else -> rawScale
+          }
+        val decimalText = formatDecimalDigits(wholeValue, fracRaw, locale)
+        val unitPlural = currencyUnit(symbol, count = 2, locale = locale)
+        sb.append("$negativePrefix$decimalText $spokenScale $unitPlural")
+        cursor = match.range.last + 1 + trailingScaleMatch.range.last + 1
+        continue
       }
 
       val majorUnit = currencyUnit(symbol, wholeValue, locale)
@@ -1536,19 +1611,28 @@ object SpokenTextNormalizer {
       val majorText = "$majorSpoken $majorUnit"
 
       if (fracRaw.isEmpty()) {
-        return@replace "$negativePrefix$majorText"
+        sb.append("$negativePrefix$majorText")
+        cursor = match.range.last + 1
+        continue
       }
 
       val minorValue = normalizeMinorCurrencyDigits(fracRaw)
       if (minorValue == 0L) {
-        return@replace "$negativePrefix$majorText"
+        sb.append("$negativePrefix$majorText")
+        cursor = match.range.last + 1
+        continue
       }
 
       val minorUnit = currencyMinorUnit(symbol, minorValue, locale)
       val minorText = "${spellCardinal(minorValue, locale)} $minorUnit"
       val conjunction = andWord(locale)
-      "$negativePrefix$majorText $conjunction $minorText"
+      sb.append("$negativePrefix$majorText $conjunction $minorText")
+      cursor = match.range.last + 1
     }
+    if (cursor < input.length) {
+      sb.append(input, cursor, input.length)
+    }
+    return sb.toString()
   }
 
   private fun normalizeMinorCurrencyDigits(fracRaw: String): Long {

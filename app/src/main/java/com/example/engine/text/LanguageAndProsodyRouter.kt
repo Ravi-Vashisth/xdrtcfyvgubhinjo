@@ -62,7 +62,7 @@ object LanguageAndProsodyRouter {
         "smt.", "shri.", "kum.", "pt.", "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.",
         "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
         // Hindi / Indian abbreviations
-        "श्री.", "डॉ.", "प्रो.", "ई.", "रु.", "पृ.", "सं.", "कि.मी.", "से.मी.", "मि.ली.",
+        "श्री.", "डॉ.", "प्रो.", "ई.", "पू.", "रु.", "पृ.", "सं.", "कि.मी.", "कि.म.", "से.मी.", "मि.ली.",
         "क्र.", "उदा.", "स्व.", "ई.पू.", "पं.", "श्रीमती.", "सुश्री.", "दि.", "ता.", "मि.",
         "ग्रा.", "कि.ग्रा.", "पृ.सं.", "अनु.",
       )
@@ -123,6 +123,24 @@ object LanguageAndProsodyRouter {
             isHeading = true,
             isSceneOrChapterBreak = isChapterBreak,
             out = chunks,
+          )
+          continue
+        }
+
+        if (TextCleanupHelper.isTablePlaceholderLine(line)) {
+          val cueScript = resolveChunkScript(line, paragraphScript)
+          chunks.add(
+            SpeechChunk(
+              text = line,
+              speedFactor = 1.0f,
+              prePauseMs = 180L,
+              postPauseMs = 380L,
+              voiceRole = VoiceRole.NARRATION,
+              script = cueScript,
+              isParagraphEnd = true,
+              isHeading = false,
+              isSceneOrChapterBreak = false,
+            ),
           )
           continue
         }
@@ -428,15 +446,18 @@ object LanguageAndProsodyRouter {
     }
   }
 
+  private const val MAX_CHUNK_SOFT_OVERFLOW = 12
+
   private fun splitToMaxChars(text: String, maxChars: Int): List<String> {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return emptyList()
-    if (trimmed.length <= maxChars) return listOf(trimmed)
+    // Allow a tiny soft overflow to avoid creating awkward 1–2 word trailing chunks like "है।" / "रहे हैं।".
+    if (trimmed.length <= maxChars + MAX_CHUNK_SOFT_OVERFLOW) return listOf(trimmed)
 
     val chunks = mutableListOf<String>()
     var remaining = trimmed
 
-    while (remaining.length > maxChars) {
+    while (remaining.length > maxChars + MAX_CHUNK_SOFT_OVERFLOW) {
       val windowEnd = maxChars
       val minPreferredSplit = (maxChars * 0.35).toInt()
 
@@ -483,8 +504,55 @@ object LanguageAndProsodyRouter {
       chunks.add(remaining)
     }
 
+    // Rebalance an orphan 1–2 word trailing chunk (e.g. "है।", "रहे हैं।") by folding into the previous chunk
+    // or shifting the final break left to the preceding clause/word boundary.
+    if (chunks.size >= 2) {
+      val last = chunks.last()
+      val lastWords = last.split(whitespaceSplitRegex).count { it.isNotEmpty() }
+      if (lastWords <= 2 && last.length <= 20) {
+        val prev = chunks[chunks.size - 2]
+        val merged = "$prev $last"
+        if (merged.length <= maxChars + MAX_CHUNK_SOFT_OVERFLOW + 8) {
+          chunks[chunks.size - 2] = merged
+          chunks.removeAt(chunks.lastIndex)
+        } else {
+          // Shift the boundary earlier at a comma/clause or whitespace so the tail holds a balanced phrase.
+          var earlierBreak = -1
+          val minKeep = (prev.length * 0.45).toInt()
+          for (i in prev.length - 1 downTo minKeep) {
+            if (prev[i] in clauseSplitDelimiters) {
+              earlierBreak = i + 1
+              break
+            }
+          }
+          if (earlierBreak <= 0) {
+            var wordsSeen = 0
+            for (i in prev.length - 1 downTo minKeep) {
+              if (prev[i].isWhitespace()) {
+                wordsSeen++
+                if (wordsSeen >= 2 && !isVersionOrDecimalSplit(prev, i)) {
+                  earlierBreak = i
+                  break
+                }
+              }
+            }
+          }
+          if (earlierBreak > 0) {
+            val leftPart = prev.substring(0, earlierBreak).trim()
+            val movedRight = prev.substring(earlierBreak).trim()
+            if (leftPart.isNotEmpty() && movedRight.isNotEmpty()) {
+              chunks[chunks.size - 2] = leftPart
+              chunks[chunks.lastIndex] = "$movedRight $last"
+            }
+          }
+        }
+      }
+    }
+
     return chunks
   }
+
+  private val whitespaceSplitRegex = Regex("""\s+""")
 
   private val spokenPointNumberRegex =
     Regex("""^(?:\.\d+|point\s+(?:\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine|ten)\b)""", RegexOption.IGNORE_CASE)
