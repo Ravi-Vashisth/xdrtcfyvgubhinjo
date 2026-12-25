@@ -599,7 +599,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
                   if (HindiDevanagariG2p.containsDevanagari(rawText)) {
                     SpokenTextNormalizer.cleanForSystemTts(rawText)
                   } else {
-                    SpokenTextNormalizer.normalize(rawText)
+                    SpokenTextNormalizer.normalize(rawText, preserveQuotes = true)
                   }
                 val routed = LanguageAndProsodyRouter.route(prepared)
                 if (doc.id > 0L && !doc.sourceUri.startsWith("sample://") && routed.isNotEmpty()) {

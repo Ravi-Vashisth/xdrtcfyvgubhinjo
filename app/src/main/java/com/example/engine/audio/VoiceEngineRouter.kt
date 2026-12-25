@@ -697,6 +697,7 @@ class VoiceEngineRouter(
             HindiDevanagariG2p.phonemizeToChunks(
               text = normalizedRun,
               supportedCodepoints = supported,
+              englishLexicon = ttsWrapper.englishLexicon,
             )
           for (chunkPoints in phonemeChunks) {
             if (!isSessionActive(sessionId)) return emptyList()

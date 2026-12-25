@@ -34,6 +34,12 @@ object SpokenTextNormalizer {
   private val urlRegex by lazy { Regex("""(?i)\b(?:https?://|www\.)[^\s<>()\[\]"']+""") }
   private val emailRegex by lazy { Regex("""\b([A-Za-z0-9._%+\-]+)@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b""") }
   private val emptyParensRegex by lazy { Regex("""\(\s*\)""") }
+  private val emptyLabeledUrlParensRegex by lazy {
+    Regex(
+      """\(\s*(?:(?:PDF|URL|link|source|see|at|via|from|ref|web|website|download|full\s+text|available\s+at|read\s+more|more\s+info|details|report|document|file|page|here)\s*)+:\s*\)""",
+      RegexOption.IGNORE_CASE,
+    )
+  }
   private val wordHyphenDigitRegex by lazy { Regex("""([A-Za-z])-?(\d)""") }
   private val digitHyphenWordRegex by lazy { Regex("""(\d)-?([A-Za-z])""") }
   private val citationRegex by lazy { Regex("""\s*\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*]""") }
@@ -49,7 +55,9 @@ object SpokenTextNormalizer {
   private val yearRangeRegex by lazy {
     Regex("""\b(1\d{3}|20\d{2})\s*[-–—]\s*(\d{2,4})(?!\s*[-–—]\s*\d)\b""")
   }
-  private val numericRangeRegex by lazy { Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)\b""") }
+  private val numericRangeRegex by lazy {
+    Regex("""\b(\d+(?:,\d+)*(?:\.\d+)?)\s*[-–—]\s*(\d+(?:,\d+)*(?:\.\d+)?)(?:\s*(%))?(?!\d)""")
+  }
   private val versionNumberRegex by lazy { Regex("""\b(?:v\.?\s*)?(\d+(?:\.\d+){2,})\b""", RegexOption.IGNORE_CASE) }
   private val ordinalRegex by lazy { Regex("""\b(\d+)(?:st|nd|rd|th)\b""", RegexOption.IGNORE_CASE) }
   private val ocrCurrencyDotThousandsRegex by lazy {
@@ -58,7 +66,7 @@ object SpokenTextNormalizer {
 
   // Currency: optional negative sign, symbol (₹, $, €, £, ¥), number with optional commas & decimals, optional K/M/B/T suffix
   private val currencyRegex by lazy {
-    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£¥])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?([KMBT])?(?![A-Za-z0-9])""")
+    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£¥])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?((?i:[KMBT]))?(?![A-Za-z0-9])""")
   }
 
   // Percentage: optional negative sign, digits with optional commas/decimals, followed by %
@@ -84,7 +92,7 @@ object SpokenTextNormalizer {
   private val kmPerHourRegex by lazy { Regex("""(?i)\bkm/hr?\b""") }
   private val mPerSecRegex by lazy { Regex("""(?i)\bm/s\b""") }
   private val kmPerLiterRegex by lazy { Regex("""(?i)\bkm/l\b""") }
-  private val rupeesPerKgRegex by lazy { Regex("""(?i)(?:₹|(?<!\w)rs\.?)\s*/\s*kg\b""") }
+  private val rupeesPerKgRegex by lazy { Regex("""(?i)(?:₹|(?<!\w)rs\.?|\brupees?)\s*/\s*kg\b""") }
   private val yearPairSlashRegex by lazy { Regex("""\b(1\d{3}|20\d{2})/(\d{2,4})\b""") }
   private val fractionSlashRegex by lazy { Regex("""(?<!\d)(\d{1,3})/(\d{1,3})(?!\d)""") }
   private val andOrRegex by lazy { Regex("""(?i)\band/or\b""") }
@@ -158,11 +166,44 @@ object SpokenTextNormalizer {
   }
   private val decadeRegex by lazy { Regex("""\b(1[89]\d0|20\d0)s\b""") }
   private val indianUnitCurrencyRegex by lazy {
-    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
+    Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|Lac\.?|Lk\.?|L)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
   }
   private val standaloneIndianUnitRegex by lazy {
-    Regex("""(?<![A-Za-z0-9.])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|L)(?![A-Za-z0-9])""")
+    Regex("""(?<![A-Za-z0-9.])(-)?(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*((?i:Cr\.?|Crores?|Lakhs?|Lac\.?|Lk\.?)|L)(?![A-Za-z0-9])""")
   }
+  private val standaloneNumericSuffixRegex by lazy {
+    Regex("""(?<![A-Za-z0-9.₹$€£¥])(-)?(\d{1,3}(?:,\d{3})*|\d+)(?:\.(\d+))?([kKMB])(?![A-Za-z0-9])""")
+  }
+  private val financeCueRegex by lazy {
+    Regex(
+      """(?i)(?:₹|\bRs\.?\b|\brupees?\b|\bcrores?\b|\bcr\.?\b|\blakhs?\b|\blac\.?\b|\blk\.?\b|\bbudget\b|\bsalary\b|\bpackage\b|\bctc\b|\bbonus\b|\bfund(?:s|ing)?\b|\bgrant\b|\bloan\b|\bprofit\b|\brevenue\b|\bcost\b|\bprice\b|\bpaid\b|\braised\b|\bworth\b|\bmarket\s+cap\b|\binvestment\b|\bvaluation\b|\bturnover\b|\bincome\b|\btax\b|रुपये|लाख|करोड़|बजट|वेतन|बोनस|राशि|कीमत|मूल्य)""",
+    )
+  }
+  private val liquidCueRegex by lazy {
+    Regex(
+      """(?i)(?:\bwater\b|\bmilk\b|\boil\b|\bpetrol\b|\bdiesel\b|\bfuel\b|\bjuice\b|\btank\b|\bbottle\b|\bcapacity\b|\bengine\b|\bvolume\b|\bdrink\b|\bliquid\b|\bliters?\b|\blitres?\b|\bpaint\b|\bsolution\b|\bml\b|\bm\.l\.\b|\bml\.\b|पानी|दूध|तेल|पेट्रोल|डीज़ल|ईंधन|बोतल|टैंक|लीटर)""",
+    )
+  }
+  private val protectedCodeRegex by lazy {
+    Regex("""(?<![A-Za-z0-9])(CO2|H2O|MP3|MP4|B12|3D|4G|5G|A4|N95|COVID-19)(?![A-Za-z0-9])""")
+  }
+  private val protectedCodeSpokenMap =
+    mapOf(
+      "CO2" to "C O two",
+      "H2O" to "H two O",
+      "MP3" to "M P three",
+      "MP4" to "M P four",
+      "B12" to "B twelve",
+      "3D" to "three D",
+      "4G" to "four G",
+      "5G" to "five G",
+      "A4" to "A four",
+      "N95" to "N ninety-five",
+      "COVID-19" to "COVID nineteen",
+    )
+  private val unicodeWordCharRegex = Regex("""[\p{L}\p{M}\p{N}_]""")
+  private const val MAX_USER_REGEX_STEPS = 250_000
+  private const val MAX_USER_REGEX_NANOS = 50_000_000L
   private val saintAbbrevRegex by lazy { Regex("""(?<!\w)St\.(?=\s+[A-Z])""") }
   private val trailingUrlPunctuationRegex by lazy { Regex("""[.,;:!?]+$""") }
   private val multiHorizontalSpaceRegex by lazy { Regex("""[ \t]{2,}""") }
@@ -173,8 +214,8 @@ object SpokenTextNormalizer {
 
   private val abbreviationRules: List<Pair<Regex, String>> by lazy {
     listOf(
-      Regex("""(?i)(?<!\w)e\.g\.(?!\w),?""") to "for example",
-      Regex("""(?i)(?<!\w)i\.e\.(?!\w),?""") to "that is",
+      Regex("""(?i)(?<!\w)e\.g\.(?!\w)""") to "for example",
+      Regex("""(?i)(?<!\w)i\.e\.(?!\w)""") to "that is",
       Regex("""(?i)(?<!\w)et\s+al\.(?!\w)""") to "and others",
       Regex("""(?i)(?<!\w)etc\.(?!\w)""") to "et cetera",
       Regex("""(?i)(?<!\w)vs\.?(?!\w)""") to "versus",
@@ -185,8 +226,10 @@ object SpokenTextNormalizer {
       Regex("""(?<!\w)Prof\.(?!\w)""") to "Professor",
       Regex("""(?<!\w)Sr\.(?!\w)""") to "Senior",
       Regex("""(?<!\w)Jr\.(?!\w)""") to "Junior",
-      Regex("""(?i)(?<!\w)figs?\.(?!\w)""") to "Figure",
-      Regex("""(?i)(?<!\w)eqs?\.(?!\w)""") to "Equation",
+      Regex("""(?i)(?<!\w)figs\.(?!\w)""") to "Figures",
+      Regex("""(?i)(?<!\w)fig\.(?!\w)""") to "Figure",
+      Regex("""(?i)(?<!\w)eqs\.(?!\w)""") to "Equations",
+      Regex("""(?i)(?<!\w)eq\.(?!\w)""") to "Equation",
       Regex("""(?i)(?<!\w)vol\.(?!\w)""") to "Volume",
       Regex("""(?i)(?<!\w)approx\.(?!\w)""") to "approximately",
       Regex("""(?i)(?<!\w)dept\.(?!\w)""") to "Department",
@@ -217,6 +260,7 @@ object SpokenTextNormalizer {
     locale: Locale = Locale.US,
     customPronunciations: Map<String, String> = emptyMap(),
     customRules: List<PronunciationRule> = emptyList(),
+    preserveQuotes: Boolean = false,
   ): String {
     if (rawText.isBlank()) return ""
 
@@ -237,23 +281,25 @@ object SpokenTextNormalizer {
     text = fixOcrCurrencyDotThousands(text)
     text = expandIndianShorthand(text, effectiveLocale)
     text = expandCurrencies(text, effectiveLocale)
+    text = expandIsoDates(text, effectiveLocale)
+    text = expandYearRanges(text, effectiveLocale)
+    text = expandNumericRanges(text, effectiveLocale)
     text = expandPercentages(text, effectiveLocale)
     text = expandTimes(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
     text = expandShortDecades(text, effectiveLocale)
-    text = expandIsoDates(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
     text = expandEmails(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
     text = expandVersionNumbers(text, effectiveLocale)
     text = expandOrdinals(text, effectiveLocale)
-    text = expandYearRanges(text, effectiveLocale)
-    text = expandNumericRanges(text, effectiveLocale)
-    text = separateAlphanumericTokens(text)
+    text = separateAlphanumericTokens(text, effectiveLocale)
     text = expandCuedYears(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
-    text = unwrapSpokenPunctuation(text)
+    if (!preserveQuotes) {
+      text = unwrapSpokenPunctuation(text)
+    }
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
   }
@@ -277,6 +323,8 @@ object SpokenTextNormalizer {
     text = fixOcrCurrencyDotThousands(text)
     text = expandIndianShorthand(text, effectiveLocale)
     text = expandCurrencies(text, effectiveLocale)
+    text = expandYearRanges(text, effectiveLocale)
+    text = expandNumericRanges(text, effectiveLocale)
     text = expandPercentages(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
     text = expandShortDecades(text, effectiveLocale)
@@ -285,9 +333,7 @@ object SpokenTextNormalizer {
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
     text = expandOrdinals(text, effectiveLocale)
-    text = expandYearRanges(text, effectiveLocale)
-    text = expandNumericRanges(text, effectiveLocale)
-    text = separateAlphanumericTokens(text)
+    text = separateAlphanumericTokens(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
     text = normalizeDialoguePauses(text)
@@ -353,9 +399,36 @@ object SpokenTextNormalizer {
     return text
   }
 
-  private fun separateAlphanumericTokens(input: String): String {
-    val splitRight = wordHyphenDigitRegex.replace(input, "$1 $2")
-    return digitHyphenWordRegex.replace(splitRight, "$1 $2")
+  private fun separateAlphanumericTokens(input: String, locale: Locale): String {
+    // Expand safe standalone numeric suffixes (10k, 5M, 2B) before splitting letter/digit boundaries.
+    val withSuffixes =
+      standaloneNumericSuffixRegex.replace(input) { match ->
+        val isNegative = match.groupValues[1].isNotEmpty()
+        val wholeRaw = match.groupValues[2].replace(",", "")
+        val fracRaw = match.groupValues[3]
+        val suffix = match.groupValues[4]
+        val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
+        val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
+        val numericText =
+          if (fracRaw.isNotEmpty()) formatDecimalDigits(wholeValue, fracRaw, locale)
+          else spellCardinal(wholeValue, locale)
+        "$negativePrefix$numericText ${scaleSuffixWord(suffix, locale)}"
+      }
+    // Protect chemical/format codes (CO2, H2O, MP3, 4G, N95, COVID-19) from awkward regex splitting.
+    val placeholders = ArrayList<String>()
+    val protected =
+      protectedCodeRegex.replace(withSuffixes) { match ->
+        val spoken = protectedCodeSpokenMap[match.value] ?: return@replace match.value
+        val token = "\u0000CODE_${placeholders.size}\u0000"
+        placeholders.add(spoken)
+        token
+      }
+    val splitRight = wordHyphenDigitRegex.replace(protected, "$1 $2")
+    var result = digitHyphenWordRegex.replace(splitRight, "$1 $2")
+    for (i in placeholders.indices) {
+      result = result.replace("\u0000CODE_$i\u0000", placeholders[i])
+    }
+    return result
   }
 
   /**
@@ -451,7 +524,7 @@ object SpokenTextNormalizer {
     text = kmPerHourRegex.replace(text, if (isHindi) "किलोमीटर प्रति घंटा" else "kilometers per hour")
     text = mPerSecRegex.replace(text, if (isHindi) "मीटर प्रति सेकंड" else "meters per second")
     text = kmPerLiterRegex.replace(text, if (isHindi) "किलोमीटर प्रति लीटर" else "kilometers per liter")
-    text = rupeesPerKgRegex.replace(text, if (isHindi) "रुपये प्रति किलोग्राम" else "rupees per kg")
+    text = rupeesPerKgRegex.replace(text, if (isHindi) "रुपये प्रति किलोग्राम" else "rupees per kilogram")
     text = yearPairSlashRegex.replace(text, "$1, $2")
     text =
       fractionSlashRegex.replace(text) { match ->
@@ -644,7 +717,17 @@ object SpokenTextNormalizer {
         val isNegative = match.groupValues[1].isNotEmpty()
         val wholeRaw = match.groupValues[2].replace(",", "")
         val fracRaw = match.groupValues[3]
-        val unitToken = match.groupValues[4].lowercase(Locale.ROOT).trimEnd('.')
+        val rawUnit = match.groupValues[4]
+        val unitToken = rawUnit.lowercase(Locale.ROOT).trimEnd('.')
+        if (unitToken == "l") {
+          // Guard bare "L" so liquid/volume measures like "2 L" or "1.5 L" never speak "lakh".
+          val windowStart = (match.range.first - 60).coerceAtLeast(0)
+          val windowEnd = (match.range.last + 60).coerceAtMost(text.length)
+          val window = text.substring(windowStart, windowEnd)
+          if (liquidCueRegex.containsMatchIn(window) || !financeCueRegex.containsMatchIn(window)) {
+            return@replace match.value
+          }
+        }
         val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
         val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
         val numericText =
@@ -705,6 +788,25 @@ object SpokenTextNormalizer {
       if (!hasMeridiem && hour !in 0..23) return@replace match.value
 
       val hourSpoken = spellCardinal(hour, locale)
+      if (locale.language == "hi") {
+        val period =
+          when {
+            meridiemRaw.contains('a', ignoreCase = true) ->
+              if (hour == 12L || hour in 0L..3L) "रात " else "सुबह "
+            meridiemRaw.contains('p', ignoreCase = true) ->
+              when (hour) {
+                12L, 1L, 2L, 3L -> "दोपहर "
+                4L, 5L, 6L, 7L -> "शाम "
+                else -> "रात "
+              }
+            else -> ""
+          }
+        if (minute == 0L) {
+          return@replace "$period$hourSpoken बजे"
+        }
+        val minuteSpokenHi = spellCardinal(minute, locale)
+        return@replace "$period$hourSpoken बजकर $minuteSpokenHi मिनट"
+      }
       val minuteSpoken =
         when {
           minute == 0L -> ""
@@ -843,6 +945,7 @@ object SpokenTextNormalizer {
         val trailing = trailingUrlPunctuationRegex.find(value)?.value.orEmpty()
         if (trailing == "." || trailing == "?" || trailing == "!") trailing else ""
       }
+    text = emptyLabeledUrlParensRegex.replace(text, "")
     text = emptyParensRegex.replace(text, "")
     text = citationRegex.replace(text, "")
     return text
@@ -862,7 +965,8 @@ object SpokenTextNormalizer {
 
   /**
    * Applies user-defined literal and regex pronunciation overrides safely.
-   * Literal rules are sorted longest-first with word boundaries; invalid user regexes are ignored.
+   * Literal rules are sorted longest-first with Unicode-aware word boundaries (including Devanagari
+   * combining marks); invalid or runaway user regexes are safely skipped without spawning threads.
    */
   fun applyPronunciationRules(
     input: String,
@@ -877,9 +981,17 @@ object SpokenTextNormalizer {
     for (rule in literalRules) {
       val term = rule.pattern
       val startBoundary =
-        if (term.first().isLetterOrDigit() || term.first() == '_') """(?<!\w)""" else """(?<!\S)"""
+        if (unicodeWordCharRegex.matches(term.first().toString())) {
+          """(?<![\p{L}\p{M}\p{N}_])"""
+        } else {
+          """(?<!\S)"""
+        }
       val endBoundary =
-        if (term.last().isLetterOrDigit() || term.last() == '_') """(?!\w)""" else """(?!\S)"""
+        if (unicodeWordCharRegex.matches(term.last().toString())) {
+          """(?![\p{L}\p{M}\p{N}_])"""
+        } else {
+          """(?!\S)"""
+        }
       val pattern = Regex(startBoundary + Regex.escape(term) + endBoundary)
       text = pattern.replace(text) { Regex.escapeReplacement(rule.replacement) }
     }
@@ -887,15 +999,56 @@ object SpokenTextNormalizer {
     for (rule in rules) {
       if (!rule.isRegex || rule.pattern.isBlank() || rule.pattern.length > MAX_USER_REGEX_LENGTH) continue
       val compiled = runCatching { Regex(rule.pattern) }.getOrNull() ?: continue
+      val budget = RegexBudget(MAX_USER_REGEX_STEPS, MAX_USER_REGEX_NANOS)
       text =
-        runCatching {
-          compiled.replace(text) { match ->
+        try {
+          compiled.replace(BudgetCharSequence(text, budget)) { match ->
             expandSafeRegexReplacement(rule.replacement, match)
           }
-        }.getOrDefault(text)
+        } catch (_: RegexBudgetExceededException) {
+          text
+        } catch (_: RuntimeException) {
+          text
+        }
     }
 
     return text
+  }
+
+  private class RegexBudgetExceededException : RuntimeException()
+
+  private class RegexBudget(
+    private val maxSteps: Int,
+    private val maxNanos: Long,
+  ) {
+    private val startNanos = System.nanoTime()
+    private var steps = 0
+
+    fun tick() {
+      steps++
+      if (steps > maxSteps) throw RegexBudgetExceededException()
+      if ((steps and 0xFFF) == 0 && System.nanoTime() - startNanos > maxNanos) {
+        throw RegexBudgetExceededException()
+      }
+    }
+  }
+
+  private class BudgetCharSequence(
+    private val delegate: CharSequence,
+    private val budget: RegexBudget,
+  ) : CharSequence {
+    override val length: Int
+      get() = delegate.length
+
+    override fun get(index: Int): Char {
+      budget.tick()
+      return delegate[index]
+    }
+
+    override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+      BudgetCharSequence(delegate.subSequence(startIndex, endIndex), budget)
+
+    override fun toString(): String = delegate.toString()
   }
 
   private fun expandSafeRegexReplacement(
@@ -1081,7 +1234,8 @@ object SpokenTextNormalizer {
     return numericRangeRegex.replace(input) { match ->
       val left = expandPlainNumberToken(match.groupValues[1], locale)
       val right = expandPlainNumberToken(match.groupValues[2], locale)
-      "$left ${toRangeWord(locale)} $right"
+      val percentSuffix = if (match.groupValues[3].isNotEmpty()) " ${percentWord(locale)}" else ""
+      "$left ${toRangeWord(locale)} $right$percentSuffix"
     }
   }
 
@@ -1321,9 +1475,10 @@ object SpokenTextNormalizer {
   }
 
   private fun scaleSuffixWord(suffix: String, locale: Locale): String {
+    val upper = suffix.uppercase(Locale.ROOT)
     return when (locale.language) {
       "hi" ->
-        when (suffix) {
+        when (upper) {
           "K" -> "हज़ार"
           "M" -> "मिलियन"
           "B" -> "बिलियन"
@@ -1331,7 +1486,7 @@ object SpokenTextNormalizer {
           else -> ""
         }
       else ->
-        when (suffix) {
+        when (upper) {
           "K" -> "thousand"
           "M" -> "million"
           "B" -> "billion"

@@ -54,7 +54,7 @@ class SpokenTextNormalizerTest {
       "Dr. Smith et al. [14, 15] compared A vs. B, e.g., apples, oranges, etc. [1]. See [report](https://example.com/a) and https://example.org."
     val result = SpokenTextNormalizer.normalize(input, Locale.US)
 
-    assertTrue(result, result.contains("Doctor Smith and others compared A versus B, for example apples, oranges, et cetera."))
+    assertTrue(result, result.contains("Doctor Smith and others compared A versus B, for example, apples, oranges, et cetera."))
     assertTrue(result, result.contains("See report and."))
     assertFalse(result, result.contains("[14"))
     assertFalse(result, result.contains("https://"))

@@ -95,6 +95,9 @@ class KokoroOrtEngine(
   val englishLexiconSize: Int
     get() = nativeMutex.withLock { cachedEnglishLexicon.size }
 
+  val englishLexicon: Map<String, String>
+    get() = nativeMutex.withLock { cachedEnglishLexicon }
+
   val activeNumThreads: Int
     get() = nativeMutex.withLock { activeThreads }
 

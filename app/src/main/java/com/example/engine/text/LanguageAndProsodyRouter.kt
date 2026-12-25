@@ -55,22 +55,27 @@ object LanguageAndProsodyRouter {
   private val protectedAbbreviations =
     TextCleanupHelper.protectedAbbrevSet +
       setOf(
-        "u.s.", "u.k.", "inc.", "ltd.", "co.", "corp.", "rev.", "gen.", "col.",
-        "lt.", "sgt.", "capt.", "gov.", "sen.", "rep.", "pres.",
+        "u.s.", "u.k.", "inc.", "ltd.", "pvt.", "co.", "corp.", "rev.", "gen.", "col.",
+        "lt.", "sgt.", "capt.", "gov.", "sen.", "rep.", "pres.", "maj.", "adm.", "hon.",
+        "adv.", "ed.", "est.", "govt.", "assoc.", "univ.", "intl.", "misc.", "ref.", "nos.",
+        "p.a.", "w.r.t.", "a.k.a.", "viz.", "cf.", "op.", "cit.",
+        "smt.", "shri.", "kum.", "pt.", "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.",
         "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
         // Hindi / Indian abbreviations
         "श्री.", "डॉ.", "प्रो.", "ई.", "रु.", "पृ.", "सं.", "कि.मी.", "से.मी.", "मि.ली.",
+        "क्र.", "उदा.", "स्व.", "ई.पू.", "पं.", "श्रीमती.", "सुश्री.", "दि.", "ता.", "मि.",
+        "ग्रा.", "कि.ग्रा.", "पृ.सं.", "अनु.",
       )
 
   private val singleInitialRegex = Regex("""^[A-Z]\.$""")
   private val numberedListPrefixRegex = Regex("""^\s*\d+\.$""")
 
-  // Inline prosody spans: quoted dialogue ("..." / “...”) or parenthetical remarks (...).
+  // Inline prosody spans: quoted dialogue ("..." / “...” / ‘...’) or parenthetical remarks (...).
   // Opening quotes must follow start/opening punctuation; closing quotes cannot follow whitespace
-  // so an unclosed quote earlier on a line never swallows unrelated narration.
+  // so contractions (don’t, it’s) and unclosed quotes never swallow unrelated narration.
   private val inlineSpanRegex =
     Regex(
-      """(?:^|(?<=[\s(\[—–:,;]))(?:"[^"\n]*[^\s"\n]"|\u201C[^\u201D\n]*[^\s\u201D\n]\u201D|\([^()\n]{3,}\))(?=$|[\s.,;:!?)\]—–])""",
+      """(?:^|(?<=[\s(\[—–:,;]))(?:"[^"\n]*[^\s"\n]"|\u201C[^\u201D\n]*[^\s\u201D\n]\u201D|\u2018(?:[^\u2019\n]|(?<=[A-Za-z])\u2019(?=[A-Za-z]))*[^\s\u2019\n]\u2019|\([^()\n]{3,}\))(?=$|[\s.,;:!?)\]—–])""",
     )
 
   private val clauseSplitDelimiters = charArrayOf(',', ';', ':', '—', '–')
@@ -333,7 +338,8 @@ object LanguageAndProsodyRouter {
       val token = match.value.trim()
       val isQuote =
         (token.startsWith('"') && token.endsWith('"')) ||
-          (token.startsWith('\u201C') && token.endsWith('\u201D'))
+          (token.startsWith('\u201C') && token.endsWith('\u201D')) ||
+          (token.startsWith('\u2018') && token.endsWith('\u2019'))
       val inner = if (token.length >= 2) token.substring(1, token.length - 1).trim() else ""
 
       if (inner.isNotEmpty()) {

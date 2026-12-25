@@ -552,7 +552,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
           if (HindiDevanagariG2p.containsDevanagari(finalText)) {
             SpokenTextNormalizer.cleanForSystemTts(finalText)
           } else {
-            SpokenTextNormalizer.normalize(finalText)
+            SpokenTextNormalizer.normalize(finalText, preserveQuotes = true)
           }
         val chunks = LanguageAndProsodyRouter.route(preparedText)
         if (chunks.isEmpty()) {
@@ -787,7 +787,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       if (HindiDevanagariG2p.containsDevanagari(nonBlankText)) {
         SpokenTextNormalizer.cleanForSystemTts(nonBlankText)
       } else {
-        SpokenTextNormalizer.normalize(nonBlankText)
+        SpokenTextNormalizer.normalize(nonBlankText, preserveQuotes = true)
       }
     val chunks = LanguageAndProsodyRouter.route(preparedText)
     if (chunks.isEmpty()) {
@@ -833,7 +833,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       if (HindiDevanagariG2p.containsDevanagari(rawText)) {
         SpokenTextNormalizer.cleanForSystemTts(rawText)
       } else {
-        SpokenTextNormalizer.normalize(rawText)
+        SpokenTextNormalizer.normalize(rawText, preserveQuotes = true)
       }
     val chunks = LanguageAndProsodyRouter.route(preparedText)
     val encodedSentences = SpeechChunkCodec.encode(chunks)

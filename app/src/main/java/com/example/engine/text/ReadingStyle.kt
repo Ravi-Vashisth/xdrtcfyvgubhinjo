@@ -247,40 +247,46 @@ object ReadingStyleEngine {
    * Computes style-aware trailing silence pause (ms) based on chunk structural metadata.
    */
   fun resolvePostPauseMs(style: ReadingStyle, chunk: SpeechChunk): Long {
-    val effective = if (style == ReadingStyle.AUTO) ReadingStyle.NARRATOR else style
-    return when (effective) {
-      ReadingStyle.STORYTELLER ->
-        when {
-          chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
-          chunk.isParagraphEnd -> 620L
-          chunk.voiceRole == VoiceRole.DIALOGUE -> 550L
-          else -> 260L
-        }
-      ReadingStyle.STUDY_TUTOR ->
-        when {
-          chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
-          chunk.isParagraphEnd -> 680L
-          else -> 480L
-        }
-      ReadingStyle.BEDTIME_CALM ->
-        when {
-          chunk.isSceneOrChapterBreak || chunk.isHeading -> 1100L
-          chunk.isParagraphEnd -> 780L
-          else -> 550L
-        }
-      ReadingStyle.REPORTER ->
-        when {
-          chunk.isSceneOrChapterBreak || chunk.isHeading -> 520L
-          chunk.isParagraphEnd -> 340L
-          else -> 180L
-        }
-      ReadingStyle.NARRATOR, ReadingStyle.AUTO ->
-        when {
-          chunk.isSceneOrChapterBreak || chunk.isHeading -> effective.headingOrScenePauseMs
-          chunk.isParagraphEnd -> effective.paragraphPauseMs
-          chunk.voiceRole == VoiceRole.DIALOGUE -> effective.sentencePauseMs + 60L
-          else -> effective.sentencePauseMs
-        }
+    // Preserve intentional sub-chunk clause pauses (e.g., 120 ms comma/colon splits) and long scene breaks (e.g., 1100 ms).
+    if (!chunk.isHeading && !chunk.isSceneOrChapterBreak && chunk.postPauseMs in 1L..160L) {
+      return chunk.postPauseMs
     }
+    val effective = if (style == ReadingStyle.AUTO) ReadingStyle.NARRATOR else style
+    val stylePause =
+      when (effective) {
+        ReadingStyle.STORYTELLER ->
+          when {
+            chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
+            chunk.isParagraphEnd -> 620L
+            chunk.voiceRole == VoiceRole.DIALOGUE -> 550L
+            else -> 260L
+          }
+        ReadingStyle.STUDY_TUTOR ->
+          when {
+            chunk.isSceneOrChapterBreak || chunk.isHeading -> 850L
+            chunk.isParagraphEnd -> 680L
+            else -> 480L
+          }
+        ReadingStyle.BEDTIME_CALM ->
+          when {
+            chunk.isSceneOrChapterBreak || chunk.isHeading -> 1100L
+            chunk.isParagraphEnd -> 780L
+            else -> 550L
+          }
+        ReadingStyle.REPORTER ->
+          when {
+            chunk.isSceneOrChapterBreak || chunk.isHeading -> 520L
+            chunk.isParagraphEnd -> 340L
+            else -> 180L
+          }
+        ReadingStyle.NARRATOR, ReadingStyle.AUTO ->
+          when {
+            chunk.isSceneOrChapterBreak || chunk.isHeading -> effective.headingOrScenePauseMs
+            chunk.isParagraphEnd -> effective.paragraphPauseMs
+            chunk.voiceRole == VoiceRole.DIALOGUE -> effective.sentencePauseMs + 60L
+            else -> effective.sentencePauseMs
+          }
+      }
+    return if (chunk.postPauseMs >= 900L) maxOf(stylePause, chunk.postPauseMs) else stylePause
   }
 }

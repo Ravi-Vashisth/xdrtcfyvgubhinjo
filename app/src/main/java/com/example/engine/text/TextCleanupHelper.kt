@@ -35,8 +35,14 @@ object TextCleanupHelper {
     setOf(
       "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
       "vs.", "e.g.", "i.e.", "etc.", "fig.", "figs.", "eq.", "eqs.",
-      "ch.", "pp.", "p.", "no.", "vol.", "dept.", "approx.",
-      "sec.", "art.", "para.", "cl.",
+      "ch.", "pp.", "p.", "no.", "nos.", "vol.", "dept.", "approx.",
+      "sec.", "art.", "para.", "cl.", "pvt.", "ltd.", "ref.", "rev.",
+      "ed.", "est.", "govt.", "assoc.", "univ.", "intl.", "misc.",
+      "p.a.", "w.r.t.", "a.k.a.", "viz.", "cf.", "op.", "cit.",
+      "adv.", "hon.", "maj.", "adm.", "smt.", "shri.", "kum.", "pt.",
+      "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.",
+      "क्र.", "उदा.", "स्व.", "ई.पू.", "पं.", "श्रीमती.", "सुश्री.",
+      "दि.", "ता.", "मि.", "ग्रा.", "कि.ग्रा.", "पृ.सं.", "अनु.",
     )
 
   private fun endsWithHeadingDisqualifier(line: String): Boolean =

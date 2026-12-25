@@ -33,7 +33,33 @@ object EnglishOovG2p {
   private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\u2019\-][A-Za-z0-9]+)*""")
   private val alphaDigitBoundaryRegex = Regex("""(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])""")
   private val uppercaseShortAcronymRegex = Regex("""^[A-Z]{2,5}$""")
+  private val pluralOrPossessiveAcronymRegex = Regex("""^([A-Z]{2,5})('s|s)$""")
   private val uppercaseConsonantAcronymRegex = Regex("""^[B-DF-HJ-NP-TV-XZ]{6,12}$""")
+
+  private val alwaysAcronymInMixedCase = setOf("US", "WHO", "IT", "AM", "PM")
+  private val stateOrCommaAcronymInMixedCase = setOf("IN", "ON", "OR", "NO")
+
+  private val knownAcronymIpa: Map<String, String> =
+    mapOf(
+      "unesco" to "juːnɛskoʊ",
+      "unicef" to "juːnɪsɛf",
+      "covid" to "koʊvɪd",
+      "aadhaar" to "ɑːdɑːr",
+      "isro" to "ɪsroʊ",
+      "asean" to "ɑːsiɑːn",
+      "opec" to "oʊpɛk",
+      "nato" to "neɪtoʊ",
+      "nasa" to "næsə",
+      "brics" to "brɪks",
+      "saarc" to "sɑːrk",
+      "sebi" to "sɛbi",
+      "niti" to "niːti",
+      "swot" to "swɒt",
+      "fema" to "fiːmə",
+      "laser" to "leɪzər",
+      "radar" to "reɪdɑːr",
+      "scuba" to "skuːbə",
+    )
 
   private val digitWords: Map<Char, String> =
     mapOf(
@@ -207,15 +233,25 @@ object EnglishOovG2p {
     val ipaBuilder = StringBuilder(text.length * 2)
     var cursor = 0
 
-    for (match in wordTokenRegex.findAll(text)) {
-      if (match.range.first > cursor) {
-        val gap = text.substring(cursor, match.range.first)
+    val matches = wordTokenRegex.findAll(text).toList()
+    val isAllCapsContext = isAllCapsText(matches)
+
+    for ((idx, match) in matches.withIndex()) {
+      val gap = if (match.range.first > cursor) text.substring(cursor, match.range.first) else ""
+      if (gap.isNotEmpty()) {
         rewrittenBuilder.append(gap)
         appendPunctuationGap(gap, ipaBuilder)
       }
 
       val token = match.value
-      val resolved = resolveToken(token, lexicon)
+      val precededByCommaOrColon = gap.trimEnd().endsWith(',') || gap.trimEnd().endsWith(':')
+      val resolved =
+        resolveToken(
+          token = token,
+          lexicon = lexicon,
+          isAllCapsContext = isAllCapsContext,
+          precededByCommaOrColon = precededByCommaOrColon && idx > 0,
+        )
       rewrittenBuilder.append(resolved.nativeText)
       if (!resolved.allNative) {
         hasOov = true
@@ -293,9 +329,74 @@ object EnglishOovG2p {
     val allNative: Boolean,
   )
 
+  private fun isAllCapsText(matches: List<MatchResult>): Boolean {
+    var alphaTokens = 0
+    var allCapsTokens = 0
+    for (match in matches) {
+      val token = match.value
+      var hasLetter = false
+      var hasLower = false
+      for (ch in token) {
+        if (ch.isLetter()) {
+          hasLetter = true
+          if (ch.isLowerCase()) {
+            hasLower = true
+            break
+          }
+        }
+      }
+      if (hasLetter) {
+        alphaTokens++
+        if (!hasLower) allCapsTokens++
+      }
+    }
+    return alphaTokens >= 2 && allCapsTokens * 4 >= alphaTokens * 3
+  }
+
+  private fun resolveSpelledAcronym(
+    baseUpper: String,
+    suffix: String,
+    lexicon: Map<String, String>,
+  ): TokenResolution {
+    val letters = baseUpper.map { it.lowercaseChar() }
+    val spacedNative = baseUpper.toCharArray().joinToString(" ") + suffix
+    var allLettersInLexicon = suffix.isEmpty()
+    val letterIpas =
+      letters.map { ch ->
+        val lex = lexicon[ch.toString()]
+        if (lex != null) {
+          lex
+        } else {
+          allLettersInLexicon = false
+          letterNamesIpa[ch] ?: ch.toString()
+        }
+      }
+    val ipaJoined =
+      if (suffix.isEmpty()) {
+        letterIpas.joinToString(" ")
+      } else {
+        val lastChar = baseUpper.last()
+        val sibilantSuffix =
+          when (lastChar) {
+            'S', 'X', 'H' -> "ɪz"
+            'F' -> "s"
+            else -> "z"
+          }
+        val prefix = if (letterIpas.size > 1) letterIpas.dropLast(1).joinToString(" ") + " " else ""
+        prefix + letterIpas.last() + sibilantSuffix
+      }
+    return TokenResolution(
+      nativeText = spacedNative,
+      ipa = ipaJoined,
+      allNative = allLettersInLexicon,
+    )
+  }
+
   private fun resolveToken(
     token: String,
     lexicon: Map<String, String>,
+    isAllCapsContext: Boolean = false,
+    precededByCommaOrColon: Boolean = false,
   ): TokenResolution {
     if (token.all { it.isDigit() }) {
       return resolveDigitRun(token, lexicon)
@@ -303,6 +404,35 @@ object EnglishOovG2p {
 
     val normalizedToken = if ('\u2019' in token) token.replace('\u2019', '\'') else token
     val lower = normalizedToken.lowercase(Locale.ROOT)
+
+    // 0. Context-safe ambiguous ALL-CAPS acronyms (avoid breaking ALL-CAPS headings like "IN THE BEGINNING")
+    if (!isAllCapsContext) {
+      if (normalizedToken in alwaysAcronymInMixedCase ||
+        (precededByCommaOrColon && normalizedToken in stateOrCommaAcronymInMixedCase)
+      ) {
+        return resolveSpelledAcronym(normalizedToken, suffix = "", lexicon = lexicon)
+      }
+    }
+
+    // 0b. Verified acronym words (UNESCO, UNICEF, COVID, AADHAAR, ISRO, etc.)
+    if (normalizedToken.length >= 4 && normalizedToken.all { it.isUpperCase() }) {
+      knownAcronymIpa[lower]?.let { acronymIpa ->
+        val lexHit = lexicon[lower]
+        return if (lexHit != null) {
+          TokenResolution(normalizedToken, lexHit, allNative = true)
+        } else {
+          TokenResolution(normalizedToken, acronymIpa, allNative = false)
+        }
+      }
+    }
+
+    // 0c. Plural or possessive uppercase acronyms (NRIs, PDFs, ATMs, UPI's, RBI's, CEO's)
+    pluralOrPossessiveAcronymRegex.matchEntire(normalizedToken)?.let { pluralMatch ->
+      val base = pluralMatch.groupValues[1]
+      val suffix = pluralMatch.groupValues[2]
+      return resolveSpelledAcronym(base, suffix = suffix, lexicon = lexicon)
+    }
+
     // 1. Direct lexicon hit
     lexicon[lower]?.let { return TokenResolution(normalizedToken, it, allNative = true) }
 
@@ -311,26 +441,14 @@ object EnglishOovG2p {
       return TokenResolution(usWord, usIpa, allNative = true)
     }
 
+    // 2b. Known acronym word fallback for mixed-case/lowercase occurrences missing from lexicon
+    knownAcronymIpa[lower]?.let { acronymIpa ->
+      return TokenResolution(normalizedToken, acronymIpa, allNative = false)
+    }
+
     // 3. Uppercase acronym (2..5 letters, or >5 strictly vowel-less consonants) -> spaced letters
     if (uppercaseShortAcronymRegex.matches(normalizedToken) || uppercaseConsonantAcronymRegex.matches(normalizedToken)) {
-      val letters = normalizedToken.map { it.lowercaseChar() }
-      val spacedNative = normalizedToken.toCharArray().joinToString(" ")
-      var allLettersInLexicon = true
-      val letterIpas =
-        letters.map { ch ->
-          val lex = lexicon[ch.toString()]
-          if (lex != null) {
-            lex
-          } else {
-            allLettersInLexicon = false
-            letterNamesIpa[ch] ?: ch.toString()
-          }
-        }
-      return TokenResolution(
-        nativeText = spacedNative,
-        ipa = letterIpas.joinToString(" "),
-        allNative = allLettersInLexicon,
-      )
+      return resolveSpelledAcronym(normalizedToken, suffix = "", lexicon = lexicon)
     }
 
     // 4. Hyphenated compound (e.g., well-known -> well known, ChatGPT-5 -> ChatGPT five)

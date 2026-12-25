@@ -408,6 +408,20 @@ object HindiDevanagariG2p {
         sb.appendCodePoint(cp)
         continue
       }
+      // Preserve nasalization before ʋ/v (→ m) and sibilants/ɦ/h/j (→ n) when tokens.txt lacks U+0303.
+      if (cp == '\u0303'.code) {
+        val nextBase = nextSignificantIpaChar(ipa, i)
+        val nasalReplacement =
+          when (nextBase) {
+            'ʋ', 'v', 'p', 'b', 'm', 'f' -> 'm'
+            'ʃ', 'ʂ', 's', 'ɦ', 'h', 'j' -> 'n'
+            else -> null
+          }
+        if (nasalReplacement != null && nasalReplacement.code in supportedCodepoints) {
+          sb.append(nasalReplacement)
+          continue
+        }
+      }
       val mapped = ipaFallbacks[cp] ?: secondaryFallbacks[cp]
       if (mapped != null) {
         var j = 0
@@ -430,6 +444,18 @@ object HindiDevanagariG2p {
     return sb.toString().trim().replace(Regex("""\s{2,}"""), " ")
   }
 
+  private fun nextSignificantIpaChar(ipa: String, fromIndex: Int): Char? {
+    var idx = fromIndex
+    while (idx < ipa.length) {
+      val ch = ipa[idx]
+      if (ch != 'ː' && ch != '\u032A' && ch != '\u02B1') {
+        return ch
+      }
+      idx++
+    }
+    return null
+  }
+
   /**
    * Converts Hindi text into chunked Unicode codepoint arrays strictly under [maxCodepoints]
    * (default 299), splitting cleanly at word/punctuation boundaries.
@@ -438,8 +464,9 @@ object HindiDevanagariG2p {
     text: String,
     supportedCodepoints: Set<Int>? = null,
     maxCodepoints: Int = MAX_PHONEME_CODEPOINTS,
+    englishLexicon: Map<String, String> = emptyMap(),
   ): List<IntArray> {
-    val ipa = toIpa(text, supportedCodepoints)
+    val ipa = toIpa(text, supportedCodepoints, englishLexicon = englishLexicon)
     if (ipa.isBlank()) return emptyList()
     val limit = maxCodepoints.coerceIn(16, MAX_PHONEME_CODEPOINTS)
     val allPoints = toCodepointArray(ipa)

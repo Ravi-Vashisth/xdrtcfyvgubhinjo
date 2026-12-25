@@ -572,7 +572,7 @@ private fun FolioVoiceAppShell(
                 if (HindiDevanagariG2p.containsDevanagari(fallbackText)) {
                   SpokenTextNormalizer.cleanForSystemTts(fallbackText)
                 } else {
-                  SpokenTextNormalizer.normalize(fallbackText)
+                  SpokenTextNormalizer.normalize(fallbackText, preserveQuotes = true)
                 }
               LanguageAndProsodyRouter.route(prepared)
             }
@@ -1031,7 +1031,7 @@ private suspend fun loadDocumentChunks(
       if (HindiDevanagariG2p.containsDevanagari(safeText)) {
         SpokenTextNormalizer.cleanForSystemTts(safeText)
       } else {
-        SpokenTextNormalizer.normalize(safeText)
+        SpokenTextNormalizer.normalize(safeText, preserveQuotes = true)
       }
     val chunks =
       LanguageAndProsodyRouter.route(prepared).ifEmpty {
