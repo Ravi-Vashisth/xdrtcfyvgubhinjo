@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackState
 import java.io.File
 import java.io.FileOutputStream
@@ -93,12 +94,28 @@ object SessionTraceLogger {
     if (enabled) {
       isEnabled = true
       val ctx = appContext
-      val header = buildSessionHeader(ctx, activeVoicePackLabel)
-      enqueueWrite(header)
+      enqueueTask {
+        val resolvedLabel = resolveVoicePackLabelForHeader(ctx, activeVoicePackLabel)
+        val header = buildSessionHeader(ctx, resolvedLabel)
+        val targetFile = getLogFile(ctx) ?: return@enqueueTask
+        synchronized(fileLock) {
+          writeBytesLocked(targetFile, header)
+        }
+      }
     } else {
       val line = formatLogLine(System.currentTimeMillis(), "UI", "trace_session_stopped")
       enqueueWrite(line + "\n")
       isEnabled = false
+    }
+  }
+
+  private fun resolveVoicePackLabelForHeader(context: Context?, currentLabel: String): String {
+    if (context == null) return currentLabel
+    if (currentLabel != "unknown" && currentLabel != "not_installed") return currentLabel
+    return if (runCatching { ModelDownloadWorker.isKokoroInstalled(context) }.getOrDefault(false)) {
+      "ready(disk_verified)".also { activeVoicePackLabel = it }
+    } else {
+      currentLabel
     }
   }
 
@@ -194,11 +211,12 @@ object SessionTraceLogger {
     audioMs: Long,
     rtf: Float?,
     cacheStatus: String,
+    event: String = "synth",
   ) {
     if (!isEnabled) return
     enqueueLine(
       "TTS",
-      "synth",
+      event,
       "chunk" to chunkIndex,
       "voice" to (voiceId ?: "default"),
       "style" to (style ?: "AUTO"),

@@ -319,7 +319,7 @@ class VoiceEngineRouter(
           voiceId = voiceOverride?.name ?: if (hasDevanagari) "sys:hi-IN" else "sys:en-US",
           style = null,
           speed = null,
-          lang = if (hasDevanagari) "hi_sys" else "en_sys",
+          lang = if (hasDevanagari) "hi-IN" else "en-US",
           rawText = chunk.text,
           normalizedText = systemText.ifEmpty { preparedText },
           droppedChars = "",
@@ -329,6 +329,7 @@ class VoiceEngineRouter(
           audioMs = 0L,
           rtf = null,
           cacheStatus = "system_tts",
+          event = "synth_sys",
         )
       }
       return@withContext ttsFile
@@ -593,6 +594,10 @@ class VoiceEngineRouter(
     val sanitized =
       if (HindiDevanagariG2p.containsDevanagari(pronounced)) {
         pronounced
+      } else if (englishNeedsFullNormalizeRegex.containsMatchIn(pronounced)) {
+        SpokenTextNormalizer.normalize(pronounced, locale = Locale.US, preserveQuotes = false)
+          .ifEmpty { SpokenTextNormalizer.sanitizeForKokoro(pronounced) }
+          .ifEmpty { pronounced }
       } else {
         SpokenTextNormalizer.sanitizeForKokoro(pronounced).ifEmpty { pronounced }
       }
@@ -671,6 +676,7 @@ class VoiceEngineRouter(
           // Pass clean Devanagari/Hinglish directly to Android hi-IN TTS as one natural phrase.
           val cleanRun = SpokenTextNormalizer.cleanForSystemTts(run.text)
           val voiceOverride = pickSystemHindiVoice(speakerId, genderHint)
+          val synthStartMs = System.currentTimeMillis()
           val pcm =
             synthesizeAndroidTtsPcm(
               text = cleanRun.ifEmpty { run.text },
@@ -682,6 +688,26 @@ class VoiceEngineRouter(
               isSessionActive = isSessionActive,
               padShortStandalone = !isMultiRun,
             ) ?: continue
+          if (SessionTraceLogger.isEnabled) {
+            val audioMs = (pcm.size.toLong() * 1000L) / sampleRate.coerceAtLeast(1)
+            SessionTraceLogger.tts(
+              chunkIndex = index,
+              voiceId = voiceOverride?.name ?: "sys:hi-IN",
+              style = null,
+              speed = null,
+              lang = "hi-IN",
+              rawText = traceRunRaw,
+              normalizedText = cleanRun.ifEmpty { run.text },
+              droppedChars = "",
+              tokenCount = 0,
+              threads = null,
+              synthMs = (System.currentTimeMillis() - synthStartMs).coerceAtLeast(0L),
+              audioMs = audioMs,
+              rtf = null,
+              cacheStatus = "system_tts",
+              event = "synth_sys",
+            )
+          }
           val pauseBefore =
             when {
               segments.isEmpty() -> 0L
@@ -1047,6 +1073,10 @@ class VoiceEngineRouter(
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
     private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
+    private val englishNeedsFullNormalizeRegex =
+      Regex(
+        """(?i)(?:\b(?:p\.a|e\.g|i\.e|w\.r\.t|a\.k\.a|et\s+al|etc|viz|esp|misc|vs|pvt|ltd|inc|corp|govt|est|assoc|univ|intl|ref|rev|min|max|avg|dr|mr|mrs|ms|prof|sr|jr|figs?|eqs?|vol|approx|dept|ch|sec|art|para|cl|nos?|pp?|rs|fy)\b|\b(?:YoY|QoQ|MoM)\b|\d+\s*(?:hrs?|mins?|secs?|yrs?|mos|km|cm|mm|kg|mg|ml|ft|lbs?|oz|mph|kcal|cal|kbps|mbps|gbps|kb|mb|gb|tb|ghz|mhz|khz|hz|kwh|kw|mw|mah|bps|g|m|l)\b|\*\*|https?://|www\.)""",
+      )
     private val GOOGLE_HI_FEMALE_TOKENS = setOf("hia", "hic", "hie", "hin-a", "hin-c", "hin-e")
     private val GOOGLE_HI_MALE_TOKENS = setOf("hid", "hif", "hih", "hin-d", "hin-f", "hin-h")
   }

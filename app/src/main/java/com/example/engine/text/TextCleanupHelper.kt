@@ -11,10 +11,10 @@ object TextCleanupHelper {
   const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
   const val TABLE_SPOKEN_CUE = "Data table skipped."
 
-  val hyphenBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
+  val hyphenBreakRegex = Regex("""([a-zA-Z]+)[-\u00AD][ \t]*\r?\n\s*([a-zA-Z]+)""")
   val standalonePageNumberRegex =
     Regex(
-      """(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-|\d{1,3}|\d{1,4}\s*\|\s*[^|\n]{1,60}|[^|\n]{1,60}\s*\|\s*\d{1,4})\s*$""",
+      """(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|[-–—]\s*\d{1,4}\s*[-–—]|\d{1,4}\s*[-–—]|[-–—]\s*\d{1,4}|\d{1,3}|\d{1,4}\s*\|\s*[^|\n]{1,60}|[^|\n]{1,60}\s*\|\s*\d{1,4})\s*$""",
     )
   val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
   val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
@@ -42,7 +42,7 @@ object TextCleanupHelper {
       "ed.", "est.", "govt.", "assoc.", "univ.", "intl.", "misc.",
       "p.a.", "w.r.t.", "a.k.a.", "viz.", "cf.", "op.", "cit.",
       "adv.", "hon.", "maj.", "adm.", "smt.", "shri.", "kum.", "pt.",
-      "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.",
+      "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.", "avg.", "min.", "max.",
       "क्र.", "उदा.", "स्व.", "ई.पू.", "पं.", "श्रीमती.", "सुश्री.",
       "दि.", "ता.", "मि.", "ग्रा.", "कि.ग्रा.", "पृ.सं.", "अनु.",
     )
@@ -166,7 +166,7 @@ object TextCleanupHelper {
 
       if (current.isEmpty()) {
         current.append(cleanedLine)
-      } else if (current.endsWith("-") && cleanedLine.firstOrNull()?.isLetter() == true) {
+      } else if ((current.endsWith("-") || current.endsWith("\u00AD")) && cleanedLine.firstOrNull()?.isLetter() == true) {
         val prevChar = current.getOrNull(current.length - 2)
         val nextFirst = cleanedLine.first()
         val isAsciiSplit =

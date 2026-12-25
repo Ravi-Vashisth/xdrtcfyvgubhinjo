@@ -310,6 +310,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         appendContiguousReadyItems(mediaItemIdAnchor = itemId, sessionId = currentSession)
       }
 
+      private var lastLoggedPlaybackStateLabel: String? = null
+
       override fun onPlaybackStateChanged(playbackState: Int) {
         if (SessionTraceLogger.isEnabled) {
           val stateLabel =
@@ -320,7 +322,10 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               Player.STATE_ENDED -> "ENDED"
               else -> playbackState.toString()
             }
-          SessionTraceLogger.play("state", "state" to stateLabel)
+          if (stateLabel != lastLoggedPlaybackStateLabel) {
+            lastLoggedPlaybackStateLabel = stateLabel
+            SessionTraceLogger.play("state", "state" to stateLabel)
+          }
         }
         if (playbackState == Player.STATE_ENDED && playWhenSynthesized) {
           val currentSession = activeSessionId.get()
@@ -1720,6 +1725,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         ttsEngineManager.numSpeakers.collect { count ->
           _uiState.update { it.copy(availableSpeakersCount = count) }
           SessionTraceLogger.setActiveVoicePackInfo(voicePackManager.state.value, count)
+        }
+      }
+      launch {
+        voicePackManager.state.collect { packState ->
+          SessionTraceLogger.setActiveVoicePackInfo(packState, ttsEngineManager.numSpeakers.value)
         }
       }
       launch {

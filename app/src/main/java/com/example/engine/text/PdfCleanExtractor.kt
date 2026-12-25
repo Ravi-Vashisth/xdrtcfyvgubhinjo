@@ -589,6 +589,7 @@ object PdfCleanExtractor {
   private class BaseRow(first: IndexedGlyph) {
     val baseGlyphs = mutableListOf(first)
     val attachedMarks = mutableListOf<IndexedGlyph>()
+    val spaceGlyphs = mutableListOf<PdfGlyph>()
     private val sortedYs = mutableListOf(first.glyph.yDirAdj)
     private val heights = mutableListOf<Float>().apply {
       if (first.glyph.heightDir > 0f) add(first.glyph.heightDir)
@@ -657,8 +658,21 @@ object PdfCleanExtractor {
         0f
       }
 
-    val indexed = glyphs.mapIndexedNotNull { idx, g ->
-      if (g.unicode.isBlank()) null else IndexedGlyph(g, idx)
+    val normalizedGlyphs =
+      glyphs.map { g ->
+        val clean = normalizeLigatures(g.unicode)
+        if (clean === g.unicode) g else g.copy(unicode = clean)
+      }
+    val indexed = mutableListOf<IndexedGlyph>()
+    val spaceGlyphs = mutableListOf<PdfGlyph>()
+    for ((idx, g) in normalizedGlyphs.withIndex()) {
+      if (g.unicode.isBlank()) {
+        if (g.widthDirAdj >= 0.5f || g.unicode.any { it == ' ' || it == '\u00A0' || it == '\u2002' || it == '\u2003' }) {
+          spaceGlyphs.add(g)
+        }
+      } else {
+        indexed.add(IndexedGlyph(g, idx))
+      }
     }
     if (indexed.isEmpty()) return emptyList()
 
@@ -702,6 +716,15 @@ object PdfCleanExtractor {
       val targetRow = findBestRowForMark(mark.glyph, rows, medianBaseHeight)
       targetRow?.attachedMarks?.add(mark)
     }
+    for (space in spaceGlyphs) {
+      val targetRow =
+        rows.minByOrNull { abs(it.anchorY() - space.yDirAdj) }
+          ?.takeIf { row ->
+            val refH = maxOf(row.medianHeight(medianBaseHeight), medianBaseHeight, space.fontSizeInPt, 8f)
+            abs(row.anchorY() - space.yDirAdj) <= maxOf(refH * 0.65f, 4f)
+          }
+      targetRow?.spaceGlyphs?.add(space)
+    }
 
     val segments = mutableListOf<TextSegment>()
     for (row in rows) {
@@ -737,7 +760,7 @@ object PdfCleanExtractor {
       }
 
       for (segClusters in rowSegments) {
-        val text = buildClusterSegmentText(segClusters, avgFontSize).trim()
+        val text = buildClusterSegmentText(segClusters, avgFontSize, row.spaceGlyphs).trim()
         if (text.isEmpty() || text.none { !isMarkChar(it) && Character.isLetterOrDigit(it) || it in "-–—*•" }) {
           continue
         }
@@ -926,12 +949,16 @@ object PdfCleanExtractor {
       var bestOverlapDist = Float.MAX_VALUE
       for (i in orderedBases.indices) {
         val b = orderedBases[i].glyph
+        if (mark.widthDirAdj <= 0.5f && b.xDirAdj < markCenter && markCenter <= b.xDirAdj + b.widthDirAdj + 0.1f) {
+          chosenIdx = i
+          break
+        }
         val bStart = b.xDirAdj - tol
         val bEnd = b.xDirAdj + b.widthDirAdj + tol
         if (markCenter in bStart..bEnd) {
           val bCenter = b.xDirAdj + b.widthDirAdj * 0.5f
           val d = abs(markCenter - bCenter)
-          if (d <= bestOverlapDist) {
+          if (d < bestOverlapDist) {
             bestOverlapDist = d
             chosenIdx = i
           }
@@ -982,7 +1009,11 @@ object PdfCleanExtractor {
     }
   }
 
-  private fun buildClusterSegmentText(clusters: List<GlyphCluster>, fallbackFontSize: Float): String {
+  private fun buildClusterSegmentText(
+    clusters: List<GlyphCluster>,
+    fallbackFontSize: Float,
+    rowSpaces: List<PdfGlyph> = emptyList(),
+  ): String {
     val sb = StringBuilder(clusters.size * 2 + 8)
     var prev: GlyphCluster? = null
     for (cluster in clusters) {
@@ -990,12 +1021,33 @@ object PdfCleanExtractor {
       if (text.isEmpty()) continue
       if (prev != null) {
         val gap = cluster.minX - prev.maxX
+        val hasExplicitSpace =
+          rowSpaces.isNotEmpty() &&
+            !prev.text.endsWith('\u094D') &&
+            gap >= -0.5f &&
+            rowSpaces.any { space ->
+              val sMid = space.xDirAdj + space.widthDirAdj * 0.5f
+              sMid >= prev.maxX - 1.0f && sMid <= cluster.minX + 1.0f
+            }
         val bothDevanagari =
           endsWithDevanagariChar(prev.text) && startsWithDevanagariChar(text)
-        val shouldJoinWithoutSpace =
-          bothDevanagari &&
-            (prev.text.endsWith('\u094D') || gap <= maxOf(fallbackFontSize * 0.22f, prev.widthOfSpace * 0.55f))
-        if (!shouldJoinWithoutSpace) {
+        if (hasExplicitSpace) {
+          if (!sb.endsWith(" ") && !text.startsWith(" ")) sb.append(' ')
+        } else if (bothDevanagari && prev.text.endsWith('\u094D')) {
+          // Keep virama conjuncts joined without inserting mid-word spaces.
+        } else if (bothDevanagari) {
+          // Real Devanagari PDFs often use narrow word gaps (0.15–0.22 em) and wide/missing widthOfSpace.
+          val devSpaceThreshold =
+            if (prev.widthOfSpace >= fallbackFontSize * 0.18f) {
+              minOf(prev.widthOfSpace * 0.45f, fallbackFontSize * 0.20f)
+                .coerceAtLeast(fallbackFontSize * 0.14f)
+            } else {
+              fallbackFontSize * 0.22f
+            }
+          if (gap > devSpaceThreshold && !sb.endsWith(" ") && !text.startsWith(" ")) {
+            sb.append(' ')
+          }
+        } else {
           val spaceThreshold =
             if (prev.widthOfSpace > 0f) {
               minOf(prev.widthOfSpace * 0.45f, fallbackFontSize * 0.3f)
@@ -1009,6 +1061,30 @@ object PdfCleanExtractor {
       }
       sb.append(text)
       prev = cluster
+    }
+    return sb.toString()
+  }
+
+  internal fun normalizeLigatures(text: String): String {
+    var hasLigature = false
+    for (ch in text) {
+      if (ch in '\uFB00'..'\uFB06') {
+        hasLigature = true
+        break
+      }
+    }
+    if (!hasLigature) return text
+    val sb = StringBuilder(text.length + 4)
+    for (ch in text) {
+      when (ch) {
+        '\uFB00' -> sb.append("ff")
+        '\uFB01' -> sb.append("fi")
+        '\uFB02' -> sb.append("fl")
+        '\uFB03' -> sb.append("ffi")
+        '\uFB04' -> sb.append("ffl")
+        '\uFB05', '\uFB06' -> sb.append("st")
+        else -> sb.append(ch)
+      }
     }
     return sb.toString()
   }
@@ -1164,6 +1240,26 @@ object PdfCleanExtractor {
   ): List<TextSegment> {
     if (pageWidth <= 0f) return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
 
+    // Avoid treating 3+ column visual tables (e.g. Quarter / Revenue / Growth) as 2-column prose.
+    val rowBands = mutableListOf<MutableList<TextSegment>>()
+    for (seg in segments.sortedBy { it.y }) {
+      val band = rowBands.lastOrNull()
+      if (band != null && abs(band.first().y - seg.y) <= 4.5f) {
+        band.add(seg)
+      } else {
+        rowBands.add(mutableListOf(seg))
+      }
+    }
+    val tableRowBands = rowBands.filter { it.size >= 3 }.toSet()
+    val hasVisualTable = tableRowBands.size >= 2
+    val proseCandidates =
+      if (hasVisualTable) {
+        val tableSegments = tableRowBands.flatten().toSet()
+        segments.filterNot { it in tableSegments }
+      } else {
+        segments
+      }
+
     val midX = pageWidth * 0.5f
     val gutterHalf = pageWidth * 0.03f
 
@@ -1171,7 +1267,7 @@ object PdfCleanExtractor {
     val right = mutableListOf<TextSegment>()
     val fullWidth = mutableListOf<TextSegment>()
 
-    for (seg in segments) {
+    for (seg in proseCandidates) {
       when {
         seg.maxX <= midX + gutterHalf -> left.add(seg)
         seg.minX >= midX - gutterHalf -> right.add(seg)
@@ -1181,7 +1277,7 @@ object PdfCleanExtractor {
 
     val substantialLeftCount = left.count { isSubstantialColumnSegment(it) }
     val substantialRightCount = right.count { isSubstantialColumnSegment(it) }
-    val isTwoColumn = substantialLeftCount >= 3 && substantialRightCount >= 3
+    val isTwoColumn = !hasVisualTable && substantialLeftCount >= 3 && substantialRightCount >= 3
     if (!isTwoColumn) {
       return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
     }

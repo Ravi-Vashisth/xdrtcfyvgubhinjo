@@ -48,7 +48,7 @@ object SpokenTextNormalizer {
   private val multiSpaceGapRegex by lazy { Regex("""\s{2,}""") }
 
   private val indianCommaGroupingRegex by lazy { Regex("""\b\d{1,2}(?:,\d{2})+,\d{3}\b""") }
-  private val westernMillionGroupingRegex by lazy { Regex("""^\d{1,3}(?:,\d{3}){2,}$""") }
+  private val westernMillionGroupingRegex by lazy { Regex("""^\d{1,3}(?:,\d{3})+$""") }
   private val indianRsCueRegex by lazy { Regex("""(?i)(?:\bRs\.(?!\w)|\bRs(?=\s+\d))""") }
 
   private val isoDateRegex by lazy { Regex("""\b(1\d{3}|20\d{2})-(0?[1-9]|1[0-2])-(0?[1-9]|[12]\d|3[01])\b""") }
@@ -223,8 +223,8 @@ object SpokenTextNormalizer {
     )
   }
   private val unicodeFractionRegex by lazy { Regex("""[½¼¾⅓⅔]""") }
-  private val lessThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*<\s*(?=[\w(\-+±])""") }
-  private val greaterThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*>\s*(?=[\w(\-+±])""") }
+  private val lessThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*<\s*(?=[\w(\-+±₹$€£¥])""") }
+  private val greaterThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*>\s*(?=[\w(\-+±₹$€£¥])""") }
   private val sqrtSymbolRegex by lazy { Regex("""√\s*""") }
   private val infinitySymbolRegex by lazy { Regex("""∞""") }
   private val piSymbolRegex by lazy { Regex("""π""") }
@@ -540,7 +540,18 @@ object SpokenTextNormalizer {
   }
 
   private fun stripMarkdownEmphasis(input: String): String {
-    var text = if (input.contains("**")) markdownBoldAsteriskRegex.replace(input, "$1") else input
+    var text =
+      if (input.contains("**")) {
+        markdownBoldAsteriskRegex.replace(input) { match ->
+          val before = input.getOrNull(match.range.first - 1)
+          val after = input.getOrNull(match.range.last + 1)
+          val lead = if (before != null && before.isLetterOrDigit()) " " else ""
+          val trail = if (after != null && after.isLetterOrDigit()) " " else ""
+          "$lead${match.groupValues[1]}$trail"
+        }
+      } else {
+        input
+      }
     if (text.contains("__")) {
       text = markdownBoldUnderscoreRegex.replace(text, "$1")
     }
@@ -1292,14 +1303,23 @@ object SpokenTextNormalizer {
     return multiSpaceNumericLines >= 2
   }
 
+  private val danglingUrlPrepositionRegex by lazy {
+    Regex("""(?i)\s+\b(?:at|on|via|from)\s*([.!?])""")
+  }
+
   private fun stripUrlsAndCitations(input: String): String {
     var text = markdownLinkRegex.replace(input) { match -> match.groupValues[1] }
+    var removedUrl = false
     text =
       urlRegex.replace(text) { match ->
+        removedUrl = true
         val value = match.value
         val trailing = trailingUrlPunctuationRegex.find(value)?.value.orEmpty()
         if (trailing == "." || trailing == "?" || trailing == "!") trailing else ""
       }
+    if (removedUrl) {
+      text = danglingUrlPrepositionRegex.replace(text, "$1")
+    }
     text = emptyLabeledUrlParensRegex.replace(text, "")
     text = emptyParensRegex.replace(text, "")
     text = citationRegex.replace(text, "")
@@ -1464,7 +1484,11 @@ object SpokenTextNormalizer {
       val wholeValue = wholeRaw.toLongOrNull() ?: return@replace match.value
       val negativePrefix = if (isNegative) "${minusWord(locale)} " else ""
       val useIndianGrouping =
-        shouldUseIndianEnglishNumbering(locale, rawWhole, preferIndian = symbol == "₹")
+        if (symbol == "₹") {
+          shouldUseIndianEnglishNumbering(locale, rawWhole, preferIndian = true)
+        } else {
+          locale.language == "en" && indianCommaGroupingRegex.matches(rawWhole)
+        }
 
       if (scaleSuffix.isNotEmpty()) {
         val scaleWord = scaleSuffixWord(scaleSuffix, locale)
@@ -1479,9 +1503,10 @@ object SpokenTextNormalizer {
       }
 
       val majorUnit = currencyUnit(symbol, wholeValue, locale)
+      val westernLocale = if (locale.language == "en") Locale.US else locale
       val majorSpoken =
         if (useIndianGrouping) spellIndianEnglishCardinal(wholeValue, locale)
-        else spellCardinal(wholeValue, locale)
+        else spellCardinal(wholeValue, westernLocale)
       val majorText = "$majorSpoken $majorUnit"
 
       if (fracRaw.isEmpty()) {
@@ -1630,7 +1655,8 @@ object SpokenTextNormalizer {
         } else if (shouldUseIndianEnglishNumbering(locale, rawWhole)) {
           spellIndianEnglishCardinal(wholeValue, locale)
         } else {
-          spellCardinal(wholeValue, locale)
+          val westernLocale = if (locale.language == "en") Locale.US else locale
+          spellCardinal(wholeValue, westernLocale)
         }
       "$leading$negativePrefix$spoken"
     }
