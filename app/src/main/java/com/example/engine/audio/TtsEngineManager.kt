@@ -3,6 +3,7 @@ package com.example.engine.audio
 import android.content.Context
 import android.util.Log
 import com.example.data.HindiVoiceEngine
+import com.example.data.MixedVoiceMode
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
 import com.example.engine.text.CastVoiceConfig
@@ -67,6 +68,9 @@ class TtsEngineManager(
 
   private val _hindiVoiceEngine = MutableStateFlow(HindiVoiceEngine.SYSTEM_HI_IN)
   val hindiVoiceEngine: StateFlow<HindiVoiceEngine> = _hindiVoiceEngine.asStateFlow()
+
+  private val _mixedVoiceMode = MutableStateFlow(MixedVoiceMode.SEPARATE)
+  val mixedVoiceMode: StateFlow<MixedVoiceMode> = _mixedVoiceMode.asStateFlow()
 
   val systemHindiVoiceStatus: StateFlow<SystemHindiVoiceStatus> = voiceRouter.systemHindiVoiceStatus
 
@@ -191,6 +195,19 @@ class TtsEngineManager(
     val changed = _hindiVoiceEngine.value != engine || voiceRouter.hindiVoiceEngine != engine
     _hindiVoiceEngine.value = engine
     voiceRouter.hindiVoiceEngine = engine
+    if (changed && invalidateQueued) {
+      notifySessionInvalidation(sessionId)
+    }
+  }
+
+  fun setMixedVoiceMode(
+    mode: MixedVoiceMode,
+    invalidateQueued: Boolean = true,
+    sessionId: Long? = null,
+  ) {
+    val changed = _mixedVoiceMode.value != mode || voiceRouter.mixedVoiceMode != mode
+    _mixedVoiceMode.value = mode
+    voiceRouter.mixedVoiceMode = mode
     if (changed && invalidateQueued) {
       notifySessionInvalidation(sessionId)
     }

@@ -32,6 +32,7 @@ import com.example.data.AudioBookmarkEntity
 import com.example.data.HindiVoiceEngine
 import com.example.data.LibraryRepository
 import com.example.data.ListenLogEntry
+import com.example.data.MixedVoiceMode
 import com.example.data.PronunciationRuleEntity
 import com.example.data.ReaderPreferences
 import com.example.data.VoicePackManager
@@ -97,6 +98,7 @@ data class ReaderUiState(
   val previewingCastRole: CastRole? = null,
   val previewingSpeakerId: Int? = null,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  val mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE,
   val systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
   val isCurrentDocHindi: Boolean = false,
   val isMissingOfflineHindiVoice: Boolean = false,
@@ -1198,6 +1200,28 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
   }
 
+  fun onMixedVoiceModeSelected(mode: MixedVoiceMode) {
+    val state = _uiState.value
+    if (state.mixedVoiceMode == mode) return
+    SessionTraceLogger.ui("mixed_voice_mode", "mode" to mode.name)
+    val wasPlaying = state.isPlaying || playWhenSynthesized
+    val newSessionId = advanceAndHardStopSession()
+    ttsEngineManager.setMixedVoiceMode(mode, invalidateQueued = true, sessionId = newSessionId)
+    _uiState.update {
+      it.copy(
+        mixedVoiceMode = mode,
+        isBuffering = wasPlaying && it.sentencesList.isNotEmpty(),
+      )
+    }
+    if (wasPlaying && state.sentencesList.isNotEmpty()) {
+      playWhenSynthesized = true
+      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { readerPreferences.setMixedVoiceMode(mode) }
+    }
+  }
+
   fun onRefreshSystemHindiVoices() {
     ttsEngineManager.refreshSystemHindiVoices()
   }
@@ -1745,6 +1769,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       launch {
         readerPreferences.prefsFlow.collect { prefs ->
           ttsEngineManager.setHindiVoiceEngine(prefs.hindiVoiceEngine, invalidateQueued = false)
+          ttsEngineManager.setMixedVoiceMode(prefs.mixedVoiceMode, invalidateQueued = false)
           latestListenLogByBook = prefs.listenLogByBook
           latestVoiceEqPreset = prefs.voiceEqPreset
           latestAmbienceMode = prefs.ambienceMode
@@ -1759,6 +1784,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           _uiState.update {
             it.copy(
               hindiVoiceEngine = prefs.hindiVoiceEngine,
+              mixedVoiceMode = prefs.mixedVoiceMode,
               studioVoiceBannerDismissed = prefs.studioVoiceBannerDismissed,
               listenLog = currentLog,
             )

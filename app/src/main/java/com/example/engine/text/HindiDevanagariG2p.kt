@@ -184,13 +184,15 @@ object HindiDevanagariG2p {
   private val timeOnlyTokenRegex = Regex("""^\d{1,2}:\d{2}(?::\d{2})?$""")
   private val meridiemTokenRegex = Regex("""^[AaPp]\.?[Mm]\.?[,.;:!?।॥\)\]"']*$""")
   private val combinedTimeMeridiemRegex = Regex("""^\d{1,2}:\d{2}(?::\d{2})?\s+[AaPp]\.?[Mm]\.?[,.;:!?।॥\)\]"']*$""")
+  private val numberOnlyTokenRegex = Regex("""^\d+(?:[.,]\d+)*$""")
+  private val commonUnitTokenRegex =
+    Regex("""^(?:GB|MB|TB|KB|Mbps|Gbps|kbps|GHz|MHz|kHz|Hz|mAh|kWh|kW|MW|km/h|km|cm|mm|kg|mg|ml|mL|L|hrs?|mins?|secs?|yrs?)[,.;:!?।॥\)\]"']*$""")
 
   /**
    * Splits mixed Hinglish text into ordered Devanagari and non-Devanagari (English) runs.
    *
-   * Keeps clock expressions like `5:30 PM` or `11:00 a.m.` glued together as neutral units so
-   * meridiem markers never break a Hindi sentence into alternating voices. When [minLatinRunWords] > 1,
-   * short embedded English words stay inside the Devanagari run for smoother prosody.
+   * Keeps clock expressions like `5:30 PM` / `11:00 a.m.` and number+unit pairs like `256 GB`
+   * glued together so meridiem markers and units never split into the wrong voice/run.
    */
   fun splitHinglishRuns(
     text: String,
@@ -206,6 +208,9 @@ object HindiDevanagariG2p {
       val curr = rawTokens[tIdx]
       val next = rawTokens.getOrNull(tIdx + 1)
       if (next != null && timeOnlyTokenRegex.matches(curr) && meridiemTokenRegex.matches(next)) {
+        tokens.add("$curr $next")
+        tIdx += 2
+      } else if (next != null && numberOnlyTokenRegex.matches(curr) && commonUnitTokenRegex.matches(next)) {
         tokens.add("$curr $next")
         tIdx += 2
       } else {

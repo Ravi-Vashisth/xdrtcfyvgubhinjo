@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.example.R
 import com.example.data.HindiVoiceEngine
+import com.example.data.MixedVoiceMode
 import com.example.engine.audio.SystemHindiVoiceStatus
 
 /**
@@ -336,6 +337,93 @@ fun HindiVoiceEngineSelector(
       color = secondaryColor,
       modifier = Modifier.padding(horizontal = 4.dp),
     )
+  }
+}
+
+/**
+ * Reusable 3-choice card for selecting how mixed Hindi + English sentences are synthesized.
+ */
+@Composable
+fun MixedVoiceModeCard(
+  selectedMode: MixedVoiceMode,
+  onSelectMode: (MixedVoiceMode) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val contentColor = MaterialTheme.colorScheme.onSurface
+  val secondaryColor = MaterialTheme.colorScheme.onSurfaceVariant
+  val accentColor = MaterialTheme.colorScheme.primary
+  val optionSurfaceColor = MaterialTheme.colorScheme.surfaceContainerLow
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    shape = RoundedCornerShape(18.dp),
+    modifier = modifier.fillMaxWidth().testTag("mixed_voice_mode_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.Translate,
+          contentDescription = null,
+          tint = accentColor,
+          modifier = Modifier.size(20.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.mixed_voice_mode_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+          )
+          Text(
+            text = stringResource(R.string.mixed_voice_mode_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = secondaryColor,
+          )
+        }
+      }
+
+      HindiEngineOptionRow(
+        title = stringResource(R.string.mixed_voice_separate_title),
+        subtitle = stringResource(R.string.mixed_voice_separate_subtitle),
+        selected = selectedMode == MixedVoiceMode.SEPARATE,
+        contentColor = contentColor,
+        secondaryColor = secondaryColor,
+        accentColor = accentColor,
+        surfaceColor = optionSurfaceColor,
+        testTag = "mixed_voice_option_separate",
+        onClick = { onSelectMode(MixedVoiceMode.SEPARATE) },
+      )
+
+      HindiEngineOptionRow(
+        title = stringResource(R.string.mixed_voice_unified_title),
+        subtitle = stringResource(R.string.mixed_voice_unified_subtitle),
+        selected = selectedMode == MixedVoiceMode.UNIFIED_HINDI,
+        contentColor = contentColor,
+        secondaryColor = secondaryColor,
+        accentColor = accentColor,
+        surfaceColor = optionSurfaceColor,
+        testTag = "mixed_voice_option_unified",
+        onClick = { onSelectMode(MixedVoiceMode.UNIFIED_HINDI) },
+      )
+
+      HindiEngineOptionRow(
+        title = stringResource(R.string.mixed_voice_blended_title),
+        subtitle = stringResource(R.string.mixed_voice_blended_subtitle),
+        selected = selectedMode == MixedVoiceMode.BLENDED,
+        contentColor = contentColor,
+        secondaryColor = secondaryColor,
+        accentColor = accentColor,
+        surfaceColor = optionSurfaceColor,
+        testTag = "mixed_voice_option_blended",
+        onClick = { onSelectMode(MixedVoiceMode.BLENDED) },
+      )
+    }
   }
 }
 

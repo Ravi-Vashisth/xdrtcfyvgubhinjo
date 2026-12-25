@@ -842,6 +842,8 @@ private fun FolioVoiceAppShell(
         systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
         onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
         onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
+        mixedVoiceMode = readerUiState.mixedVoiceMode,
+        onSelectMixedVoiceMode = readerViewModel::onMixedVoiceModeSelected,
         activeCacheSessionId =
           if (readerUiState.isPlaying || readerUiState.isBuffering || readerUiState.sentencesList.isNotEmpty()) {
             readerViewModel.activeCacheSessionId

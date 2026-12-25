@@ -56,6 +56,8 @@ object SessionTraceLogger {
   @Volatile private var appContext: Context? = null
   @Volatile private var testLogFileOverride: File? = null
   @Volatile private var activeVoicePackLabel: String = "unknown"
+  @Volatile private var lastPlayStateValue: String? = null
+  @Volatile private var lastIsPlayingValue: String? = null
 
   fun init(context: Context) {
     appContext = context.applicationContext
@@ -93,6 +95,8 @@ object SessionTraceLogger {
 
     if (enabled) {
       isEnabled = true
+      lastPlayStateValue = null
+      lastIsPlayingValue = null
       val ctx = appContext
       enqueueTask {
         val resolvedLabel = resolveVoicePackLabelForHeader(ctx, activeVoicePackLabel)
@@ -143,7 +147,8 @@ object SessionTraceLogger {
         }
       }
       if (isEnabled) {
-        writeBytesLocked(file, buildSessionHeader(context ?: appContext, activeVoicePackLabel))
+        val resolvedLabel = resolveVoicePackLabelForHeader(context ?: appContext, activeVoicePackLabel)
+        writeBytesLocked(file, buildSessionHeader(context ?: appContext, resolvedLabel))
       }
     }
   }
@@ -236,6 +241,15 @@ object SessionTraceLogger {
 
   fun play(event: String, vararg fields: Pair<String, Any?>) {
     if (!isEnabled) return
+    if (event == "state") {
+      val stateVal = fields.firstOrNull { it.first == "state" }?.second?.toString()
+      if (stateVal != null && stateVal == lastPlayStateValue) return
+      lastPlayStateValue = stateVal
+    } else if (event == "is_playing") {
+      val playingVal = fields.firstOrNull { it.first == "playing" }?.second?.toString()
+      if (playingVal != null && playingVal == lastIsPlayingValue) return
+      lastIsPlayingValue = playingVal
+    }
     enqueueLine("PLAY", event, *fields)
   }
 
@@ -391,6 +405,8 @@ object SessionTraceLogger {
     flush()
     isEnabled = false
     activeVoicePackLabel = "unknown"
+    lastPlayStateValue = null
+    lastIsPlayingValue = null
     synchronized(fileLock) {
       testLogFileOverride = null
     }

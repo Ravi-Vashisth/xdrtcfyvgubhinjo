@@ -38,6 +38,18 @@ enum class HindiVoiceEngine(val storageKey: String) {
   }
 }
 
+enum class MixedVoiceMode(val storageKey: String) {
+  SEPARATE("SEPARATE"),
+  UNIFIED_HINDI("UNIFIED_HINDI"),
+  BLENDED("BLENDED"),
+  ;
+
+  companion object {
+    fun fromStorageKey(raw: String?): MixedVoiceMode =
+      entries.firstOrNull { it.storageKey == raw } ?: SEPARATE
+  }
+}
+
 data class ListenLogEntry(
   val timestampMs: Long,
   val sentenceIndex: Int,
@@ -57,6 +69,7 @@ data class ReaderPrefs(
   val simpleLargeMode: Boolean = false,
   val defaultReadingStyle: String = DEFAULT_READING_STYLE,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  val mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE,
   val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
   val keepScreenOn: Boolean = false,
   val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
@@ -117,6 +130,7 @@ class ReaderPreferences(context: Context) {
           simpleLargeMode = prefs[KEY_SIMPLE_LARGE_MODE] ?: false,
           defaultReadingStyle = prefs[KEY_DEFAULT_READING_STYLE] ?: ReaderPrefs.DEFAULT_READING_STYLE,
           hindiVoiceEngine = HindiVoiceEngine.fromStorageKey(prefs[KEY_HINDI_VOICE_ENGINE]),
+          mixedVoiceMode = MixedVoiceMode.fromStorageKey(prefs[KEY_MIXED_VOICE_MODE]),
           fontFamily = ReaderFontFamily.fromStorageKey(prefs[KEY_FONT_FAMILY]),
           keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: false,
           readerMargin = ReaderMargin.fromStorageKey(prefs[KEY_READER_MARGIN]),
@@ -168,6 +182,10 @@ class ReaderPreferences(context: Context) {
 
   suspend fun setHindiVoiceEngine(engine: HindiVoiceEngine) {
     dataStore.edit { prefs -> prefs[KEY_HINDI_VOICE_ENGINE] = engine.storageKey }
+  }
+
+  suspend fun setMixedVoiceMode(mode: MixedVoiceMode) {
+    dataStore.edit { prefs -> prefs[KEY_MIXED_VOICE_MODE] = mode.storageKey }
   }
 
   suspend fun setFontFamily(fontFamily: ReaderFontFamily) {
@@ -354,6 +372,7 @@ class ReaderPreferences(context: Context) {
     val KEY_SIMPLE_LARGE_MODE = booleanPreferencesKey("simple_large_mode")
     val KEY_DEFAULT_READING_STYLE = stringPreferencesKey("default_reading_style")
     val KEY_HINDI_VOICE_ENGINE = stringPreferencesKey("hindi_voice_engine")
+    val KEY_MIXED_VOICE_MODE = stringPreferencesKey("mixed_voice_mode")
     val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
     val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
     val KEY_READER_MARGIN = stringPreferencesKey("reader_margin")

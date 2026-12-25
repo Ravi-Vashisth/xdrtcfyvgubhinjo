@@ -413,8 +413,97 @@ object PdfCleanExtractor {
     if (hasBrokenToUnicodeEncoding(pageText)) {
       return "broken_tounicode"
     }
+    if (isDevanagariExtractionGarbled(pageText)) {
+      return "devanagari_garble"
+    }
     return null
   }
+
+  /**
+   * Pure-Kotlin detector for visual-order / broken-ToUnicode Devanagari PDF extraction artifacts
+   * (e.g. "ड.ॉ वम ा ने कह,ा", "उद.ा देख ", " ःख", double spaces breaking short Hindi runs).
+   * Returns `(strongHits, isGarbled)`. Never triggers on pages without Devanagari codepoints.
+   */
+  internal fun countDevanagariGarbleSignals(text: String): Pair<Int, Boolean> {
+    if (text.isEmpty() || text.none { it in '\u0900'..'\u097F' }) return 0 to false
+
+    var hits = 0
+    // (a) Devanagari combining marks right after whitespace or ASCII/Devanagari punctuation,
+    //     or (b) detached/orphaned visarga or vowel mark at start of text/token.
+    for (i in text.indices) {
+      val ch = text[i]
+      if (!isDevanagariGarbleMark(ch)) continue
+      if (i == 0) {
+        hits++
+        continue
+      }
+      val prev = text[i - 1]
+      if (prev.isWhitespace() || prev in garblePunctuationBeforeMark) {
+        hits++
+      }
+    }
+
+    // (c) Double+ spaces breaking short Devanagari runs (e.g., "महत्वपूण  ह ।", "टे न  द.")
+    val doubleSpaceBreaks = brokenDevanagariDoubleSpaceRegex.findAll(text).count()
+    hits += doubleSpaceBreaks
+
+    // (d) Illegal consecutive Devanagari dependent vowel signs (e.g., "ाी" in "हमराी")
+    for (i in 1 until text.length) {
+      if (isDevanagariVowelMatra(text[i]) && isDevanagariVowelMatra(text[i - 1])) {
+        hits++
+      }
+    }
+
+    // Malformed Devanagari token ratio
+    val tokens = text.split(whitespaceRegex)
+    var devaTokens = 0
+    var malformedTokens = doubleSpaceBreaks
+    for (token in tokens) {
+      if (token.isEmpty() || token.none { it in '\u0900'..'\u097F' }) continue
+      devaTokens++
+      val startsWithMark = isDevanagariGarbleMark(token[0])
+      var hasPunctBeforeMark = false
+      var hasStackedMatra = false
+      for (j in 1 until token.length) {
+        if (isDevanagariGarbleMark(token[j]) && token[j - 1] in garblePunctuationBeforeMark) {
+          hasPunctBeforeMark = true
+          break
+        }
+        if (isDevanagariVowelMatra(token[j]) && isDevanagariVowelMatra(token[j - 1])) {
+          hasStackedMatra = true
+          break
+        }
+      }
+      if (startsWithMark || hasPunctBeforeMark || hasStackedMatra) {
+        malformedTokens++
+      }
+    }
+
+    val isGarbled =
+      hits >= 2 || (devaTokens >= 2 && malformedTokens * 100 >= devaTokens * 5)
+    return hits to isGarbled
+  }
+
+  fun isDevanagariExtractionGarbled(text: String): Boolean =
+    countDevanagariGarbleSignals(text).second
+
+  private fun isDevanagariGarbleMark(ch: Char): Boolean {
+    val c = ch.code
+    return c in 0x093E..0x094C ||
+      c in 0x0962..0x0963 ||
+      c in 0x0901..0x0903 ||
+      c == 0x093C ||
+      c == 0x094D
+  }
+
+  private fun isDevanagariVowelMatra(ch: Char): Boolean =
+    ch.code in 0x093E..0x094C || ch.code in 0x0962..0x0963
+
+  private val garblePunctuationBeforeMark =
+    charArrayOf('.', ',', ';', ':', '!', '?', '।', '॥', '-', '–', '—', '\'', '"', '(', '[', ')')
+  // Matches double+ spaces followed by a bare 1-char Devanagari consonant fragment (never matches "है।", "में", etc.)
+  private val brokenDevanagariDoubleSpaceRegex =
+    Regex("""[\u0900-\u097F][ \t]{2,}[\u0915-\u0939](?:[ \t।.,!?]|$)""")
 
   internal fun hasBrokenToUnicodeEncoding(text: String): Boolean {
     var nonSpace = 0
@@ -534,6 +623,7 @@ object PdfCleanExtractor {
           skipTopLines = skipTopLines,
           skipBottomLines = skipBottomLines,
           outlineTitles = outlineTitlesByPage[pageNumber].orEmpty(),
+          pageNumber = pageNumber,
         )
 
       val pageText = TextCleanupHelper.joinLines(orderedLines)
@@ -543,18 +633,28 @@ object PdfCleanExtractor {
       }
       val ocrReason = detectOcrFallbackReason(pageText, pageFontNames)
       if (ocrReason != null && SessionTraceLogger.isEnabled) {
-        val matchedFonts =
-          pageFontNames
-            .filter { legacyHindiFontRegex.containsMatchIn(it) }
-            .take(3)
-            .joinToString(",")
-            .ifEmpty { null }
-        SessionTraceLogger.importEvent(
-          "pdf_page_ocr_trigger",
-          "page" to pageNumber,
-          "reason" to ocrReason,
-          "fonts" to matchedFonts,
-        )
+        if (ocrReason == "devanagari_garble") {
+          val (hits, _) = countDevanagariGarbleSignals(pageText)
+          SessionTraceLogger.importEvent(
+            "pdf_ocr_fallback",
+            "page" to pageNumber,
+            "reason" to ocrReason,
+            "hits" to hits,
+          )
+        } else {
+          val matchedFonts =
+            pageFontNames
+              .filter { legacyHindiFontRegex.containsMatchIn(it) }
+              .take(3)
+              .joinToString(",")
+              .ifEmpty { null }
+          SessionTraceLogger.importEvent(
+            "pdf_page_ocr_trigger",
+            "page" to pageNumber,
+            "reason" to ocrReason,
+            "fonts" to matchedFonts,
+          )
+        }
       }
 
       pages.add(
@@ -630,6 +730,7 @@ object PdfCleanExtractor {
     skipTopLines: Int = 0,
     skipBottomLines: Int = 0,
     outlineTitles: Set<String> = emptySet(),
+    pageNumber: Int = 1,
   ): List<String> {
     if (glyphs.isEmpty()) return emptyList()
 
@@ -790,7 +891,7 @@ object PdfCleanExtractor {
 
     if (segments.isEmpty()) return emptyList()
 
-    val orderedSegments = sortColumnsReadingOrder(segments, pageWidth)
+    val orderedSegments = sortColumnsReadingOrder(segments, pageWidth, pageNumber = pageNumber)
     val lines = ArrayList<String>(orderedSegments.size)
     var i = 0
     while (i < orderedSegments.size) {
@@ -1138,6 +1239,7 @@ object PdfCleanExtractor {
   ): String {
     val trimmed = line.trim()
     if (trimmed.isEmpty()) return ""
+    if (TextCleanupHelper.isTablePlaceholderLine(trimmed)) return trimmed
     if (trimmed.startsWith("#")) return trimmed
     if (trimmed.length > MAX_OUTLINE_TITLE_CHARS) return trimmed
     if (TextCleanupHelper.standalonePageNumberRegex.matches(trimmed)) return trimmed
@@ -1237,12 +1339,14 @@ object PdfCleanExtractor {
   private fun sortColumnsReadingOrder(
     segments: List<TextSegment>,
     pageWidth: Float,
+    pageNumber: Int = 1,
   ): List<TextSegment> {
     if (pageWidth <= 0f) return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
 
-    // Avoid treating 3+ column visual tables (e.g. Quarter / Revenue / Growth) as 2-column prose.
+    // Detect and collapse borderless 3+ column visual tables (header + stacked short-cell rows)
+    // into ONE single placeholder skip cue, while strictly rejecting 2-column prose and lists.
     val rowBands = mutableListOf<MutableList<TextSegment>>()
-    for (seg in segments.sortedBy { it.y }) {
+    for (seg in segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })) {
       val band = rowBands.lastOrNull()
       if (band != null && abs(band.first().y - seg.y) <= 4.5f) {
         band.add(seg)
@@ -1250,15 +1354,85 @@ object PdfCleanExtractor {
         rowBands.add(mutableListOf(seg))
       }
     }
-    val tableRowBands = rowBands.filter { it.size >= 3 }.toSet()
-    val hasVisualTable = tableRowBands.size >= 2
-    val proseCandidates =
-      if (hasVisualTable) {
-        val tableSegments = tableRowBands.flatten().toSet()
-        segments.filterNot { it in tableSegments }
-      } else {
-        segments
+    rowBands.forEach { it.sortBy { seg -> seg.minX } }
+
+    fun isShortTableCandidateBand(band: List<TextSegment>): Boolean {
+      if (band.size < 3) return false
+      if (band.any { it.text.trim().length > 42 }) return false
+      val avgLen = band.sumOf { it.text.trim().length } / band.size
+      if (avgLen > 28) return false
+      val firstTrim = band.first().text.trim()
+      if (TextCleanupHelper.bulletOrListLineRegex.containsMatchIn(firstTrim)) return false
+      return true
+    }
+
+    fun hasAlignedColumns(tableBands: List<List<TextSegment>>): Boolean {
+      if (tableBands.size < 2) return false
+      val anchorXs = tableBands.first().map { it.minX }
+      var alignedRows = 0
+      for (rowIdx in 1 until tableBands.size) {
+        val row = tableBands[rowIdx]
+        var matches = 0
+        for (cell in row) {
+          if (anchorXs.any { ax -> abs(ax - cell.minX) <= 22f }) matches++
+        }
+        if (matches >= 2) alignedRows++
       }
+      return alignedRows >= 1
+    }
+
+    val collapsedSegments = ArrayList<TextSegment>(segments.size)
+    var hasVisualTable = false
+    var bandIdx = 0
+    while (bandIdx < rowBands.size) {
+      val band = rowBands[bandIdx]
+      if (isShortTableCandidateBand(band)) {
+        var endIdx = bandIdx + 1
+        while (endIdx < rowBands.size && isShortTableCandidateBand(rowBands[endIdx])) {
+          val prevY = rowBands[endIdx - 1].first().y
+          val currY = rowBands[endIdx].first().y
+          if (currY - prevY > 45f) break
+          endIdx++
+        }
+        val region = rowBands.subList(bandIdx, endIdx)
+        if (region.size >= 2 && hasAlignedColumns(region)) {
+          hasVisualTable = true
+          val maxCols = region.maxOf { it.size }
+          val combinedText = region.flatten().joinToString(" ") { it.text }
+          val cue = TextCleanupHelper.tableSpokenCueFor(combinedText)
+          // Never emit two consecutive skip cues for adjacent table rows.
+          if (collapsedSegments.lastOrNull()?.text != cue) {
+            collapsedSegments.add(
+              TextSegment(
+                minX = region.first().first().minX,
+                maxX = region.first().last().maxX,
+                y = region.first().first().y,
+                text = cue,
+                fontSizeInPt = region.first().first().fontSizeInPt,
+                isBold = false,
+                baseLetterOrDigitCount = 0,
+              ),
+            )
+            if (SessionTraceLogger.isEnabled) {
+              SessionTraceLogger.importEvent(
+                "table_skipped",
+                "page" to pageNumber,
+                "rows" to region.size,
+                "cols" to maxCols,
+              )
+            }
+          }
+          bandIdx = endIdx
+          continue
+        }
+      }
+      collapsedSegments.addAll(band)
+      bandIdx++
+    }
+
+    if (hasVisualTable) {
+      return collapsedSegments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
+    }
 
     val midX = pageWidth * 0.5f
     val gutterHalf = pageWidth * 0.03f
@@ -1267,7 +1441,7 @@ object PdfCleanExtractor {
     val right = mutableListOf<TextSegment>()
     val fullWidth = mutableListOf<TextSegment>()
 
-    for (seg in proseCandidates) {
+    for (seg in collapsedSegments) {
       when {
         seg.maxX <= midX + gutterHalf -> left.add(seg)
         seg.minX >= midX - gutterHalf -> right.add(seg)
@@ -1277,9 +1451,9 @@ object PdfCleanExtractor {
 
     val substantialLeftCount = left.count { isSubstantialColumnSegment(it) }
     val substantialRightCount = right.count { isSubstantialColumnSegment(it) }
-    val isTwoColumn = !hasVisualTable && substantialLeftCount >= 3 && substantialRightCount >= 3
+    val isTwoColumn = substantialLeftCount >= 3 && substantialRightCount >= 3
     if (!isTwoColumn) {
-      return segments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
+      return collapsedSegments.sortedWith(compareBy<TextSegment> { it.y }.thenBy { it.minX })
     }
 
     val firstColumnY = minOf(left.minOf { it.y }, right.minOf { it.y })
@@ -1288,7 +1462,7 @@ object PdfCleanExtractor {
     val topFullWidth = fullWidth.filter { it.y < firstColumnY }.sortedWith(comparator)
     val bottomFullWidth = fullWidth.filter { it.y >= firstColumnY }.sortedWith(comparator)
 
-    return buildList(segments.size) {
+    return buildList(collapsedSegments.size) {
       addAll(topFullWidth)
       addAll(left.sortedWith(comparator))
       addAll(right.sortedWith(comparator))

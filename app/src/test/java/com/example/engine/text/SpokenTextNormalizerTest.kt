@@ -82,7 +82,7 @@ class SpokenTextNormalizerTest {
     val tsv =
       "ColA\tColB\tColC\n10\t20\t30\n40\t50\t60"
     assertEquals(
-      "Data table skipped.",
+      TextCleanupHelper.TABLE_SPOKEN_CUE,
       SpokenTextNormalizer.normalize(tsv, Locale.US),
     )
   }

@@ -213,6 +213,15 @@
     <string name="hindi_system_install_unavailable">Voice installer unavailable. Open System Text-to-Speech settings to download Hindi.</string>
     <string name="hindi_mixed_hinglish_tip">Tip: Android Hindi handles mixed Hindi + English sentences most smoothly.</string>
 
+    <string name="mixed_voice_mode_title">Mixed Hindi + English Voice</string>
+    <string name="mixed_voice_mode_subtitle">Applies when reading mixed-script sentences with Kokoro.</string>
+    <string name="mixed_voice_separate_title">Separate (EN + HI)</string>
+    <string name="mixed_voice_separate_subtitle">Distinct English &amp; Hindi voices (balanced)</string>
+    <string name="mixed_voice_unified_title">Single Hindi Voice</string>
+    <string name="mixed_voice_unified_subtitle">One voice reads both languages smoothly</string>
+    <string name="mixed_voice_blended_title">Blended Bilingual</string>
+    <string name="mixed_voice_blended_subtitle">Experimental 60/40 mix of Hindi + English</string>
+
     <string name="line_height_compact">Compact</string>
     <string name="line_height_normal">Normal</string>
     <string name="line_height_relaxed">Relaxed</string>

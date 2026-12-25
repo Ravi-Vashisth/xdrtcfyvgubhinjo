@@ -50,7 +50,7 @@ object LanguageAndProsodyRouter {
 
   // Splits at real English/Hindi terminators [.!?।॥] or sentence-final ellipsis (.../…), keeping closing delimiters attached.
   private val sentenceBoundaryRegex =
-    Regex("""(?:(?:\.\.\.|\u2026)|(?<=[!?।॥])|(?<=(?<!\.)\.))(?:["”'’\)\]]*)(?=\s|$)""")
+    Regex("""(?:(?:\.\.\.|\u2026)|(?<=[!?।॥])|(?<=(?<!\.)\.(?!\d)))(?:["”'’\)\]]*)(?=\s|$)""")
 
   private val protectedAbbreviations =
     TextCleanupHelper.protectedAbbrevSet +
@@ -449,7 +449,15 @@ object LanguageAndProsodyRouter {
         }
       }
 
-      // 2. Otherwise split at the nearest whitespace <= maxChars
+      // 2. Otherwise split at the nearest whitespace <= maxChars, avoiding decimal/version boundaries
+      if (splitIndex <= 0) {
+        for (i in windowEnd downTo 1) {
+          if (remaining[i].isWhitespace() && !isVersionOrDecimalSplit(remaining, i)) {
+            splitIndex = i
+            break
+          }
+        }
+      }
       if (splitIndex <= 0) {
         for (i in windowEnd downTo 1) {
           if (remaining[i].isWhitespace()) {
@@ -476,6 +484,18 @@ object LanguageAndProsodyRouter {
     }
 
     return chunks
+  }
+
+  private val spokenPointNumberRegex =
+    Regex("""^(?:\.\d+|point\s+(?:\d+|zero|oh|one|two|three|four|five|six|seven|eight|nine|ten)\b)""", RegexOption.IGNORE_CASE)
+
+  private fun isVersionOrDecimalSplit(text: String, splitIndex: Int): Boolean {
+    val left = text.substring(0, splitIndex).trimEnd()
+    val right = text.substring(splitIndex).trimStart()
+    if (left.endsWith(" point", ignoreCase = true) || left.equals("point", ignoreCase = true)) {
+      return true
+    }
+    return spokenPointNumberRegex.containsMatchIn(right)
   }
 
   private data class ProsodySpan(

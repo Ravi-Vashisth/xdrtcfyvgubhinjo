@@ -9,6 +9,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import com.example.SessionTraceLogger
 import com.example.data.HindiVoiceEngine
+import com.example.data.MixedVoiceMode
 import com.example.engine.text.CastGenderHint
 import com.example.engine.text.CastSegment
 import com.example.engine.text.HindiDevanagariG2p
@@ -69,6 +70,9 @@ class VoiceEngineRouter(
 
   @Volatile
   var hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN
+
+  @Volatile
+  var mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE
 
   @Volatile
   var customPronunciationRules: List<SpokenTextNormalizer.PronunciationRule> = emptyList()
@@ -664,7 +668,84 @@ class VoiceEngineRouter(
 
     val hindiSid =
       if (speakerId in 31..34) speakerId else KokoroOrtEngine.DEFAULT_HINDI_SPEAKER_ID
+    val pairedEnSid = pairEnglishVoiceForHindi(hindiSid, speakerId)
     val supported = ttsWrapper.supportedTokenCodepoints
+    val hasBothScripts = runs.any { it.isDevanagari } && runs.any { !it.isDevanagari }
+    val activeMixedMode = if (!useSystemHindi && hasBothScripts) mixedVoiceMode else MixedVoiceMode.SEPARATE
+
+    // Unified single-ORT-call experiment for mixed Hindi + English (UNIFIED_HINDI or BLENDED 60/40)
+    if (!useSystemHindi && hasBothScripts && activeMixedMode != MixedVoiceMode.SEPARATE) {
+      val unifiedIpa =
+        KokoroOrtEngine.buildUnifiedMixedIpa(
+          runs = runs,
+          supportedCodepoints = supported,
+          englishLexicon = ttsWrapper.englishLexicon,
+          normalizeRun = { run ->
+            if (run.isDevanagari) {
+              SpokenTextNormalizer.normalize(run.text)
+            } else {
+              prepareForSynthesis(run.text, padShortStandalone = false)
+            }
+          },
+        )
+      if (unifiedIpa.isNotEmpty()) {
+        val codepoints = unifiedIpa.codePoints().toArray()
+        val pcm =
+          ttsWrapper.synthesizePhonemesWithStyle(
+            codepoints = codepoints,
+            hiSpeakerId = hindiSid,
+            enSpeakerId = if (activeMixedMode == MixedVoiceMode.BLENDED) pairedEnSid else null,
+            blendEnabled = activeMixedMode == MixedVoiceMode.BLENDED,
+            traceChunkIndex = index,
+            traceRawText = rawText,
+            traceNormalizedText = unifiedIpa,
+          )
+        if (pcm != null && pcm.isNotEmpty()) {
+          if (SessionTraceLogger.isEnabled) {
+            SessionTraceLogger.tts(
+              chunkIndex = index,
+              voiceId = if (activeMixedMode == MixedVoiceMode.BLENDED) "blend:$hindiSid+$pairedEnSid" else "sid:$hindiSid",
+              style = null,
+              speed = null,
+              lang = "hi_en",
+              rawText = rawText,
+              normalizedText = unifiedIpa,
+              droppedChars = "",
+              tokenCount = codepoints.size,
+              threads = null,
+              synthMs = 0L,
+              audioMs = (pcm.size.toLong() * 1000L) / sampleRate.coerceAtLeast(1),
+              rtf = null,
+              cacheStatus = "mixed_mode=${activeMixedMode.name} hiVoice=$hindiSid enVoice=$pairedEnSid unifiedCall=true",
+              event = "mixed_mode",
+            )
+          }
+          return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
+        }
+      }
+      // Graceful fallback to SEPARATE if blended vector missing/mismatched or unified synthesis failed.
+    }
+
+    if (!useSystemHindi && hasBothScripts && SessionTraceLogger.isEnabled) {
+      SessionTraceLogger.tts(
+        chunkIndex = index,
+        voiceId = "hi:$hindiSid+en:$pairedEnSid",
+        style = null,
+        speed = null,
+        lang = "hi_en",
+        rawText = rawText,
+        normalizedText = "",
+        droppedChars = "",
+        tokenCount = 0,
+        threads = null,
+        synthMs = 0L,
+        audioMs = 0L,
+        rtf = null,
+        cacheStatus = "mixed_mode=SEPARATE hiVoice=$hindiSid enVoice=$pairedEnSid unifiedCall=false",
+        event = "mixed_mode",
+      )
+    }
+
     val segments = mutableListOf<AudioDspProcessor.PcmSegment>()
     var prevWasDevanagari: Boolean? = null
 
@@ -749,11 +830,12 @@ class VoiceEngineRouter(
       } else {
         val preparedEnglish = prepareForSynthesis(run.text, padShortStandalone = !isMultiRun)
         if (preparedEnglish.isEmpty()) continue
+        val enSid = if (hasBothScripts) pairedEnSid else speakerId
         val pcm =
           ttsWrapper.synthesizePcm(
             preparedEnglish,
             speed = 1.0f,
-            speakerId = speakerId,
+            speakerId = enSid,
             traceChunkIndex = index,
             traceRawText = traceRunRaw,
           ) ?: continue
@@ -762,7 +844,102 @@ class VoiceEngineRouter(
         prevWasDevanagari = false
       }
     }
-    return segments
+    return if (segments.size > 1 && hasBothScripts) {
+      matchRmsAndCrossfade(segments, sampleRate)
+    } else {
+      segments
+    }
+  }
+
+  private fun pairEnglishVoiceForHindi(hindiSid: Int, requestedSpeakerId: Int): Int {
+    val hindiIsMale = hindiSid == 33 || hindiSid == 34
+    val requestedMeta = KokoroVoiceCatalog.voiceFor(requestedSpeakerId, ttsWrapper.numSpeakers)
+    val requestedIsEnglish =
+      requestedMeta != null &&
+        requestedMeta.group in setOf(
+          KokoroVoiceGroup.US_FEMALE,
+          KokoroVoiceGroup.US_MALE,
+          KokoroVoiceGroup.UK_FEMALE,
+          KokoroVoiceGroup.UK_MALE,
+        )
+    if (requestedIsEnglish) {
+      val requestedIsMale = requestedMeta.gender.startsWith("M", ignoreCase = true)
+      if (requestedIsMale == hindiIsMale) return requestedSpeakerId
+    }
+    return if (hindiIsMale) {
+      KokoroOrtEngine.DEFAULT_ENGLISH_BLEND_MALE_ID
+    } else {
+      KokoroOrtEngine.DEFAULT_ENGLISH_BLEND_FEMALE_ID
+    }
+  }
+
+  /**
+   * Trims excessive leading/trailing near-silence on mixed sub-spans, gently matches RMS loudness
+   * across spans (capped safely against clipping), and applies ~11ms linear splice edge fades.
+   */
+  internal fun matchRmsAndCrossfade(
+    segments: List<AudioDspProcessor.PcmSegment>,
+    sampleRate: Int,
+  ): List<AudioDspProcessor.PcmSegment> {
+    if (segments.size <= 1) return segments
+    val safeRate = sampleRate.coerceAtLeast(8000)
+    val marginSamples = (safeRate * 25) / 1000
+    val fadeSamples = (safeRate * 11) / 1000
+    val trimmed =
+      segments.map { seg ->
+        val pcm = seg.pcm
+        var first = 0
+        while (first < pcm.size && kotlin.math.abs(pcm[first].toInt()) < 120) first++
+        var last = pcm.size - 1
+        while (last > first && kotlin.math.abs(pcm[last].toInt()) < 120) last--
+        if (first >= last) {
+          seg
+        } else {
+          val start = (first - marginSamples).coerceAtLeast(0)
+          val end = (last + marginSamples + 1).coerceAtMost(pcm.size)
+          AudioDspProcessor.PcmSegment(pcm = pcm.copyOfRange(start, end), pauseBeforeMs = seg.pauseBeforeMs)
+        }
+      }
+
+    val rmsValues =
+      trimmed.map { seg ->
+        if (seg.pcm.isEmpty()) 0.0
+        else {
+          var sumSq = 0.0
+          for (s in seg.pcm) {
+            val d = s.toDouble()
+            sumSq += d * d
+          }
+          kotlin.math.sqrt(sumSq / seg.pcm.size)
+        }
+      }.filter { it > 50.0 }
+    if (rmsValues.isEmpty()) return trimmed
+    val targetRms = rmsValues.average()
+
+    return trimmed.map { seg ->
+      val pcm = seg.pcm
+      if (pcm.isEmpty()) return@map seg
+      var sumSq = 0.0
+      for (s in pcm) {
+        val d = s.toDouble()
+        sumSq += d * d
+      }
+      val segRms = kotlin.math.sqrt(sumSq / pcm.size)
+      val gain =
+        if (segRms > 50.0) (targetRms / segRms).toFloat().coerceIn(0.45f, 2.2f) else 1.0f
+      val out = ShortArray(pcm.size)
+      val edgeFade = minOf(fadeSamples, pcm.size / 2)
+      for (i in pcm.indices) {
+        var fade = 1.0f
+        if (edgeFade > 0) {
+          if (i < edgeFade) fade = i.toFloat() / edgeFade.toFloat()
+          else if (i >= pcm.size - edgeFade) fade = (pcm.size - 1 - i).toFloat() / edgeFade.toFloat()
+        }
+        val scaled = pcm[i] * gain * fade
+        out[i] = scaled.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+      }
+      AudioDspProcessor.PcmSegment(pcm = out, pauseBeforeMs = seg.pauseBeforeMs)
+    }
   }
 
   private suspend fun synthesizeViaHybridOrKokoro(

@@ -407,6 +407,107 @@ class KokoroOrtEngine(
     }
   }
 
+  /**
+   * Synthesizes a unified mixed-language IPA codepoint sequence in a single ORT call, optionally
+   * using an in-memory cached 60/40 norm-matched blend of [hiSpeakerId] and [enSpeakerId].
+   * Returns `null` if either style vector is missing or dimensions mismatch so caller can fall back.
+   */
+  fun synthesizePhonemesWithStyle(
+    codepoints: IntArray,
+    hiSpeakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
+    enSpeakerId: Int? = null,
+    blendEnabled: Boolean = false,
+    traceChunkIndex: Int = -1,
+    traceRawText: String? = null,
+    traceNormalizedText: String? = null,
+    traceStyle: String? = null,
+    traceSpeed: Float? = null,
+  ): ShortArray? {
+    if (codepoints.isEmpty()) return null
+    return nativeMutex.withLock {
+      val currentSession = session ?: return@withLock null
+      val env = envRef ?: return@withLock null
+      val currentBindings = bindings ?: return@withLock null
+      val raf = voicesRaf ?: return@withLock null
+      if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
+
+      var droppedChars: String? = null
+      val droppedCallback: ((String) -> Unit)? =
+        if (SessionTraceLogger.isEnabled) {
+          { droppedChars = it }
+        } else {
+          null
+        }
+      val chunks =
+        KokoroTokenizer.tokenizeCodepointsToChunks(
+          codepoints = codepoints,
+          tokenToId = tokenToId,
+          maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          onDroppedChars = droppedCallback,
+        )
+      if (chunks.isEmpty()) return@withLock null
+
+      val safeHiSid = hiSpeakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+      val safeEnSid = enSpeakerId?.takeIf { it in 0 until detectedSpeakerCount }
+      val startNs = System.nanoTime()
+      val parts = ArrayList<FloatArray>(chunks.size)
+      for (chunkIds in chunks) {
+        val styleOverride =
+          if (blendEnabled && safeEnSid != null && safeEnSid != safeHiSid) {
+            val cacheKey = "$safeHiSid|$safeEnSid|${chunkIds.size.coerceIn(0, STYLE_ROWS - 1)}"
+            blendedStyleCache[cacheKey]
+              ?: run {
+                val hiVec = readStyleVector(raf.channel, voicesFileLength, safeHiSid, chunkIds.size)
+                val enVec = readStyleVector(raf.channel, voicesFileLength, safeEnSid, chunkIds.size)
+                if (hiVec == null || enVec == null) {
+                  return@withLock null
+                }
+                val blended = blendStyleVectors(hiVec, enVec, BLEND_HI_WEIGHT, BLEND_EN_WEIGHT)
+                  ?: return@withLock null
+                blendedStyleCache[cacheKey] = blended
+                blended
+              }
+          } else {
+            null
+          }
+        val samples =
+          runSingleChunkLocked(
+            env = env,
+            ortSession = currentSession,
+            binding = currentBindings,
+            raf = raf,
+            fileLength = voicesFileLength,
+            innerIds = chunkIds,
+            speakerId = safeHiSid,
+            styleOverride = styleOverride,
+          ) ?: return@withLock null
+        if (samples.isNotEmpty()) parts.add(samples)
+      }
+      val audio = if (parts.size == 1) parts[0] else stitchPhonemeAudioChunks(parts, cachedSampleRate)
+      val pcm = audio?.let { floatSamplesToPcm(it) }
+      val voiceLabel =
+        if (blendEnabled && safeEnSid != null) "blend:$safeHiSid+$safeEnSid" else "sid:$safeHiSid"
+      logRtf(
+        chars = codepoints.size,
+        startNs = startNs,
+        sampleRate = cachedSampleRate,
+        samples = pcm?.size ?: 0,
+        chunkIndex = traceChunkIndex,
+        voiceId = voiceLabel,
+        style = traceStyle,
+        speed = traceSpeed,
+        lang = if (blendEnabled) "hi_en_blend" else "hi_en_unified",
+        rawText = traceRawText,
+        normalizedText = traceNormalizedText ?: traceRawText,
+        droppedChars = droppedChars,
+        tokenCount = chunks.sumOf { it.size },
+      )
+      pcm
+    }
+  }
+
+  private val blendedStyleCache = HashMap<String, FloatArray>()
+
   fun release() {
     nativeMutex.withLock { releaseInternal() }
   }
@@ -446,10 +547,11 @@ class KokoroOrtEngine(
     fileLength: Long,
     innerIds: LongArray,
     speakerId: Int,
+    styleOverride: FloatArray? = null,
   ): FloatArray? {
     if (innerIds.isEmpty()) return null
     val padded = KokoroTokenizer.wrapWithPad(innerIds)
-    val styleVec = readStyleVector(raf.channel, fileLength, speakerId, innerIds.size)
+    val styleVec = styleOverride ?: readStyleVector(raf.channel, fileLength, speakerId, innerIds.size)
     if (styleVec == null) {
       _lastError = TtsEngineError.InvalidVoicesTable("speakerId=$speakerId len=${innerIds.size}")
       return null
@@ -684,6 +786,7 @@ class KokoroOrtEngine(
     tokenToId = emptyMap()
     cachedSupportedCodepoints = null
     cachedEnglishLexicon = emptyMap()
+    blendedStyleCache.clear()
     cachedSampleRate = DEFAULT_SAMPLE_RATE
     activeThreads = 0
     runCatching { currentSession?.close() }
@@ -694,6 +797,10 @@ class KokoroOrtEngine(
     const val DEFAULT_SAMPLE_RATE = 24000
     const val MIN_HINDI_SPEAKERS = 35
     const val DEFAULT_HINDI_SPEAKER_ID = 31
+    const val DEFAULT_ENGLISH_BLEND_FEMALE_ID = 3 // af_heart (calm Grade-A female)
+    const val DEFAULT_ENGLISH_BLEND_MALE_ID = 16 // am_michael (calm male)
+    const val BLEND_HI_WEIGHT = 0.60f
+    const val BLEND_EN_WEIGHT = 0.40f
     const val KOKORO_SPEED = 1.0f
     const val STYLE_ROWS = 510
     const val STYLE_DIM = 256
@@ -708,6 +815,90 @@ class KokoroOrtEngine(
     private const val TAG = "KokoroOrtEngine"
     internal const val SUB_CHUNK_FADE_MS = 5
     internal const val SUB_CHUNK_GAP_MS = 25L
+
+    /**
+     * Pure-Kotlin norm-matched linear blend of Hindi and English Kokoro style embedding vectors.
+     * Scales the blended result to `(hiWeight * ||hi|| + enWeight * ||en||)` to preserve loudness
+     * and stability. Returns `null` on empty input, mismatched dimensions, or non-finite values.
+     */
+    internal fun blendStyleVectors(
+      hiVec: FloatArray,
+      enVec: FloatArray,
+      hiWeight: Float = BLEND_HI_WEIGHT,
+      enWeight: Float = BLEND_EN_WEIGHT,
+    ): FloatArray? {
+      if (hiVec.isEmpty() || hiVec.size != enVec.size) return null
+      var hiSq = 0.0
+      var enSq = 0.0
+      var blendSq = 0.0
+      val blended = FloatArray(hiVec.size)
+      for (i in hiVec.indices) {
+        val h = hiVec[i]
+        val e = enVec[i]
+        if (!h.isFinite() || !e.isFinite()) return null
+        val b = hiWeight * h + enWeight * e
+        if (!b.isFinite()) return null
+        blended[i] = b
+        hiSq += h.toDouble() * h.toDouble()
+        enSq += e.toDouble() * e.toDouble()
+        blendSq += b.toDouble() * b.toDouble()
+      }
+      val hiNorm = kotlin.math.sqrt(hiSq)
+      val enNorm = kotlin.math.sqrt(enSq)
+      val blendNorm = kotlin.math.sqrt(blendSq)
+      if (!blendNorm.isFinite() || blendNorm < 1e-6) return null
+      val targetNorm = hiWeight.toDouble() * hiNorm + enWeight.toDouble() * enNorm
+      val scale = (targetNorm / blendNorm).toFloat()
+      if (!scale.isFinite()) return null
+      for (i in blended.indices) {
+        val v = blended[i] * scale
+        if (!v.isFinite()) return null
+        blended[i] = v
+      }
+      return blended
+    }
+
+    /**
+     * Joins normalized English and Hindi runs into a single `tokens.txt`-sanitized IPA string
+     * for unified single-ORT-call mixed-language synthesis.
+     */
+    internal fun buildUnifiedMixedIpa(
+      runs: List<com.example.engine.text.HindiDevanagariG2p.LanguageRun>,
+      supportedCodepoints: Set<Int>?,
+      englishLexicon: Map<String, String> = emptyMap(),
+      normalizeRun: (com.example.engine.text.HindiDevanagariG2p.LanguageRun) -> String = { it.text },
+    ): String {
+      if (runs.isEmpty()) return ""
+      val sb = StringBuilder()
+      for (run in runs) {
+        val normalized = normalizeRun(run).trim()
+        if (normalized.isEmpty()) continue
+        val ipa =
+          if (run.isDevanagari) {
+            com.example.engine.text.HindiDevanagariG2p.toIpa(
+              text = normalized,
+              supportedCodepoints = supportedCodepoints,
+              englishLexicon = englishLexicon,
+            )
+          } else {
+            val enIpa =
+              com.example.engine.text.EnglishOovG2p.toIpa(
+                text = normalized,
+                lexicon = englishLexicon,
+                supportedCodepoints = supportedCodepoints,
+              )
+            com.example.engine.text.HindiDevanagariG2p.sanitizeIpa(
+              ipa = enIpa,
+              supportedCodepoints = supportedCodepoints,
+            )
+          }
+        val clean = ipa.trim()
+        if (clean.isEmpty()) continue
+        if (sb.isNotEmpty()) sb.append(' ')
+        sb.append(clean)
+      }
+      return sb.toString().trim()
+    }
 
     private fun obtainEnvironment(): OrtEnvironment {
       val env = OrtEnvironment.getEnvironment()

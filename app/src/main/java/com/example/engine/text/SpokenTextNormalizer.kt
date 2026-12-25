@@ -155,7 +155,7 @@ object SpokenTextNormalizer {
   private val footnoteSymbolRegex by lazy { Regex("""(?<=\S)[*†‡§]+|(?<!\S)[*†‡§]+(?!\S)""") }
   private val shortDecadeRegex by lazy { Regex("""(?<![A-Za-z0-9])['\u2018\u2019]([0-9]0)s\b""") }
   private val emDashRegex by lazy { Regex("""[ \t]*\u2014[ \t]*""") }
-  private val enDashWordRegex by lazy { Regex("""[ \t]*\u2013[ \t]*""") }
+  private val enDashWordRegex by lazy { Regex("""(?<!\d)[ \t]*\u2013[ \t]*|[ \t]*\u2013[ \t]*(?!\d)""") }
   private val ellipsisEndRegex by lazy { Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""") }
   private val ellipsisMidRegex by lazy { Regex("""(?:\.\.\.|\u2026)[ \t]*""") }
   private val romanChapterRegex by lazy {
@@ -306,7 +306,7 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)rev\.(?=\s*(?:\d|v\.?\s*\d))""") to "revised",
       Regex("""(?i)(?<!\w)min\.(?=\s*[-+±₹$€£¥]?\d)""") to "minimum",
       Regex("""(?i)(?<!\w)max\.(?=\s*[-+±₹$€£¥]?\d)""") to "maximum",
-      Regex("""(?i)(?<!\w)avg\.(?=\s*[-+±₹$€£¥]?\d)""") to "average",
+      Regex("""(?i)(?<!\w)avg\.(?!\w)""") to "average",
       Regex("""(?<!\w)YoY(?!\w)""") to "year over year",
       Regex("""(?<!\w)QoQ(?!\w)""") to "quarter over quarter",
       Regex("""(?<!\w)MoM(?!\w)""") to "month over month",
@@ -608,7 +608,8 @@ object SpokenTextNormalizer {
   }
 
   private fun dehyphenateAndStripClutter(input: String): String {
-    val text = TextCleanupHelper.hyphenBreakRegex.replace(input, "$1$2")
+    val lineUnwrapped = TextCleanupHelper.hyphenBreakRegex.replace(input, "$1$2")
+    val text = TextCleanupHelper.inlineBrokenHyphenRegex.replace(lineUnwrapped, "$1$2")
     return text.lines()
       .mapNotNull { rawLine ->
         val trimmed = rawLine.trim()
@@ -674,9 +675,11 @@ object SpokenTextNormalizer {
         val monthName =
           java.time.Month.of(month)
             .getDisplayName(java.time.format.TextStyle.FULL, locale)
-        val dayText = spellOrdinalOrCardinal(day.toLong(), locale)
+        val dayText =
+          if (isHindi) spellCardinal(day.toLong(), locale)
+          else spellOrdinalOrCardinal(day.toLong(), locale)
         val yearText = spellYear(year, locale)
-        "$monthName $dayText, $yearText"
+        if (isHindi) "$dayText $monthName $yearText" else "$monthName $dayText, $yearText"
       }
 
     text = twentyFourSevenRegex.replace(text, if (isHindi) "चौबीस सात" else "twenty-four seven")
@@ -1114,6 +1117,21 @@ object SpokenTextNormalizer {
     return total.takeIf { it in 1..2000 }
   }
 
+  private val hindiPeriodCueWords = setOf("सुबह", "दोपहर", "शाम", "रात", "प्रातः", "प्रात:", "सवेरे")
+
+  private fun hasPrecedingHindiPeriodCue(text: String, matchStart: Int): Boolean {
+    if (matchStart <= 0) return false
+    val before = text.substring(0, matchStart).trimEnd { it.isWhitespace() || it in ",;:–—-\"'(" }
+    val prevWord = before.substringAfterLast(' ').substringAfterLast('\n')
+    return prevWord in hindiPeriodCueWords
+  }
+
+  private fun hasFollowingHindiBaje(text: String, matchEndExclusive: Int): Boolean {
+    if (matchEndExclusive >= text.length) return false
+    val after = text.substring(matchEndExclusive).trimStart()
+    return after.startsWith("बजे")
+  }
+
   private fun expandTimes(input: String, locale: Locale): String {
     var text =
       timeRegex.replace(input) { match ->
@@ -1127,8 +1145,10 @@ object SpokenTextNormalizer {
         val hourSpoken = spellCardinal(hour, locale)
         val isHrs = meridiemRaw.contains("hr", ignoreCase = true)
         if (locale.language == "hi") {
+          val skipPeriod = hasPrecedingHindiPeriodCue(input, match.range.first)
           val period =
-            when {
+            if (skipPeriod) ""
+            else when {
               meridiemRaw.contains('a', ignoreCase = true) ->
                 if (hour == 12L || hour in 0L..3L) "रात " else "सुबह "
               meridiemRaw.contains('p', ignoreCase = true) ->
@@ -1139,8 +1159,9 @@ object SpokenTextNormalizer {
                 }
               else -> ""
             }
+          val bajeSuffix = if (hasFollowingHindiBaje(input, match.range.last + 1)) "" else " बजे"
           if (minute == 0L) {
-            return@replace "$period$hourSpoken बजे"
+            return@replace "$period$hourSpoken$bajeSuffix"
           }
           val minuteSpokenHi = spellCardinal(minute, locale)
           return@replace "$period$hourSpoken बजकर $minuteSpokenHi मिनट"
@@ -1168,20 +1189,25 @@ object SpokenTextNormalizer {
           }
         "$hourSpoken$minuteSpoken$meridiemSpoken"
       }
+    val snapshotAfterTime = text
     text =
-      hourMeridiemRegex.replace(text) { match ->
+      hourMeridiemRegex.replace(snapshotAfterTime) { match ->
         val hour = match.groupValues[1].toLongOrNull() ?: return@replace match.value
         val meridiemRaw = match.groupValues[2]
         val hourSpoken = spellCardinal(hour, locale)
         if (locale.language == "hi") {
+          val skipPeriod = hasPrecedingHindiPeriodCue(snapshotAfterTime, match.range.first)
           val period =
-            when {
+            if (skipPeriod) ""
+            else when {
               meridiemRaw.contains('a', ignoreCase = true) -> if (hour == 12L) "रात " else "सुबह "
               hour in listOf(12L, 1L, 2L, 3L) -> "दोपहर "
               hour in listOf(4L, 5L, 6L, 7L) -> "शाम "
               else -> "रात "
             }
-          return@replace "$period$hourSpoken बजे"
+          val bajeSuffix =
+            if (hasFollowingHindiBaje(snapshotAfterTime, match.range.last + 1)) "" else " बजे"
+          return@replace "$period$hourSpoken$bajeSuffix"
         }
         val meridiemSpoken = if (meridiemRaw.contains('a', ignoreCase = true)) " A M" else " P M"
         "$hourSpoken$meridiemSpoken"

@@ -9,9 +9,30 @@ import java.util.Locale
 object TextCleanupHelper {
 
   const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
-  const val TABLE_SPOKEN_CUE = "Data table skipped."
+  const val TABLE_SPOKEN_CUE = "Data table skipped. Check the original file to view it."
+  const val TABLE_SPOKEN_CUE_HI = "तालिका छोड़ी गई। इसे देखने के लिए मूल फ़ाइल खोलें।"
 
   val hyphenBreakRegex = Regex("""([a-zA-Z]+)[-\u00AD][ \t]*\r?\n\s*([a-zA-Z]+)""")
+  // Repairs PDF-flattened "extra- ordinary" without touching real hyphens ("self-control") or spaced dashes ("a - b").
+  val inlineBrokenHyphenRegex =
+    Regex("""(?<![\s-])([A-Za-z]{2,})-[ \t]+(?!(?:and|or|to|the|in|on|of|for|but|is|are|was|were|be|at|by|as|if|so|no|nor)\b)([a-z]{2,})""")
+
+  fun isTablePlaceholderLine(line: String): Boolean {
+    val trimmed = line.trim()
+    return trimmed == TABLE_SPOKEN_CUE || trimmed == TABLE_SPOKEN_CUE_HI
+  }
+
+  fun tableSpokenCueFor(text: String): String {
+    var deva = 0
+    var latin = 0
+    for (ch in text) {
+      when {
+        ch in '\u0900'..'\u097F' && Character.isLetter(ch) -> deva++
+        (ch in 'A'..'Z' || ch in 'a'..'z') -> latin++
+      }
+    }
+    return if (deva > latin && deva > 0) TABLE_SPOKEN_CUE_HI else TABLE_SPOKEN_CUE
+  }
   val standalonePageNumberRegex =
     Regex(
       """(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|[-–—]\s*\d{1,4}\s*[-–—]|\d{1,4}\s*[-–—]|[-–—]\s*\d{1,4}|\d{1,3}|\d{1,4}\s*\|\s*[^|\n]{1,60}|[^|\n]{1,60}\s*\|\s*\d{1,4})\s*$""",
@@ -60,7 +81,8 @@ object TextCleanupHelper {
     line: String,
     includeMarkers: Boolean = false,
   ): Boolean {
-    if (includeMarkers && line.startsWith(TABLE_SPOKEN_CUE)) return true
+    if (includeMarkers && line.startsWith(SCENE_BREAK_MARKER)) return true
+    if (isTablePlaceholderLine(line)) return false
     if (markdownHeadingPrefixRegex.containsMatchIn(line) && line.length <= 160) return true
     val regex = if (includeMarkers) headingOrMarkerLineRegex else clearHeadingLineRegex
     if (regex.containsMatchIn(line) && line.length <= 80 && !endsWithHeadingDisqualifier(line)) {
@@ -152,6 +174,14 @@ object TextCleanupHelper {
         continue
       }
 
+      if (isTablePlaceholderLine(cleanedLine)) {
+        flushCurrent()
+        if (paragraphs.lastOrNull() != cleanedLine) {
+          paragraphs.add(cleanedLine)
+        }
+        continue
+      }
+
       if (isClearHeading(cleanedLine, includeMarkers = includeMarkers)) {
         flushCurrent()
         paragraphs.add(cleanedLine)
@@ -197,7 +227,11 @@ object TextCleanupHelper {
     }
     flushCurrent()
     val joined = paragraphs.joinToString("\n\n")
-    return if (stripClutter) hyphenBreakRegex.replace(joined, "$1$2").trim() else joined
+    return if (stripClutter) {
+      inlineBrokenHyphenRegex.replace(hyphenBreakRegex.replace(joined, "$1$2"), "$1$2").trim()
+    } else {
+      joined
+    }
   }
 
   private fun shouldStartNewParagraph(

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.HindiVoiceEngine
+import com.example.data.MixedVoiceMode
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
@@ -96,6 +97,8 @@ fun VoicePackScreen(
   systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
   onSelectHindiVoiceEngine: (HindiVoiceEngine) -> Unit = {},
   onRefreshSystemHindiVoices: () -> Unit = {},
+  mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE,
+  onSelectMixedVoiceMode: (MixedVoiceMode) -> Unit = {},
   activeCacheSessionId: Long? = null,
 ) {
   BackHandler(onBack = onNavigateBack)
@@ -321,6 +324,13 @@ fun VoicePackScreen(
             onShowMessage = { msg ->
               coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
             },
+          )
+        }
+
+        item(key = "mixed_voice_mode_card") {
+          MixedVoiceModeCard(
+            selectedMode = mixedVoiceMode,
+            onSelectMode = onSelectMixedVoiceMode,
           )
         }
 
