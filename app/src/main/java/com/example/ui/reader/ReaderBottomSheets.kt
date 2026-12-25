@@ -199,6 +199,8 @@ internal fun AppearanceBottomSheet(
   onRefreshSystemHindiVoices: () -> Unit,
   onShowMessage: (String) -> Unit,
   onDismiss: () -> Unit,
+  hasProAccess: Boolean = true,
+  onRequestProFeature: (com.example.security.ProFeature) -> Unit = {},
 ) {
   var isCastExpanded by remember { mutableStateOf(false) }
   var showAllVoicesForRole by remember { mutableStateOf<Pair<Boolean, CastRole?>?>(null) }
@@ -248,10 +250,23 @@ internal fun AppearanceBottomSheet(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(ReadingStyle.entries, key = { it.name }) { style ->
             val selected = selectedReadingStyle == style
+            val isLocked =
+              !com.example.security.EntitlementPolicy.canUseReadingStyle(style, hasProAccess)
             FilterChip(
               selected = selected,
-              onClick = { onReadingStyleSelected(style) },
-              label = { Text(style.label, maxLines = 1) },
+              onClick = {
+                if (isLocked) {
+                  onRequestProFeature(com.example.security.ProFeature.READING_STYLES)
+                } else {
+                  onReadingStyleSelected(style)
+                }
+              },
+              label = {
+                Text(
+                  text = if (isLocked) "${style.label} • Pro" else style.label,
+                  maxLines = 1,
+                )
+              },
               modifier =
                 Modifier.heightIn(min = 48.dp)
                   .testTag("reading_style_chip_${style.name.lowercase()}"),
@@ -354,7 +369,13 @@ internal fun AppearanceBottomSheet(
               }
               Switch(
                 checked = isFullCastEnabled,
-                onCheckedChange = onToggleFullCast,
+                onCheckedChange = { wantEnabled ->
+                  if (wantEnabled && !hasProAccess) {
+                    onRequestProFeature(com.example.security.ProFeature.FULL_CAST)
+                  } else {
+                    onToggleFullCast(wantEnabled)
+                  }
+                },
                 modifier = Modifier.testTag("full_cast_switch"),
               )
             }
@@ -364,14 +385,22 @@ internal fun AppearanceBottomSheet(
                 Modifier.fillMaxWidth()
                   .heightIn(min = 48.dp)
                   .clip(RoundedCornerShape(10.dp))
-                  .clickable { isCastExpanded = !isCastExpanded }
+                  .clickable {
+                    if (!hasProAccess) {
+                      onRequestProFeature(com.example.security.ProFeature.FULL_CAST)
+                    } else {
+                      isCastExpanded = !isCastExpanded
+                    }
+                  }
                   .padding(horizontal = 4.dp)
                   .testTag("customize_cast_toggle"),
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.SpaceBetween,
             ) {
               Text(
-                text = stringResource(R.string.customize_cast_title),
+                text =
+                  if (hasProAccess) stringResource(R.string.customize_cast_title)
+                  else "${stringResource(R.string.customize_cast_title)} • Pro",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = themeState.mode.accentColor,
@@ -384,7 +413,7 @@ internal fun AppearanceBottomSheet(
               )
             }
 
-            AnimatedVisibility(visible = isCastExpanded) {
+            AnimatedVisibility(visible = isCastExpanded && hasProAccess) {
               Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CastRole.entries.forEach { role ->
                   CastRoleVoiceRow(
@@ -431,6 +460,8 @@ internal fun AppearanceBottomSheet(
         ) {
           AppThemeMode.entries.forEach { appTheme ->
             val isSelected = themeState.mode == appTheme
+            val isLocked =
+              !com.example.security.EntitlementPolicy.canUseTheme(appTheme, hasProAccess)
             Surface(
               shape = RoundedCornerShape(12.dp),
               color = appTheme.backgroundColor,
@@ -443,7 +474,13 @@ internal fun AppearanceBottomSheet(
                 Modifier.weight(1f)
                   .heightIn(min = 52.dp)
                   .clip(RoundedCornerShape(12.dp))
-                  .clickable { themeState.setThemeMode(appTheme) }
+                  .clickable {
+                    if (isLocked) {
+                      onRequestProFeature(com.example.security.ProFeature.EXTRA_THEMES)
+                    } else {
+                      themeState.setThemeMode(appTheme)
+                    }
+                  }
                   .testTag("theme_swatch_${appTheme.name.lowercase()}"),
             ) {
               Box(
@@ -451,7 +488,7 @@ internal fun AppearanceBottomSheet(
                 modifier = Modifier.fillMaxSize(),
               ) {
                 Text(
-                  text = appTheme.label,
+                  text = if (isLocked) "${appTheme.label} ★" else appTheme.label,
                   style = MaterialTheme.typography.labelMedium,
                   fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                   color = appTheme.textColor,
@@ -763,13 +800,50 @@ internal fun SpeedPickerBottomSheet(
         )
       }
 
-      Slider(
-        value = currentSpeed.coerceIn(0.75f, 2.0f),
-        onValueChange = onSpeedChange,
-        valueRange = 0.75f..2.0f,
-        steps = 9,
-        modifier = Modifier.fillMaxWidth().testTag("speed_slider"),
-      )
+      val minSpeed = ReaderPlayerViewModel.MIN_PLAYBACK_SPEED
+      val maxSpeed = ReaderPlayerViewModel.MAX_PLAYBACK_SPEED
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        IconButton(
+          onClick = {
+            val stepped = ((currentSpeed - 0.05f) * 20f).roundToInt() / 20f
+            onSpeedChange(stepped.coerceIn(minSpeed, maxSpeed))
+          },
+          modifier = Modifier.testTag("speed_step_decrease"),
+        ) {
+          Text(
+            text = "−",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        Slider(
+          value = currentSpeed.coerceIn(minSpeed, maxSpeed),
+          onValueChange = { raw ->
+            val snapped = (raw * 20f).roundToInt() / 20f
+            onSpeedChange(snapped.coerceIn(minSpeed, maxSpeed))
+          },
+          valueRange = minSpeed..maxSpeed,
+          steps = 30,
+          modifier = Modifier.weight(1f).testTag("speed_slider"),
+        )
+        IconButton(
+          onClick = {
+            val stepped = ((currentSpeed + 0.05f) * 20f).roundToInt() / 20f
+            onSpeedChange(stepped.coerceIn(minSpeed, maxSpeed))
+          },
+          modifier = Modifier.testTag("speed_step_increase"),
+        ) {
+          Text(
+            text = "+",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
 
       SPEED_PRESETS.chunked(3).forEach { rowPresets ->
         Row(

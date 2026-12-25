@@ -202,4 +202,21 @@ class OcrPageExtractorTest {
     val genuineBengali = "অধ্যায় ১২: বাংলা ভাষা।"
     assertEquals(genuineBengali, OcrPageExtractor.sanitizeBengaliLeakage(genuineBengali))
   }
+
+  @Test
+  fun normalizeLatinDanda_fixesEnglishDandaAndPreservesDevanagari() {
+    // Clear Latin/English OCR danda misreads normalize to 'I'
+    assertEquals("3.I read", OcrPageExtractor.normalizeLatinDanda("3.। read"))
+    assertEquals("nowI will", OcrPageExtractor.normalizeLatinDanda("now। will"))
+    assertEquals("I think", OcrPageExtractor.normalizeLatinDanda("। think"))
+    assertEquals("I'm sure", OcrPageExtractor.normalizeLatinDanda("।'m sure"))
+
+    // Devanagari sentences, double dandas, and Devanagari+digit lines stay untouched
+    assertEquals("नमस्ते।", OcrPageExtractor.normalizeLatinDanda("नमस्ते।"))
+    assertEquals("यह किताब है। Read more", OcrPageExtractor.normalizeLatinDanda("यह किताब है। Read more"))
+    assertEquals("यह वाक्य है॥", OcrPageExtractor.normalizeLatinDanda("यह वाक्य है॥"))
+    assertEquals("पाठ 1। यह शुरू है", OcrPageExtractor.normalizeLatinDanda("पाठ 1। यह शुरू है"))
+    assertEquals("भारत 2024।", OcrPageExtractor.normalizeLatinDanda("भारत 2024।"))
+    assertEquals("भारत 1947। Read", OcrPageExtractor.normalizeLatinDanda("भारत 1947। Read"))
+  }
 }

@@ -256,4 +256,44 @@ class ReadingStatsTest {
     assertEquals("12.4k", ReadingStatsCalculator.formatWordsCount(summary.wordsHeard))
     assertEquals("1.1x", ReadingStatsCalculator.formatSpeed(summary.averageSpeed))
   }
+
+  @Test
+  fun `estimateTotalAndRemainingMinutes reflects per-book playbackSpeed and clamps bounds`() {
+    val baseDoc =
+      DocumentSummary(
+        id = 10L,
+        title = "Speed Test Book",
+        sourceUri = "file:///speed.pdf",
+        fileType = DocumentFileType.PDF,
+        totalSentences = 100,
+        wordCount = 15_000, // 100 min at 150 WPM (1.0x)
+        lastReadIndex = 50, // 50% remaining = 50 min at 1.0x
+        playbackSpeed = 1.0f,
+      )
+    assertEquals(100, ReadingStatsCalculator.estimateTotalMinutes(baseDoc))
+    assertEquals(50, ReadingStatsCalculator.estimateRemainingMinutes(baseDoc))
+
+    val fastDoc = baseDoc.copy(playbackSpeed = 2.0f)
+    assertEquals(50, ReadingStatsCalculator.estimateTotalMinutes(fastDoc))
+    assertEquals(25, ReadingStatsCalculator.estimateRemainingMinutes(fastDoc))
+
+    val slowDoc = baseDoc.copy(playbackSpeed = 0.65f)
+    assertEquals(154, ReadingStatsCalculator.estimateTotalMinutes(slowDoc))
+    assertEquals(77, ReadingStatsCalculator.estimateRemainingMinutes(slowDoc))
+
+    // Out-of-range speeds clamp cleanly to PlaybackForegroundService.MIN_SPEED..MAX_SPEED
+    val absurdlyFast = baseDoc.copy(playbackSpeed = 9.0f)
+    val maxClampedDoc = baseDoc.copy(playbackSpeed = com.example.engine.audio.PlaybackForegroundService.MAX_SPEED)
+    assertEquals(
+      ReadingStatsCalculator.estimateRemainingMinutes(maxClampedDoc),
+      ReadingStatsCalculator.estimateRemainingMinutes(absurdlyFast),
+    )
+
+    val absurdlySlow = baseDoc.copy(playbackSpeed = 0.0f)
+    val minClampedDoc = baseDoc.copy(playbackSpeed = com.example.engine.audio.PlaybackForegroundService.MIN_SPEED)
+    assertEquals(
+      ReadingStatsCalculator.estimateRemainingMinutes(minClampedDoc),
+      ReadingStatsCalculator.estimateRemainingMinutes(absurdlySlow),
+    )
+  }
 }

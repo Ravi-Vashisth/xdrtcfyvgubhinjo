@@ -242,12 +242,14 @@ class VoicePackManager(context: Context) {
   companion object {
     const val MODEL_PACK_URL = ModelDownloadWorker.KOKORO_PACK_URL
     const val MIN_FREE_STORAGE_BYTES = 220L * 1024L * 1024L
-    const val MAX_KOKORO_THREADS = 4
+    const val MAX_KOKORO_THREADS = com.example.engine.audio.KokoroOrtEngine.MAX_SAFE_THREADS
     val DEBUG_THREAD_OVERRIDE: Int? = null
     private const val BYTES_PER_KOKORO_VOICE = 510L * 256L * 4L
 
-    fun optimalKokoroThreads(): Int =
-      (DEBUG_THREAD_OVERRIDE ?: minOf(4, maxOf(2, Runtime.getRuntime().availableProcessors() / 2)))
+    fun optimalKokoroThreads(): Int {
+      val cores = Runtime.getRuntime().availableProcessors()
+      return (DEBUG_THREAD_OVERRIDE ?: com.example.engine.audio.KokoroOrtEngine.recommendedThreadsForCores(cores))
         .coerceIn(1, MAX_KOKORO_THREADS)
+    }
   }
 }

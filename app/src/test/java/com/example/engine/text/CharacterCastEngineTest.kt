@@ -134,6 +134,51 @@ class CharacterCastEngineTest {
     val encoded = original.toStorageString()
     assertEquals(original, CastVoiceConfig.fromStorageString(encoded))
     assertEquals(null, CastVoiceConfig().toStorageString())
+
+    // Named-character voices with spaces, delimiters, percent, and Devanagari round-trip losslessly
+    val withChars =
+      original.copy(
+        characterVoices =
+          linkedMapOf(
+            "maya" to 3,
+            "dr. a; b=c|d%e" to 26,
+            "सीता" to 31,
+          ),
+      )
+    val encodedWithChars = withChars.toStorageString()
+    assertEquals(withChars, CastVoiceConfig.fromStorageString(encodedWithChars))
+    assertTrue(original.hasSameRoleSlotsAs(withChars))
+
+    // Legacy 5-field CSV stays 100% backward compatible with empty characterVoices
+    val legacy = CastVoiceConfig.fromStorageString("21,3,16,,")
+    assertEquals(21, legacy.narratorSid)
+    assertEquals(3, legacy.femaleLeadSid)
+    assertEquals(16, legacy.maleLeadSid)
+    assertEquals(emptyMap<String, Int>(), legacy.characterVoices)
+
+    // Chars-only config (no role slot overrides) still persists
+    val charsOnly = CastVoiceConfig(characterVoices = mapOf("arjun" to 16))
+    val charsOnlyEncoded = charsOnly.toStorageString()
+    assertEquals(charsOnly, CastVoiceConfig.fromStorageString(charsOnlyEncoded))
+
+    // Export and restore into a fresh CharacterCastEngine preserves character voice assignments
+    val firstEngine = CharacterCastEngine()
+    val assignedMaya =
+      firstEngine.splitAndAssign(
+        chunk = chunk("\"Wait here,\" Maya said."),
+        numSpeakers = 53,
+      ).first { it.isDialogue }
+    val exported = firstEngine.exportCharacterVoices()
+    assertTrue(exported.isNotEmpty())
+
+    val restoredEngine = CharacterCastEngine()
+    restoredEngine.restoreCharacterVoices(exported)
+    val restoredMaya =
+      restoredEngine.splitAndAssign(
+        chunk = chunk("\"Let's move,\" Maya whispered."),
+        numSpeakers = 53,
+      ).first { it.isDialogue }
+    assertEquals(assignedMaya.speakerId, restoredMaya.speakerId)
   }
 
   @Test

@@ -9,7 +9,7 @@ import java.util.Locale
 object TextCleanupHelper {
 
   const val SCENE_BREAK_MARKER = "[[SCENE_BREAK]]"
-  const val TABLE_SPOKEN_CUE = "There is a data table here. Tap screen to inspect."
+  const val TABLE_SPOKEN_CUE = "Data table skipped."
 
   val hyphenBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
   val standalonePageNumberRegex =
@@ -25,7 +25,7 @@ object TextCleanupHelper {
     )
   val headingOrMarkerLineRegex =
     Regex(
-      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Conclusion|Afterword|Appendix(?:\s+(?:[A-Za-z]|\d+|[IVXLCDM]+))?|Glossary|Bibliography|Acknowledgements?|Dedication|Part\s+(?:\d+|[IVXLCDM]+|one|two|three|four|five|six|seven|eight|nine|ten)|Book\s+(?:\d+|[IVXLCDM]+)|Act\s+(?:\d+|[IVXLCDM]+)|Section\s+\d+(?:\.\d+)*|Unit\s+\d+|Volume\s+(?:\d+|[IVXLCDM]+)|Lesson\s+(?:\d+|[IVXLCDM]+)|Module\s+(?:\d+|[IVXLCDM]+)|Canto\s+(?:\d+|[IVXLCDM]+))\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट|\[\[SCENE_BREAK]]|There is a data table here\.)""",
+      """^\s*(?:#{1,6}\s+|(?:Chapter|Prologue|Epilogue|Preface|Introduction|Foreword|Conclusion|Afterword|Appendix(?:\s+(?:[A-Za-z]|\d+|[IVXLCDM]+))?|Glossary|Bibliography|Acknowledgements?|Dedication|Part\s+(?:\d+|[IVXLCDM]+|one|two|three|four|five|six|seven|eight|nine|ten)|Book\s+(?:\d+|[IVXLCDM]+)|Act\s+(?:\d+|[IVXLCDM]+)|Section\s+\d+(?:\.\d+)*|Unit\s+\d+|Volume\s+(?:\d+|[IVXLCDM]+)|Lesson\s+(?:\d+|[IVXLCDM]+)|Module\s+(?:\d+|[IVXLCDM]+)|Canto\s+(?:\d+|[IVXLCDM]+))\b|अध्याय|प्रस्तावना|उपसंहार|भाग\s+|खंड|सर्ग|कांड|परिच्छेद|प्रकरण|इकाई|पाठ|भूमिका|आमुख|परिशिष्ट|\[\[SCENE_BREAK]]|Data table skipped\.)""",
       RegexOption.IGNORE_CASE,
     )
 

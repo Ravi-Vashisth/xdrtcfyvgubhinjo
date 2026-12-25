@@ -129,11 +129,18 @@ object KokoroVoiceCatalog {
     return V1_VOICES.filter { it.speakerId < numSpeakers }
   }
 
+  val HIDDEN_VOICE_KEYS: Set<String> = setOf("am_adam")
+  private const val LEGACY_ADAM_FALLBACK_KEY = "am_michael"
+
   fun groupedVoices(
     numSpeakers: Int,
     includeOther: Boolean = false,
+    includeHidden: Boolean = false,
   ): List<Pair<KokoroVoiceGroup, List<KokoroVoiceMeta>>> {
-    val available = voicesForSpeakerCount(numSpeakers)
+    val available =
+      voicesForSpeakerCount(numSpeakers).let { list ->
+        if (includeHidden) list else list.filter { it.key !in HIDDEN_VOICE_KEYS }
+      }
     return KokoroVoiceGroup.entries.mapNotNull { group ->
       if (!includeOther && group == KokoroVoiceGroup.OTHER) return@mapNotNull null
       val items = available.filter { it.group == group }
@@ -143,6 +150,10 @@ object KokoroVoiceCatalog {
 
   fun safeSelectableSpeakerId(speakerId: Int, numSpeakers: Int): Int {
     val voice = voiceFor(speakerId, numSpeakers)
+    if (voice != null && voice.key in HIDDEN_VOICE_KEYS) {
+      val fallback = voiceByKey(LEGACY_ADAM_FALLBACK_KEY, numSpeakers)
+      if (fallback != null) return fallback.speakerId
+    }
     return if (voice == null || voice.group == KokoroVoiceGroup.OTHER) {
       if (numSpeakers in 1..V019_VOICES.size) 0 else DEFAULT_ENGLISH_SPEAKER_ID
     } else {

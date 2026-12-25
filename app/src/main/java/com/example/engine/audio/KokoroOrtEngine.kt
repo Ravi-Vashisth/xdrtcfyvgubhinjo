@@ -566,6 +566,7 @@ class KokoroOrtEngine(
       totalRamBytes = totalRamBytes,
       availableCores = cores,
       threadOverride = VoicePackManager.DEBUG_THREAD_OVERRIDE,
+      requestedThreads = requestedThreads,
     )
   }
 
@@ -696,7 +697,7 @@ class KokoroOrtEngine(
     private const val FLOAT_BYTES = 4L
     const val STYLE_VECTOR_BYTES: Long = STYLE_DIM * FLOAT_BYTES
     const val BYTES_PER_SPEAKER: Long = STYLE_ROWS * STYLE_DIM * FLOAT_BYTES
-    private const val MAX_SAFE_THREADS = 4
+    internal const val MAX_SAFE_THREADS = 4
     private const val FOUR_GB_BYTES = 4L * 1024L * 1024L * 1024L
     private const val LOW_CORE_RAM_BYTES = 2_500_000_000L
     private const val SHORT_MAX_FLOAT = 32767.0f
@@ -717,21 +718,37 @@ class KokoroOrtEngine(
         file.canonicalPath.startsWith(canonicalRoot)
       }.getOrDefault(false)
 
+    internal fun recommendedThreadsForCores(availableCores: Int): Int {
+      val safeCores = availableCores.coerceAtLeast(1)
+      return when {
+        safeCores <= 2 -> 1
+        safeCores <= 4 -> 2
+        safeCores >= 6 -> 3
+        else -> 2
+      }
+    }
+
     internal fun resolveSessionConfig(
       isLowRamDevice: Boolean,
       totalRamBytes: Long,
       availableCores: Int,
       threadOverride: Int? = VoicePackManager.DEBUG_THREAD_OVERRIDE,
+      requestedThreads: Int? = null,
     ): OrtSessionTierConfig {
       val safeCores = availableCores.coerceAtLeast(1)
       val lowRam = isLowRamDevice || (totalRamBytes in 1L..FOUR_GB_BYTES)
+      val tierCeiling =
+        when {
+          isLowRamDevice || safeCores <= 2 || (totalRamBytes in 1L..LOW_CORE_RAM_BYTES) -> 1
+          lowRam -> minOf(2, recommendedThreadsForCores(safeCores))
+          else -> recommendedThreadsForCores(safeCores)
+        }
       val threads =
         when {
           threadOverride != null -> threadOverride.coerceIn(1, MAX_SAFE_THREADS)
-          isLowRamDevice || safeCores <= 2 || (totalRamBytes in 1L..LOW_CORE_RAM_BYTES) -> 1
-          lowRam || safeCores <= 4 -> 2
-          safeCores >= 6 -> 3
-          else -> 2
+          requestedThreads != null && requestedThreads > 0 ->
+            minOf(requestedThreads, tierCeiling).coerceIn(1, MAX_SAFE_THREADS)
+          else -> tierCeiling
         }
       return if (lowRam) {
         OrtSessionTierConfig(

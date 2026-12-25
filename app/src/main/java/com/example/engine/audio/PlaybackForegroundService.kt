@@ -617,8 +617,8 @@ class PlaybackForegroundService : MediaSessionService() {
     const val NOTIFICATION_ID = 1001
     const val NOTIFICATION_CHANNEL_ID = "folio_voice_playback"
 
-    private const val MIN_SPEED = 0.65f
-    private const val MAX_SPEED = 2.2f
+    const val MIN_SPEED = 0.65f
+    const val MAX_SPEED = 2.2f
     private const val MIN_PITCH = 0.8f
     private const val MAX_PITCH = 1.2f
     private const val TIMER_TICK_MS = 1000L

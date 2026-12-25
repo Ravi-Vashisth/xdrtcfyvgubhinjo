@@ -36,6 +36,7 @@ data class CastVoiceConfig(
   val maleLeadSid: Int? = null,
   val supportingFemaleSid: Int? = null,
   val supportingMaleSid: Int? = null,
+  val characterVoices: Map<String, Int> = emptyMap(),
 ) {
   fun overrideForRole(role: CastRole): Int? =
     when (role) {
@@ -55,31 +56,93 @@ data class CastVoiceConfig(
       CastRole.SUPPORTING_MALE -> copy(supportingMaleSid = sid)
     }
 
+  fun hasSameRoleSlotsAs(other: CastVoiceConfig): Boolean =
+    narratorSid == other.narratorSid &&
+      femaleLeadSid == other.femaleLeadSid &&
+      maleLeadSid == other.maleLeadSid &&
+      supportingFemaleSid == other.supportingFemaleSid &&
+      supportingMaleSid == other.supportingMaleSid
+
   fun toStorageString(): String? {
-    if (
-      narratorSid == null &&
-        femaleLeadSid == null &&
-        maleLeadSid == null &&
-        supportingFemaleSid == null &&
-        supportingMaleSid == null
-    ) {
+    val hasRoleSlots =
+      narratorSid != null ||
+        femaleLeadSid != null ||
+        maleLeadSid != null ||
+        supportingFemaleSid != null ||
+        supportingMaleSid != null
+    val cleanChars = characterVoices.entries.filter { it.key.isNotBlank() && it.value >= 0 }
+    if (!hasRoleSlots && cleanChars.isEmpty()) {
       return null
     }
-    return listOf(narratorSid, femaleLeadSid, maleLeadSid, supportingFemaleSid, supportingMaleSid)
-      .joinToString(",") { it?.toString().orEmpty() }
+    val rolesCsv =
+      if (hasRoleSlots) {
+        listOf(narratorSid, femaleLeadSid, maleLeadSid, supportingFemaleSid, supportingMaleSid)
+          .joinToString(",") { it?.toString().orEmpty() }
+      } else {
+        ""
+      }
+    if (cleanChars.isEmpty()) {
+      return rolesCsv
+    }
+    val charsEncoded =
+      cleanChars.joinToString(";") { (name, sid) ->
+        "${encodeCharKey(name.lowercase(Locale.US))}=$sid"
+      }
+    return "$rolesCsv$CHARS_DELIMITER$charsEncoded"
   }
 
   companion object {
+    private const val CHARS_DELIMITER = "|chars:"
+
+    private fun encodeCharKey(raw: String): String =
+      buildString(raw.length) {
+        for (ch in raw) {
+          when (ch) {
+            '%' -> append("%25")
+            '|' -> append("%7C")
+            ';' -> append("%3B")
+            '=' -> append("%3D")
+            else -> append(ch)
+          }
+        }
+      }
+
+    private fun decodeCharKey(encoded: String): String =
+      encoded
+        .replace("%3D", "=")
+        .replace("%3B", ";")
+        .replace("%7C", "|")
+        .replace("%25", "%")
+
     fun fromStorageString(raw: String?): CastVoiceConfig {
       if (raw.isNullOrBlank()) return CastVoiceConfig()
-      val parts = raw.split(",")
+      val splitParts = raw.split(CHARS_DELIMITER, limit = 2)
+      val rolesPart = splitParts[0]
+      val charsPart = splitParts.getOrNull(1)
+
+      val parts = rolesPart.split(",")
       fun parse(idx: Int): Int? = parts.getOrNull(idx)?.trim()?.takeIf { it.isNotEmpty() }?.toIntOrNull()
+
+      val charMap = LinkedHashMap<String, Int>()
+      if (!charsPart.isNullOrBlank()) {
+        for (entry in charsPart.split(";")) {
+          val eqIdx = entry.indexOf('=')
+          if (eqIdx <= 0 || eqIdx == entry.lastIndex) continue
+          val key = decodeCharKey(entry.substring(0, eqIdx)).trim().lowercase(Locale.US)
+          val sid = entry.substring(eqIdx + 1).trim().toIntOrNull()
+          if (key.isNotEmpty() && sid != null && sid >= 0) {
+            charMap[key] = sid
+          }
+        }
+      }
+
       return CastVoiceConfig(
         narratorSid = parse(0),
         femaleLeadSid = parse(1),
         maleLeadSid = parse(2),
         supportingFemaleSid = parse(3),
         supportingMaleSid = parse(4),
+        characterVoices = charMap,
       )
     }
   }
@@ -132,6 +195,18 @@ class CharacterCastEngine {
   }
 
   fun assignedCharacterCount(): Int = characterVoiceMap.size
+
+  fun exportCharacterVoices(): Map<String, Int> = LinkedHashMap(characterVoiceMap)
+
+  fun restoreCharacterVoices(saved: Map<String, Int>) {
+    characterVoiceMap.clear()
+    for ((rawName, sid) in saved) {
+      val key = rawName.trim().lowercase(Locale.US)
+      if (key.isNotEmpty() && sid >= 0) {
+        characterVoiceMap[key] = sid
+      }
+    }
+  }
 
   fun splitAndAssign(
     chunk: SpeechChunk,

@@ -45,6 +45,8 @@ import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpeechChunkCodec
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
+import com.example.security.EntitlementPolicy
+import com.example.security.EntitlementUiState
 import com.example.ui.library.LibraryScreen
 import com.example.ui.library.LibraryViewModel
 import com.example.ui.library.MiniPlayerState
@@ -346,6 +348,10 @@ private fun FolioVoiceAppShell(
   val libraryUiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
   val readerViewModel: ReaderPlayerViewModel = viewModel(factory = viewModelFactory)
   val readerUiState by readerViewModel.uiState.collectAsStateWithLifecycle()
+  val billingStateFlow =
+    remember(app) { app?.billingManager?.state ?: MutableStateFlow(EntitlementUiState()) }
+  val entitlementState by billingStateFlow.collectAsStateWithLifecycle()
+  val hasProAccess = EntitlementPolicy.hasProAccess(entitlementState.isPro)
 
   LaunchedEffect(readerViewModel) {
     // Wait until the first frame draws so TTS binder/file checks never contend with cold launch.
@@ -701,6 +707,12 @@ private fun FolioVoiceAppShell(
       }
       ReaderPlayerScreen(
         viewModel = readerViewModel,
+        hasProAccess = hasProAccess,
+        onOpenPaywall = {
+          SessionTraceLogger.ui("open_paywall", "from" to "Reader")
+          readerViewModel.onLeaveReader()
+          currentScreen = AppScreen.Settings
+        },
         onNavigateBack = {
           SessionTraceLogger.ui("back", "from" to "Reader")
           readerViewModel.onLeaveReader()

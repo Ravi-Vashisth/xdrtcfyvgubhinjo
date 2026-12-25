@@ -274,6 +274,8 @@ private fun shouldInsertSpaceBetweenChunks(
 fun ReaderPlayerScreen(
   viewModel: ReaderPlayerViewModel,
   modifier: Modifier = Modifier,
+  hasProAccess: Boolean = true,
+  onOpenPaywall: () -> Unit = {},
   onNavigateBack: (() -> Unit)? = null,
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -310,6 +312,10 @@ fun ReaderPlayerScreen(
   val onCancelVoiceDownload = remember(viewModel) { viewModel.voicePackManager::cancelDownload }
   val onDismissStudioVoice = remember(viewModel) { viewModel::dismissStudioVoiceBanner }
   val onDismissVoiceActivated = remember(viewModel) { viewModel.voicePackManager::clearActivationNotice }
+  val canSavePronunciation: (String) -> Boolean =
+    remember(viewModel, hasProAccess) {
+      { word -> viewModel.canSavePronunciationRuleWord(word, hasProAccess) }
+    }
 
   ReaderPlayerContent(
     uiState = uiState,
@@ -341,6 +347,9 @@ fun ReaderPlayerScreen(
     onCancelVoiceDownload = onCancelVoiceDownload,
     onDismissStudioVoice = onDismissStudioVoice,
     onDismissVoiceActivated = onDismissVoiceActivated,
+    hasProAccess = hasProAccess,
+    canSavePronunciationRule = canSavePronunciation,
+    onOpenPaywall = onOpenPaywall,
     modifier = modifier,
     onNavigateBack = onNavigateBack,
   )
@@ -379,6 +388,9 @@ fun ReaderPlayerContent(
   onCancelVoiceDownload: () -> Unit = {},
   onDismissStudioVoice: () -> Unit = {},
   onDismissVoiceActivated: () -> Unit = {},
+  hasProAccess: Boolean = true,
+  canSavePronunciationRule: (String) -> Boolean = { true },
+  onOpenPaywall: () -> Unit = {},
   onNavigateBack: (() -> Unit)? = null,
 ) {
   if (onNavigateBack != null) {
@@ -415,6 +427,8 @@ fun ReaderPlayerContent(
   var showBookmarksSheet by remember { mutableStateOf(false) }
   var showMoreMenu by remember { mutableStateOf(false) }
   var pronunciationTargetWord by remember(docKey) { mutableStateOf<String?>(null) }
+  var pendingProFeaturePrompt by remember { mutableStateOf<com.example.security.ProFeature?>(null) }
+  var pendingQuoteTextForPrompt by remember { mutableStateOf<String?>(null) }
   var jumpPillDismissed by remember(docKey) { mutableStateOf(false) }
   val chapterEntries = remember(uiState.sentencesList) { buildChapterIndex(uiState.sentencesList) }
   val bookmarkEntries =
@@ -795,8 +809,13 @@ fun ReaderPlayerContent(
         onBookmarkQuote = onBookmarkQuote,
         canShareQuote = currentQuoteText.isNotEmpty(),
         onShareQuote = {
-          uiScope.launch {
-            QuoteCardSharer.shareQuote(context, bookTitle, currentQuoteText, themeState.mode)
+          if (hasProAccess) {
+            uiScope.launch {
+              QuoteCardSharer.shareQuote(context, bookTitle, currentQuoteText, themeState.mode)
+            }
+          } else {
+            pendingQuoteTextForPrompt = currentQuoteText
+            pendingProFeaturePrompt = com.example.security.ProFeature.QUOTE_CARD_EXPORT
           }
         },
       )
@@ -1052,8 +1071,13 @@ fun ReaderPlayerContent(
       },
       onRemoveBookmark = onRemoveBookmark,
       onShareQuote = { quote ->
-        uiScope.launch {
-          QuoteCardSharer.shareQuote(context, bookTitle, quote, themeState.mode)
+        if (hasProAccess) {
+          uiScope.launch {
+            QuoteCardSharer.shareQuote(context, bookTitle, quote, themeState.mode)
+          }
+        } else {
+          pendingQuoteTextForPrompt = quote
+          pendingProFeaturePrompt = com.example.security.ProFeature.QUOTE_CARD_EXPORT
         }
       },
       onDismiss = closeBookmarksSheet,
@@ -1066,8 +1090,14 @@ fun ReaderPlayerContent(
       initialWord = targetWord,
       onPreview = onPreviewPronunciation,
       onSave = { word, speakAs ->
-        onSavePronunciationRule(word, speakAs, false)
-        pronunciationTargetWord = null
+        if (canSavePronunciationRule(word)) {
+          onSavePronunciationRule(word, speakAs, false)
+          pronunciationTargetWord = null
+        } else {
+          pronunciationTargetWord = null
+          pendingProFeaturePrompt =
+            com.example.security.ProFeature.UNLIMITED_PRONUNCIATION_RULES
+        }
       },
       onDismiss = { pronunciationTargetWord = null },
     )
@@ -1093,7 +1123,6 @@ fun ReaderPlayerContent(
       onReadingStyleSelected = { style ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onReadingStyleSelected(style)
-        themeState.updateDefaultReadingStyle(style.name)
       },
       onSpeakerOverrideSelected = { speakerId ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -1125,6 +1154,41 @@ fun ReaderPlayerContent(
       onRefreshSystemHindiVoices = onRefreshSystemHindiVoices,
       onShowMessage = { msg -> uiScope.launch { snackbarHostState.showSnackbar(msg) } },
       onDismiss = closeAppearanceSheet,
+      hasProAccess = hasProAccess,
+      onRequestProFeature = { feature ->
+        pendingQuoteTextForPrompt = null
+        pendingProFeaturePrompt = feature
+      },
+    )
+  }
+
+  val promptedFeature = pendingProFeaturePrompt
+  if (promptedFeature != null) {
+    val bookTitleForShare = uiState.documentTitle.ifBlank { stringResource(R.string.app_name) }
+    val quoteToShare = pendingQuoteTextForPrompt
+    com.example.ui.common.ProUpgradeDialog(
+      feature = promptedFeature,
+      onOpenPaywall = {
+        closeAppearanceSheet()
+        closeBookmarksSheet()
+        onOpenPaywall()
+      },
+      onDismiss = {
+        pendingProFeaturePrompt = null
+        pendingQuoteTextForPrompt = null
+      },
+      secondaryActionLabel =
+        if (promptedFeature == com.example.security.ProFeature.QUOTE_CARD_EXPORT && !quoteToShare.isNullOrBlank()) {
+          stringResource(R.string.share_plain_text)
+        } else {
+          null
+        },
+      onSecondaryAction =
+        if (promptedFeature == com.example.security.ProFeature.QUOTE_CARD_EXPORT && !quoteToShare.isNullOrBlank()) {
+          { QuoteCardSharer.sharePlainTextQuote(context, bookTitleForShare, quoteToShare) }
+        } else {
+          null
+        },
     )
   }
 
@@ -1288,7 +1352,11 @@ private fun formatRemainingReadingTime(
             }
           }
         }
-        val safeSpeed = speed.coerceIn(0.5f, 2.5f)
+        val safeSpeed =
+          speed.coerceIn(
+            ReaderPlayerViewModel.MIN_PLAYBACK_SPEED,
+            ReaderPlayerViewModel.MAX_PLAYBACK_SPEED,
+          )
         val wordsPerMinute = 150f * safeSpeed
         val minutesRemaining = (wordCount / wordsPerMinute).roundToInt().coerceAtLeast(1)
         val finishTime = Calendar.getInstance().apply { add(Calendar.MINUTE, minutesRemaining) }

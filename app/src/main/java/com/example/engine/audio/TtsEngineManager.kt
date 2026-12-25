@@ -39,6 +39,7 @@ class TtsEngineManager(
   val voicePackManager: VoicePackManager,
   private val scope: CoroutineScope,
   private val onInvalidateQueuedSession: (() -> Unit)? = null,
+  private val onCharacterVoicesChanged: ((Map<String, Int>) -> Unit)? = null,
 ) : Closeable {
 
   private val appContext = context.applicationContext
@@ -92,14 +93,22 @@ class TtsEngineManager(
           val chunk = allChunks.getOrNull(index) ?: return@AudioSynthesisQueue null
           val prevText = allChunks.getOrNull(index - 1)?.text
           val nextText = allChunks.getOrNull(index + 1)?.text
-          castEngine.splitAndAssign(
-            chunk = chunk,
-            precedingText = prevText,
-            followingText = nextText,
-            numSpeakers = ttsWrapper.numSpeakers.coerceAtLeast(1),
-            castConfig = _castConfig.value,
-            manualNarratorSid = _manualSpeakerId.value,
-          )
+          val beforeCount = castEngine.assignedCharacterCount()
+          val assigned =
+            castEngine.splitAndAssign(
+              chunk = chunk,
+              precedingText = prevText,
+              followingText = nextText,
+              numSpeakers = ttsWrapper.numSpeakers.coerceAtLeast(1),
+              castConfig = _castConfig.value,
+              manualNarratorSid = _manualSpeakerId.value,
+            )
+          if (castEngine.assignedCharacterCount() != beforeCount) {
+            val snapshot = castEngine.exportCharacterVoices()
+            _castConfig.value = _castConfig.value.copy(characterVoices = snapshot)
+            onCharacterVoicesChanged?.invoke(snapshot)
+          }
+          assigned
         }
       },
       isFullCastEnabled = { _isFullCastEnabled.value },
@@ -150,8 +159,9 @@ class TtsEngineManager(
     sessionId: Long? = null,
   ) {
     val resolved = ReadingStyleEngine.resolveEffectiveStyle(selected, documentOpeningText)
+    val roleSlotsChanged = !_castConfig.value.hasSameRoleSlotsAs(castConfig)
     val castChanged =
-      _isFullCastEnabled.value != isFullCastEnabled || _castConfig.value != castConfig
+      _isFullCastEnabled.value != isFullCastEnabled || roleSlotsChanged
     val changed =
       _selectedStyle.value != selected ||
         _effectiveStyle.value != resolved ||
@@ -164,6 +174,9 @@ class TtsEngineManager(
     _castConfig.value = castConfig
     if (resetCastMemory || castChanged) {
       castEngine.reset()
+      if (castConfig.characterVoices.isNotEmpty()) {
+        castEngine.restoreCharacterVoices(castConfig.characterVoices)
+      }
     }
     if (changed && invalidateQueued) {
       notifySessionInvalidation(sessionId)

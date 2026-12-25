@@ -247,6 +247,16 @@ class LanguageAndProsodyRouterTest {
     assertEquals(11, v019.size)
     assertEquals("Emma", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(7, 11)?.name)
     assertEquals("Lewis", com.example.engine.audio.KokoroVoiceCatalog.voiceFor(10, 11)?.name)
+
+    // am_adam must be hidden from selectable grouped lists while legacy IDs map safely to am_michael
+    val groupedV1Keys =
+      com.example.engine.audio.KokoroVoiceCatalog.groupedVoices(53).flatMap { it.second }.map { it.key }
+    val groupedV019Keys =
+      com.example.engine.audio.KokoroVoiceCatalog.groupedVoices(11).flatMap { it.second }.map { it.key }
+    assertTrue("am_adam must be hidden on v1.0", "am_adam" !in groupedV1Keys)
+    assertTrue("am_adam must be hidden on v0.19", "am_adam" !in groupedV019Keys)
+    assertEquals(16, com.example.engine.audio.KokoroVoiceCatalog.safeSelectableSpeakerId(11, 53))
+    assertEquals(6, com.example.engine.audio.KokoroVoiceCatalog.safeSelectableSpeakerId(5, 11))
   }
 
   @Test

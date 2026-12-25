@@ -1044,7 +1044,6 @@ class VoiceEngineRouter(
 
   companion object {
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
-    const val MIN_LATIN_WORDS_FOR_SPLIT = 5
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
     private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")
     private val GOOGLE_HI_FEMALE_TOKENS = setOf("hia", "hic", "hie", "hin-a", "hin-c", "hin-e")

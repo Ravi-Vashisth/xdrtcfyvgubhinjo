@@ -234,7 +234,7 @@ object ReadingStatsCalculator {
       0f
     }
 
-  private fun estimateDocumentMinutes(doc: DocumentSummary): Int {
+  fun estimateTotalMinutes(doc: DocumentSummary, baseWpm: Float = 150f): Int {
     val words =
       when {
         doc.wordCount > 0 -> doc.wordCount
@@ -245,8 +245,21 @@ object ReadingStatsCalculator {
             .count { it.isNotBlank() }
         else -> doc.totalSentences.coerceAtLeast(1) * 18
       }
-    return (words / 150f).roundToInt().coerceAtLeast(1)
+    val safeSpeed =
+      doc.playbackSpeed.coerceIn(
+        com.example.engine.audio.PlaybackForegroundService.MIN_SPEED,
+        com.example.engine.audio.PlaybackForegroundService.MAX_SPEED,
+      )
+    return (words / (baseWpm * safeSpeed)).roundToInt().coerceAtLeast(1)
   }
+
+  fun estimateRemainingMinutes(doc: DocumentSummary, baseWpm: Float = 150f): Int {
+    val total = estimateTotalMinutes(doc, baseWpm)
+    val remainingFraction = (1f - computeBookProgress(doc)).coerceIn(0.05f, 1f)
+    return (total * remainingFraction).roundToInt().coerceAtLeast(1)
+  }
+
+  private fun estimateDocumentMinutes(doc: DocumentSummary): Int = estimateTotalMinutes(doc)
 
   fun shortWeekdayLetter(day: DayOfWeek): String =
     when (day) {

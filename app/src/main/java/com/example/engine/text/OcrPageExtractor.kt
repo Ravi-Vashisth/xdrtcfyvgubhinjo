@@ -798,10 +798,72 @@ class OcrPageExtractor : Closeable {
     fun stitchOcrPages(pageTexts: List<String>): String =
       pageTexts.map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n\n")
 
+    /**
+     * Normalizes Devanagari danda (`।`, U+0964) to Latin `'I'` ONLY inside clear Latin/English
+     * context (e.g. `"3.। read"`, `"now। will"`, `"। think"`). Never alters `॥` or any `।`
+     * attached to / terminating Devanagari text.
+     */
+    internal fun normalizeLatinDanda(text: String): String {
+      if (text.indexOf('\u0964') < 0) return text
+      val chars = text.toCharArray()
+      var changed = false
+
+      fun isLatinLetter(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z'
+      fun isDevanagari(c: Char): Boolean = c in '\u0900'..'\u097F' && c != '\u0964' && c != '\u0965'
+      fun isSentenceBoundary(c: Char): Boolean = c == '\n' || c == '\r' || c == '\u0964' || c == '\u0965'
+
+      fun nearestPrevNonSpaceBefore(idx: Int): Char? {
+        var j = idx - 1
+        while (j >= 0 && chars[j] != '\n' && chars[j] != '\r' && chars[j].isWhitespace()) j--
+        return if (j >= 0 && !isSentenceBoundary(chars[j])) chars[j] else null
+      }
+
+      fun prevWordIsDevanagari(idx: Int): Boolean {
+        var j = idx - 1
+        while (j >= 0 && !isSentenceBoundary(chars[j]) && !chars[j].isLetter()) j--
+        return j >= 0 && !isSentenceBoundary(chars[j]) && isDevanagari(chars[j])
+      }
+
+      fun hasLatinFollowing(idx: Int): Boolean {
+        var j = idx + 1
+        while (j < chars.size && chars[j] != '\n' && chars[j] != '\r' && chars[j].isWhitespace()) j++
+        if (j >= chars.size || chars[j] == '\n' || chars[j] == '\r') return false
+        val next = chars[j]
+        if (isLatinLetter(next)) return true
+        // English contractions/punctuation immediately following "I" (e.g. "।'m", "।'ll", "।, ")
+        if ((next == '\'' || next == '\u2019') && j + 1 < chars.size && isLatinLetter(chars[j + 1])) {
+          return true
+        }
+        return false
+      }
+
+      fun hasPrecedingLatinContext(idx: Int): Boolean {
+        val prev = nearestPrevNonSpaceBefore(idx) ?: return true // start of line/sentence
+        if (isDevanagari(prev)) return false
+        if (isLatinLetter(prev)) return true
+        // Digit/punctuation before danda (e.g. "3.। read", "Yes,। am", "\"। think") is Latin
+        // only when the preceding word isn't Devanagari (protects "पाठ 1। यह" and "भारत 2024।").
+        return !prevWordIsDevanagari(idx)
+      }
+
+      for (i in chars.indices) {
+        if (chars[i] != '\u0964') continue
+        // Never touch double danda or adjacent danda sequences.
+        if (i > 0 && (chars[i - 1] == '\u0964' || chars[i - 1] == '\u0965')) continue
+        if (i + 1 < chars.size && (chars[i + 1] == '\u0964' || chars[i + 1] == '\u0965')) continue
+        if (i > 0 && isDevanagari(chars[i - 1])) continue
+        if (hasPrecedingLatinContext(i) && hasLatinFollowing(i)) {
+          chars[i] = 'I'
+          changed = true
+        }
+      }
+      return if (changed) String(chars) else text
+    }
+
     /** Reflows OCR blocks cleanly while preserving paragraph breaks, ASCII digits, and Hindi dandas. */
     fun cleanOcrText(raw: String): String {
       if (raw.isBlank()) return ""
-      val sanitized = sanitizeBengaliLeakage(raw)
+      val sanitized = normalizeLatinDanda(sanitizeBengaliLeakage(raw))
       return TextCleanupHelper.joinLines(
         lines = sanitized.lines(),
         stripClutter = true,

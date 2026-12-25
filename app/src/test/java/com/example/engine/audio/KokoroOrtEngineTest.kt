@@ -280,6 +280,26 @@ class KokoroOrtEngineTest {
       )
     assertEquals(4, override.intraOpThreads)
 
+    val requestedLower =
+      KokoroOrtEngine.resolveSessionConfig(
+        isLowRamDevice = false,
+        totalRamBytes = 8L * 1024 * 1024 * 1024,
+        availableCores = 8,
+        threadOverride = null,
+        requestedThreads = 2,
+      )
+    assertEquals(2, requestedLower.intraOpThreads)
+
+    val requestedHigher =
+      KokoroOrtEngine.resolveSessionConfig(
+        isLowRamDevice = false,
+        totalRamBytes = 3_800_000_000L,
+        availableCores = 8,
+        threadOverride = null,
+        requestedThreads = 8,
+      )
+    assertEquals(2, requestedHigher.intraOpThreads)
+
     val v1Bindings = KokoroOrtEngine.resolveBindings(setOf("tokens", "style", "speed"), setOf("audio", "duration"))
     assertEquals("tokens", v1Bindings.tokensInput)
     assertEquals("speed", v1Bindings.speedInput)

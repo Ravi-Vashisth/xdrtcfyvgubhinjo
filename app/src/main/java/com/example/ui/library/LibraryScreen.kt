@@ -1721,25 +1721,11 @@ private fun computeProgressFraction(doc: DocumentSummary): Float =
     0f
   }
 
-private fun estimateTotalMinutes(doc: DocumentSummary): Int {
-  val wordCount =
-    when {
-      doc.wordCount > 0 -> doc.wordCount
-      doc.sourceUri.startsWith("sample://") ->
-        LibraryViewModel.sampleProseFor(doc.sourceUri)
-          .trim()
-          .split(Regex("\\s+"))
-          .count { it.isNotBlank() }
-      else -> doc.totalSentences.coerceAtLeast(1) * 18
-    }
-  return (wordCount / 150f).roundToInt().coerceAtLeast(1)
-}
+private fun estimateTotalMinutes(doc: DocumentSummary): Int =
+  com.example.ui.stats.ReadingStatsCalculator.estimateTotalMinutes(doc)
 
-private fun estimateRemainingMinutes(doc: DocumentSummary): Int {
-  val total = estimateTotalMinutes(doc)
-  val remainingFraction = (1f - computeProgressFraction(doc)).coerceIn(0.05f, 1f)
-  return (total * remainingFraction).roundToInt().coerceAtLeast(1)
-}
+private fun estimateRemainingMinutes(doc: DocumentSummary): Int =
+  com.example.ui.stats.ReadingStatsCalculator.estimateRemainingMinutes(doc)
 
 private fun formatOcrEstimate(scannedPages: Int): String =
   if (scannedPages < 60) {

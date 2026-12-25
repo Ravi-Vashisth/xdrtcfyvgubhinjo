@@ -18,6 +18,7 @@ import com.example.BuildConfig
 import com.revenuecat.purchases.CustomerInfo
 import com.revenuecat.purchases.Package
 import com.revenuecat.purchases.PackageType
+import com.revenuecat.purchases.ProductType
 import com.revenuecat.purchases.PurchaseParams
 import com.revenuecat.purchases.Purchases
 import com.revenuecat.purchases.PurchasesConfiguration
@@ -189,8 +190,8 @@ class IntegrityAndBillingManager(
       onSuccess = { offerings ->
         val packages = offerings.current?.availablePackages.orEmpty()
         val lifetime =
-          packages.firstOrNull { it.packageType == PackageType.LIFETIME }
-            ?: packages.firstOrNull { it.identifier.contains("lifetime", ignoreCase = true) }
+          packages.firstOrNull { isValidLifetimePackage(it) && it.packageType == PackageType.LIFETIME }
+            ?: packages.firstOrNull { isValidLifetimePackage(it) }
         val annual =
           packages.firstOrNull { it.packageType == PackageType.ANNUAL }
             ?: packages.firstOrNull { it.identifier.contains("annual", ignoreCase = true) }
@@ -218,6 +219,13 @@ class IntegrityAndBillingManager(
               PREVIEW_BILLING_MESSAGE
             },
         )
+      }
+      return
+    }
+    if (!isValidLifetimePackage(pkg)) {
+      Log.w(TAG, "Refusing lifetime purchase for non-INAPP/non-lifetime package: ${pkg.identifier}")
+      _state.update {
+        it.copy(statusMessage = "Lifetime plan is temporarily unavailable. Please try again later.")
       }
       return
     }
@@ -385,6 +393,28 @@ class IntegrityAndBillingManager(
 
     internal fun isValidRevenueCatGoogleKey(apiKey: String): Boolean =
       apiKey.startsWith("goog_") && apiKey.length >= 16
+
+    /**
+     * Google Play Console requirement: Lifetime Pro MUST be configured as a one-time
+     * **non-consumable** in-app product (`ProductType.INAPP`), never a subscription or consumable,
+     * so RevenueCat acknowledges it permanently and `restorePurchases()` restores it across devices.
+     */
+    internal fun isValidLifetimePackage(pkg: Package): Boolean =
+      isValidLifetimeProductMetadata(
+        packageType = pkg.packageType,
+        productType = pkg.product.type,
+        identifier = pkg.identifier,
+      )
+
+    internal fun isValidLifetimeProductMetadata(
+      packageType: PackageType,
+      productType: ProductType,
+      identifier: String,
+    ): Boolean {
+      if (productType == ProductType.SUBS) return false
+      return packageType == PackageType.LIFETIME ||
+        (productType == ProductType.INAPP && identifier.contains("lifetime", ignoreCase = true))
+    }
 
     internal fun hasPlayStoreBillingService(context: Context): Boolean =
       runCatching {

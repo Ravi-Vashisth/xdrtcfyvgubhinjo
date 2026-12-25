@@ -280,6 +280,29 @@ internal object QuoteCardSharer {
     }
   }
 
+  fun sharePlainTextQuote(
+    context: Context,
+    bookTitle: String,
+    quoteText: String,
+  ) {
+    if (quoteText.isBlank()) return
+    val safeTitle = bookTitle.trim().ifEmpty { "Folio Voice" }
+    val sendIntent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, safeTitle)
+        putExtra(Intent.EXTRA_TEXT, formatQuoteForTextShare(safeTitle, quoteText))
+      }
+    val title = runCatching { context.getString(R.string.share_quote) }.getOrDefault("Share quote")
+    val chooser =
+      Intent.createChooser(sendIntent, title).apply {
+        if (context !is Activity) {
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      }
+    runCatching { context.startActivity(chooser) }
+  }
+
   private fun withAlpha(argb: Int, alpha: Int): Int =
     (argb and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
 }

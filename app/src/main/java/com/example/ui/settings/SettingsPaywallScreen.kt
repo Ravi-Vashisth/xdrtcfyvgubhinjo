@@ -135,6 +135,11 @@ fun SettingsPaywallScreen(
     }
 
   val entitlementState by manager.state.collectAsStateWithLifecycle()
+  val isDevPreviewUnlocked = remember { com.example.security.EntitlementPolicy.isDevPreviewUnlocked() }
+  val hasProAccess =
+    remember(entitlementState.isPro, isDevPreviewUnlocked) {
+      com.example.security.EntitlementPolicy.hasProAccess(entitlementState.isPro)
+    }
   val studioVoiceState by voiceManager.state.collectAsStateWithLifecycle()
   val studioJustActivated by voiceManager.justActivated.collectAsStateWithLifecycle()
   val detectedSpeakers by voiceManager.detectedSpeakerCount.collectAsStateWithLifecycle()
@@ -166,6 +171,8 @@ fun SettingsPaywallScreen(
   var isRegexInput by remember { mutableStateOf(false) }
   var editingRule by remember { mutableStateOf<PronunciationRuleEntity?>(null) }
   var showLicensesDialog by remember { mutableStateOf(false) }
+  var pendingProFeaturePrompt by remember { mutableStateOf<com.example.security.ProFeature?>(null) }
+  val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
   LaunchedEffect(manager) {
     manager.fetchOfferings()
@@ -213,6 +220,7 @@ fun SettingsPaywallScreen(
       contentAlignment = Alignment.TopCenter,
     ) {
       LazyColumn(
+        state = listState,
         modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -267,11 +275,19 @@ fun SettingsPaywallScreen(
         }
 
         item(key = "app_theme_card") {
-          AppThemeSelectorCard(themeState = themeState)
+          AppThemeSelectorCard(
+            themeState = themeState,
+            hasProAccess = hasProAccess,
+            onRequestProFeature = { pendingProFeaturePrompt = it },
+          )
         }
 
         item(key = "default_reading_style_card") {
-          DefaultReadingStyleCard(themeState = themeState)
+          DefaultReadingStyleCard(
+            themeState = themeState,
+            hasProAccess = hasProAccess,
+            onRequestProFeature = { pendingProFeaturePrompt = it },
+          )
         }
 
         item(key = "hindi_voice_engine_card") {
@@ -293,6 +309,7 @@ fun SettingsPaywallScreen(
         item(key = "paywall_card") {
           PaywallCard(
             state = entitlementState,
+            isDevPreviewUnlocked = isDevPreviewUnlocked,
             onBuyLifetime = { if (activity != null) manager.purchaseLifetime(activity) },
             onBuyAnnual = { if (activity != null) manager.purchaseAnnual(activity) },
             onRestore = { manager.restorePurchases() },
@@ -304,6 +321,8 @@ fun SettingsPaywallScreen(
             word = wordInput,
             sound = soundInput,
             isRegex = isRegexInput,
+            ruleCount = rules.size,
+            hasProAccess = hasProAccess,
             onWordChange = { wordInput = it },
             onSoundChange = { soundInput = it },
             onToggleRegex = { isRegexInput = !isRegexInput },
@@ -311,17 +330,29 @@ fun SettingsPaywallScreen(
               val cleanWord = wordInput.trim()
               val cleanSound = soundInput.trim()
               if (cleanWord.isNotEmpty() && cleanSound.isNotEmpty()) {
-                coroutineScope.launch {
-                  repository.upsertPronunciationRule(
-                    PronunciationRuleEntity(
-                      originalWord = cleanWord,
-                      replacementWord = cleanSound,
-                      isRegex = isRegexInput,
-                    ),
+                val isUpdating = rules.any { it.originalWord.equals(cleanWord, ignoreCase = true) }
+                if (
+                  com.example.security.EntitlementPolicy.canAddPronunciationRule(
+                    existingRuleCount = rules.size,
+                    hasPro = hasProAccess,
+                    isUpdatingExisting = isUpdating,
                   )
-                  wordInput = ""
-                  soundInput = ""
-                  isRegexInput = false
+                ) {
+                  coroutineScope.launch {
+                    repository.upsertPronunciationRule(
+                      PronunciationRuleEntity(
+                        originalWord = cleanWord,
+                        replacementWord = cleanSound,
+                        isRegex = isRegexInput,
+                      ),
+                    )
+                    wordInput = ""
+                    soundInput = ""
+                    isRegexInput = false
+                  }
+                } else {
+                  pendingProFeaturePrompt =
+                    com.example.security.ProFeature.UNLIMITED_PRONUNCIATION_RULES
                 }
               }
             },
@@ -457,10 +488,25 @@ fun SettingsPaywallScreen(
       },
     )
   }
+
+  val promptedFeature = pendingProFeaturePrompt
+  if (promptedFeature != null) {
+    com.example.ui.common.ProUpgradeDialog(
+      feature = promptedFeature,
+      onOpenPaywall = {
+        coroutineScope.launch { listState.animateScrollToItem(6) }
+      },
+      onDismiss = { pendingProFeaturePrompt = null },
+    )
+  }
 }
 
 @Composable
-private fun AppThemeSelectorCard(themeState: ThemeState) {
+private fun AppThemeSelectorCard(
+  themeState: ThemeState,
+  hasProAccess: Boolean,
+  onRequestProFeature: (com.example.security.ProFeature) -> Unit,
+) {
   val haptic = LocalHapticFeedback.current
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -494,6 +540,8 @@ private fun AppThemeSelectorCard(themeState: ThemeState) {
       ) {
         AppThemeMode.entries.forEach { appTheme ->
           val isSelected = themeState.mode == appTheme
+          val isLocked =
+            !com.example.security.EntitlementPolicy.canUseTheme(appTheme, hasProAccess)
           Surface(
             shape = RoundedCornerShape(12.dp),
             color = appTheme.backgroundColor,
@@ -510,7 +558,11 @@ private fun AppThemeSelectorCard(themeState: ThemeState) {
                 .clip(RoundedCornerShape(12.dp))
                 .clickable {
                   haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                  themeState.setThemeMode(appTheme)
+                  if (isLocked) {
+                    onRequestProFeature(com.example.security.ProFeature.EXTRA_THEMES)
+                  } else {
+                    themeState.setThemeMode(appTheme)
+                  }
                 }
                 .testTag("settings_theme_swatch_${appTheme.name.lowercase()}"),
           ) {
@@ -519,7 +571,7 @@ private fun AppThemeSelectorCard(themeState: ThemeState) {
               modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
             ) {
               Text(
-                text = appTheme.label,
+                text = if (isLocked) "${appTheme.label} ★" else appTheme.label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                 color = appTheme.textColor,
@@ -533,7 +585,11 @@ private fun AppThemeSelectorCard(themeState: ThemeState) {
 }
 
 @Composable
-private fun DefaultReadingStyleCard(themeState: ThemeState) {
+private fun DefaultReadingStyleCard(
+  themeState: ThemeState,
+  hasProAccess: Boolean,
+  onRequestProFeature: (com.example.security.ProFeature) -> Unit,
+) {
   val selected = ReadingStyle.fromNameOrAuto(themeState.defaultReadingStyle)
   Card(
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -556,10 +612,23 @@ private fun DefaultReadingStyleCard(themeState: ThemeState) {
       )
       LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(ReadingStyle.entries, key = { it.name }) { style ->
+          val isLocked =
+            !com.example.security.EntitlementPolicy.canUseReadingStyle(style, hasProAccess)
           FilterChip(
             selected = selected == style,
-            onClick = { themeState.updateDefaultReadingStyle(style.name) },
-            label = { Text(style.label, maxLines = 1) },
+            onClick = {
+              if (isLocked) {
+                onRequestProFeature(com.example.security.ProFeature.READING_STYLES)
+              } else {
+                themeState.updateDefaultReadingStyle(style.name)
+              }
+            },
+            label = {
+              Text(
+                text = if (isLocked) "${style.label} • Pro" else style.label,
+                maxLines = 1,
+              )
+            },
             modifier =
               Modifier.heightIn(min = 48.dp)
                 .testTag("settings_style_chip_${style.name.lowercase()}"),
@@ -606,6 +675,7 @@ private fun SimpleLargeModeCard(themeState: ThemeState) {
 @Composable
 private fun PaywallCard(
   state: EntitlementUiState,
+  isDevPreviewUnlocked: Boolean,
   onBuyLifetime: () -> Unit,
   onBuyAnnual: () -> Unit,
   onRestore: () -> Unit,
@@ -726,7 +796,7 @@ private fun PaywallCard(
           Text(
             text =
               stringResource(
-                if (!state.isBillingConfigured && !state.isPro) {
+                if (isDevPreviewUnlocked && !state.isPro) {
                   R.string.pro_preview_unlocked_status
                 } else {
                   R.string.pro_offline_verified
@@ -762,6 +832,8 @@ private fun PronunciationDictionaryEditor(
   word: String,
   sound: String,
   isRegex: Boolean,
+  ruleCount: Int,
+  hasProAccess: Boolean,
   onWordChange: (String) -> Unit,
   onSoundChange: (String) -> Unit,
   onToggleRegex: () -> Unit,
@@ -798,6 +870,18 @@ private fun PronunciationDictionaryEditor(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
+      if (!hasProAccess) {
+        Text(
+          text =
+            stringResource(
+              R.string.dictionary_free_limit_label,
+              ruleCount,
+              com.example.security.EntitlementPolicy.FREE_PRONUNCIATION_RULE_LIMIT,
+            ),
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.primary,
+        )
+      }
 
       Row(
         modifier = Modifier.fillMaxWidth(),

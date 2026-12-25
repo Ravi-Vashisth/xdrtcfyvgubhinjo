@@ -100,8 +100,15 @@ data class ReaderUiState(
   val hindiInstallBannerDismissed: Boolean = false,
   val studioVoiceBannerDismissed: Boolean = false,
   val hasCompletedPositiveMilestone: Boolean = false,
+  val pronunciationRuleCount: Int = 0,
   val statusMessage: String? = null,
 )
+
+enum class PlaybackErrorAction {
+  RETRY_CURRENT,
+  SKIP_TO_NEXT,
+  STOP_WITH_ERROR,
+}
 
 @OptIn(UnstableApi::class)
 class ReaderPlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -126,6 +133,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       voicePackManager = voicePackManager,
       scope = viewModelScope,
       onInvalidateQueuedSession = ::resyncActiveSessionFromEngineChange,
+      onCharacterVoicesChanged = ::onCharacterVoicesDiscovered,
     )
   private val synthesisQueue get() = ttsEngineManager.synthesisQueue
 
@@ -168,6 +176,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var lastPausedAtMs: Long = 0L
   private var pauseRewindAppliedForPause: Boolean = false
   private var sessionListenedTransitions: Int = 0
+  private var retriedErrorSentenceIndex: Int? = null
+  private var existingPronunciationWords: Set<String> = emptySet()
 
   val activeCacheSessionId: Long
     get() = activeSessionId.get()
@@ -177,6 +187,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       override fun onIsPlayingChanged(isPlaying: Boolean) {
         SessionTraceLogger.play("is_playing", "playing" to isPlaying)
         if (isPlaying) {
+          retriedErrorSentenceIndex = null
           _uiState.update { it.copy(isPlaying = true, isBuffering = false) }
           startListeningTracker()
         } else {
@@ -190,6 +201,50 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       override fun onPlayerError(error: PlaybackException) {
         SessionTraceLogger.error("Media3", error, detail = "code=${error.errorCodeName}")
         SessionTraceLogger.play("player_error", "code" to error.errorCodeName)
+        val state = _uiState.value
+        val failedIdx = state.currentSentenceIndex
+        val action =
+          decidePlaybackErrorAction(
+            failedIndex = failedIdx,
+            totalSentences = state.sentencesList.size,
+            alreadyRetriedIndex = retriedErrorSentenceIndex,
+          )
+        when (action) {
+          PlaybackErrorAction.RETRY_CURRENT -> {
+            retriedErrorSentenceIndex = failedIdx
+            val newSessionId = advanceAndHardStopSession()
+            playWhenSynthesized = true
+            _uiState.update {
+              it.copy(
+                isBuffering = true,
+                statusMessage = "Playback hiccup — retrying sentence…",
+              )
+            }
+            synthesisQueue.playSentence(failedIdx, sessionId = newSessionId, fastStart = true)
+          }
+          PlaybackErrorAction.SKIP_TO_NEXT -> {
+            retriedErrorSentenceIndex = null
+            val nextIdx = (failedIdx + 1).coerceIn(0, state.sentencesList.lastIndex)
+            val newSessionId = advanceAndHardStopSession()
+            playWhenSynthesized = true
+            updateCurrentSentenceIndex(nextIdx, isPlaying = true, isBuffering = true, sessionId = newSessionId)
+            _uiState.update {
+              it.copy(statusMessage = "Skipped an unreadable sentence to keep playing.")
+            }
+            synthesisQueue.playSentence(nextIdx, sessionId = newSessionId, fastStart = true)
+          }
+          PlaybackErrorAction.STOP_WITH_ERROR -> {
+            retriedErrorSentenceIndex = null
+            playWhenSynthesized = false
+            _uiState.update {
+              it.copy(
+                isPlaying = false,
+                isBuffering = false,
+                statusMessage = "Couldn't play audio. Tap play to try again.",
+              )
+            }
+          }
+        }
       }
 
       override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
@@ -601,6 +656,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     stopVoicePreview()
     playWhenSynthesized = false
+    retriedErrorSentenceIndex = null
     sessionListenedTransitions = 0
     val newSessionId = advanceAndHardStopSession()
 
@@ -792,6 +848,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
     SessionTraceLogger.ui("tap_sentence", "idx" to index)
     stopVoicePreview()
+    retriedErrorSentenceIndex = null
     val newSessionId = advanceAndHardStopSession()
     playWhenSynthesized = true
     updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true, sessionId = newSessionId)
@@ -1113,6 +1170,16 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     stopVoicePreview()
   }
 
+  fun canSavePronunciationRuleWord(originalWord: String, hasProAccess: Boolean): Boolean {
+    val clean = originalWord.trim().lowercase(java.util.Locale.ROOT)
+    val isUpdating = clean in existingPronunciationWords
+    return com.example.security.EntitlementPolicy.canAddPronunciationRule(
+      existingRuleCount = _uiState.value.pronunciationRuleCount,
+      hasPro = hasProAccess,
+      isUpdatingExisting = isUpdating,
+    )
+  }
+
   fun savePronunciationRule(
     originalWord: String,
     replacementWord: String,
@@ -1231,6 +1298,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         )
       }
     }
+  }
+
+  private fun onCharacterVoicesDiscovered(updatedVoices: Map<String, Int>) {
+    if (updatedVoices.isEmpty()) return
+    val current = _uiState.value
+    if (current.castConfig.characterVoices == updatedVoices) return
+    val mergedConfig = current.castConfig.copy(characterVoices = updatedVoices)
+    _uiState.update { it.copy(castConfig = mergedConfig) }
+    persistFullCastPreferencesToRoom(current.isFullCastEnabled, mergedConfig)
   }
 
   private fun persistFullCastPreferencesToRoom(
@@ -1530,6 +1606,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
                 isRegex = entity.isRegex,
               )
             }
+          existingPronunciationWords =
+            entities.map { it.originalWord.trim().lowercase(java.util.Locale.ROOT) }.toSet()
+          _uiState.update { it.copy(pronunciationRuleCount = entities.size) }
           val changed =
             ttsEngineManager.setPronunciationRules(
               rules = rules,
@@ -1856,13 +1935,31 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   }
 
   companion object {
-    const val MIN_PLAYBACK_SPEED = 0.75f
-    const val MAX_PLAYBACK_SPEED = 2.0f
+    const val MIN_PLAYBACK_SPEED = PlaybackForegroundService.MIN_SPEED
+    const val MAX_PLAYBACK_SPEED = PlaybackForegroundService.MAX_SPEED
     const val SMART_PAUSE_MIN_MS = 5_000L
     const val SMART_PAUSE_REWIND_MS = 2_500L
     private const val KEY_SESSION_ID = "folio_session_id"
     private const val LISTENING_TICK_MS = 10_000L
     private val whitespaceRegex = Regex("""\s+""")
+
+    internal fun decidePlaybackErrorAction(
+      failedIndex: Int,
+      totalSentences: Int,
+      alreadyRetriedIndex: Int?,
+    ): PlaybackErrorAction {
+      if (totalSentences <= 0 || failedIndex !in 0 until totalSentences) {
+        return PlaybackErrorAction.STOP_WITH_ERROR
+      }
+      if (alreadyRetriedIndex != failedIndex) {
+        return PlaybackErrorAction.RETRY_CURRENT
+      }
+      return if (failedIndex + 1 < totalSentences) {
+        PlaybackErrorAction.SKIP_TO_NEXT
+      } else {
+        PlaybackErrorAction.STOP_WITH_ERROR
+      }
+    }
 
     internal fun computeSmartPauseRewindMs(
       pausedDurationMs: Long,

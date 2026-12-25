@@ -74,7 +74,7 @@ class SpokenTextNormalizerTest {
       """.trimIndent()
 
     val result = SpokenTextNormalizer.normalize(input, Locale.US)
-    assertTrue(result, result.contains("There is a data table here. Tap screen to inspect."))
+    assertTrue(result, result.contains("Data table skipped."))
     assertFalse(result, result.contains("Kokoro"))
     assertTrue(result, result.contains("Summary below."))
     assertTrue(result, result.contains("Next paragraph."))
@@ -82,7 +82,7 @@ class SpokenTextNormalizerTest {
     val tsv =
       "ColA\tColB\tColC\n10\t20\t30\n40\t50\t60"
     assertEquals(
-      "There is a data table here. Tap screen to inspect.",
+      "Data table skipped.",
       SpokenTextNormalizer.normalize(tsv, Locale.US),
     )
   }
