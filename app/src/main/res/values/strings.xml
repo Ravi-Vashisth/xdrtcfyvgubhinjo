@@ -292,4 +292,45 @@
     <string name="stats_tile_avg_speed">Avg Speed</string>
     <string name="stats_most_listened_title">Most Listened</string>
     <string name="stats_most_listened_empty">No listening progress yet. Open a book from your Library to start tracking.</string>
+
+    <string name="font_family_label">Font Family</string>
+    <string name="reading_width_label">Margins / Width</string>
+    <string name="keep_screen_on_title">Keep Screen On</string>
+    <string name="keep_screen_on_subtitle">Prevents dimming while the Reader is open.</string>
+    <string name="voice_eq_label">Voice EQ</string>
+    <string name="ambience_label">Focus Ambience</string>
+    <string name="ambience_volume_label">Ambience Volume</string>
+    <string name="ambience_subtitle">Plays softly only while narration is active.</string>
+    <string name="shake_to_extend_title">Shake to Extend Sleep</string>
+    <string name="shake_to_extend_subtitle">Gentle shake in the final 2 min adds +15 min.</string>
+    <string name="sleep_extended_shake">Sleep timer extended +15 min</string>
+
+    <string name="bookmarks_tab_label">Bookmarks</string>
+    <string name="listen_log_tab_label">Listen Log</string>
+    <string name="listen_log_empty_title">No listening events yet</string>
+    <string name="listen_log_empty_subtitle">Play, pause, and sleep stops are logged here so you can jump back easily.</string>
+    <string name="listen_log_clear">Clear</string>
+    <string name="listen_log_reason_play">Played</string>
+    <string name="listen_log_reason_pause">Paused</string>
+    <string name="listen_log_reason_sleep">Sleep stop</string>
+
+    <string name="ab_loop_set_a">Set loop A (#%1$d)</string>
+    <string name="ab_loop_set_b">Set loop B (#%1$d)</string>
+    <string name="ab_loop_clear">Clear A–B loop</string>
+    <string name="ab_loop_badge_full">Loop #%1$d – #%2$d</string>
+    <string name="ab_loop_badge_a_only">Loop A: #%1$d</string>
+    <string name="ab_loop_point_a_set">Loop point A set at sentence #%1$d</string>
+    <string name="ab_loop_active_range">Looping sentences #%1$d – #%2$d</string>
+    <string name="ab_loop_cleared">A–B loop cleared</string>
+
+    <string name="pre_ocr_title">Review Pages Before Scanning</string>
+    <string name="pre_ocr_auto_contrast">Auto Contrast / Shadow Cleanup</string>
+    <string name="pre_ocr_import_pages">Import %1$d Pages</string>
+    <string name="pre_ocr_import_single_page">Import 1 Page</string>
+    <string name="pre_ocr_rotate">Rotate 90°</string>
+    <string name="pre_ocr_move_up">Move up</string>
+    <string name="pre_ocr_move_down">Move down</string>
+    <string name="pre_ocr_remove">Remove page</string>
+    <string name="ocr_script_auto_hindi_en">Auto Hindi + English</string>
+    <string name="ocr_script_english_only">English Only</string>
 </resources>

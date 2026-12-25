@@ -124,6 +124,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.DocumentFileType
 import com.example.data.DocumentSummary
+import com.example.engine.text.OcrPageExtractor
 import com.example.ui.common.bouncyClickable
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.FolioVoiceTheme
@@ -166,9 +167,21 @@ fun LibraryScreen(
   onOpenVoicePacks: () -> Unit = {},
   onOpenSettings: () -> Unit = {},
   onImportImageUris: ((List<Uri>) -> Unit)? = null,
+  onImportImagePages: ((List<PreOcrPageInput>, OcrPageExtractor.OcrScript, Boolean) -> Unit)? = null,
+  externalPreOcrUris: List<Uri>? = null,
+  onConsumeExternalPreOcrUris: () -> Unit = {},
+  onDismissPreOcrDialog: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val currentThemeState = LocalAppTheme.current
+  var pendingPreOcrUris by remember { mutableStateOf<List<Uri>?>(null) }
+
+  LaunchedEffect(externalPreOcrUris) {
+    if (!externalPreOcrUris.isNullOrEmpty()) {
+      pendingPreOcrUris = externalPreOcrUris
+      onConsumeExternalPreOcrUris()
+    }
+  }
 
   FolioVoiceTheme(
     dynamicColor = false,
@@ -193,7 +206,9 @@ fun LibraryScreen(
       onImportPdfUris = { uris -> viewModel.onImportDocumentUris(uris, DocumentFileType.PDF) },
       onImportEpubUris = { uris -> viewModel.onImportDocumentUris(uris, DocumentFileType.EPUB) },
       onImportImageUris = { uris ->
-        if (onImportImageUris != null) {
+        if (uris.size >= 2) {
+          pendingPreOcrUris = uris
+        } else if (onImportImageUris != null) {
           onImportImageUris(uris)
         } else {
           viewModel.onImportImageUris(uris)
@@ -209,6 +224,29 @@ fun LibraryScreen(
       onClearStatusMessage = viewModel::clearStatusMessage,
       modifier = modifier,
     )
+
+    val preOcrUris = pendingPreOcrUris
+    if (!preOcrUris.isNullOrEmpty()) {
+      PreOcrPreviewDialog(
+        initialUris = preOcrUris,
+        onDismiss = {
+          pendingPreOcrUris = null
+          onDismissPreOcrDialog()
+        },
+        onConfirmImport = { pages, script, autoContrast ->
+          pendingPreOcrUris = null
+          if (onImportImagePages != null) {
+            onImportImagePages(pages, script, autoContrast)
+          } else {
+            viewModel.onImportImagePages(
+              pages = pages,
+              script = script,
+              autoContrast = autoContrast,
+            )
+          }
+        },
+      )
+    }
   }
 }
 

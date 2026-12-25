@@ -118,8 +118,13 @@ import com.example.engine.text.ReadingStyle
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.VoiceRole
 import com.example.ui.common.bouncyClickable
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
+import com.example.ui.theme.ReaderFontFamily
+import com.example.ui.theme.ReaderMargin
 import com.example.ui.voices.ReaderStudioVoiceStrip
 import com.example.ui.voices.launchInstallHindiTtsData
 import java.text.SimpleDateFormat
@@ -149,6 +154,9 @@ enum class ReaderLineHeight(@StringRes val labelRes: Int, val multiplier: Float)
 data class ReadingAppearance(
   val fontScale: Float = 1.0f,
   val lineHeight: ReaderLineHeight = ReaderLineHeight.NORMAL,
+  val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
+  val margin: ReaderMargin = ReaderMargin.NORMAL,
+  val isSimpleMode: Boolean = false,
 )
 
 internal const val CHUNK_INDEX_ANNOTATION_TAG = "CHUNK_IDX"
@@ -308,6 +316,10 @@ fun ReaderPlayerScreen(
     remember(viewModel) { viewModel::previewPronunciation }
   val onCropFractionsChanged = remember(viewModel) { viewModel::onCropFractionsChanged }
   val onClearStatus = remember(viewModel) { viewModel::clearStatusMessage }
+  val onSetLoopStart = remember(viewModel) { viewModel::onSetLoopStart }
+  val onSetLoopEnd = remember(viewModel) { viewModel::onSetLoopEnd }
+  val onClearLoop = remember(viewModel) { viewModel::onClearLoop }
+  val onClearListenLog = remember(viewModel) { viewModel::clearListenLogForCurrentBook }
   val onDownloadVoice = remember(viewModel) { viewModel.voicePackManager::startDownload }
   val onCancelVoiceDownload = remember(viewModel) { viewModel.voicePackManager::cancelDownload }
   val onDismissStudioVoice = remember(viewModel) { viewModel::dismissStudioVoiceBanner }
@@ -343,6 +355,10 @@ fun ReaderPlayerScreen(
     onPreviewPronunciation = onPreviewPronunciation,
     onCropFractionsChanged = onCropFractionsChanged,
     onClearStatusMessage = onClearStatus,
+    onSetLoopStart = onSetLoopStart,
+    onSetLoopEnd = onSetLoopEnd,
+    onClearLoop = onClearLoop,
+    onClearListenLog = onClearListenLog,
     onDownloadVoice = onDownloadVoice,
     onCancelVoiceDownload = onCancelVoiceDownload,
     onDismissStudioVoice = onDismissStudioVoice,
@@ -382,6 +398,10 @@ fun ReaderPlayerContent(
   onHindiVoiceEngineSelected: (HindiVoiceEngine) -> Unit = {},
   onRefreshSystemHindiVoices: () -> Unit = {},
   onDismissHindiInstallBanner: () -> Unit = {},
+  onSetLoopStart: () -> Unit = {},
+  onSetLoopEnd: () -> Unit = {},
+  onClearLoop: () -> Unit = {},
+  onClearListenLog: () -> Unit = {},
   voicePackState: VoicePackState = VoicePackState.Ready,
   voiceJustActivated: Boolean = false,
   onDownloadVoice: () -> Unit = {},
@@ -449,10 +469,19 @@ fun ReaderPlayerContent(
   val jumpToChapterTarget = remember(chapterEntries) {
     findFirstMainChapterTarget(chapterEntries, minChunkIndex = 8)
   }
+  val view = LocalView.current
+  DisposableEffect(view, themeState.keepScreenOn) {
+    val previous = view.keepScreenOn
+    view.keepScreenOn = themeState.keepScreenOn
+    onDispose { view.keepScreenOn = previous }
+  }
   val appearance =
     ReadingAppearance(
       fontScale = themeState.fontScale,
       lineHeight = ReaderLineHeight.fromNameOrNormal(themeState.lineSpacing),
+      fontFamily = themeState.fontFamily,
+      margin = themeState.readerMargin,
+      isSimpleMode = themeState.isSimpleMode,
     )
 
   val toggleCropOverlay = remember { { showCropOverlay = !showCropOverlay } }
@@ -777,6 +806,60 @@ fun ReaderPlayerContent(
                 },
                 modifier = Modifier.testTag("toggle_crop_overlay_button"),
               )
+              if (uiState.sentencesList.isNotEmpty()) {
+                HorizontalDivider()
+                val currentNum = uiState.currentSentenceIndex + 1
+                DropdownMenuItem(
+                  text = { Text(stringResource(R.string.ab_loop_set_a, currentNum)) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Rounded.Repeat,
+                      contentDescription = null,
+                      tint =
+                        if (uiState.loopStartIndex != null) themeState.mode.accentColor
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  },
+                  onClick = {
+                    showMoreMenu = false
+                    onSetLoopStart()
+                  },
+                  modifier = Modifier.testTag("ab_loop_set_a_button"),
+                )
+                DropdownMenuItem(
+                  text = { Text(stringResource(R.string.ab_loop_set_b, currentNum)) },
+                  leadingIcon = {
+                    Icon(
+                      imageVector = Icons.Rounded.Repeat,
+                      contentDescription = null,
+                      tint =
+                        if (uiState.loopEndIndex != null) themeState.mode.accentColor
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  },
+                  onClick = {
+                    showMoreMenu = false
+                    onSetLoopEnd()
+                  },
+                  modifier = Modifier.testTag("ab_loop_set_b_button"),
+                )
+                if (uiState.loopStartIndex != null || uiState.loopEndIndex != null) {
+                  DropdownMenuItem(
+                    text = { Text(stringResource(R.string.ab_loop_clear)) },
+                    leadingIcon = {
+                      Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                      )
+                    },
+                    onClick = {
+                      showMoreMenu = false
+                      onClearLoop()
+                    },
+                    modifier = Modifier.testTag("ab_loop_clear_button"),
+                  )
+                }
+              }
             }
           }
         },
@@ -912,6 +995,58 @@ fun ReaderPlayerContent(
         }
       }
 
+      AnimatedVisibility(
+        visible = uiState.loopStartIndex != null,
+        enter = fadeIn(),
+        exit = fadeOut(),
+        modifier = Modifier.padding(top = 4.dp),
+      ) {
+        val startNum = (uiState.loopStartIndex ?: 0) + 1
+        val endIdx = uiState.loopEndIndex
+        val loopLabel =
+          if (endIdx != null) {
+            stringResource(R.string.ab_loop_badge_full, startNum, endIdx + 1)
+          } else {
+            stringResource(R.string.ab_loop_badge_a_only, startNum)
+          }
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = themeState.mode.surfaceColor,
+          border = BorderStroke(1.dp, themeState.mode.accentColor.copy(alpha = 0.5f)),
+          modifier = Modifier.testTag("ab_loop_active_pill"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Repeat,
+              contentDescription = null,
+              tint = themeState.mode.accentColor,
+              modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = loopLabel,
+              style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+              fontWeight = FontWeight.SemiBold,
+              color = themeState.mode.accentColor,
+            )
+            IconButton(
+              onClick = onClearLoop,
+              modifier = Modifier.testTag("ab_loop_pill_clear"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.ab_loop_clear),
+                tint = themeState.mode.textColor.copy(alpha = 0.7f),
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
+        }
+      }
+
       Box(
         modifier = Modifier.weight(1f).fillMaxWidth(),
         contentAlignment = Alignment.TopCenter,
@@ -925,8 +1060,8 @@ fun ReaderPlayerContent(
         } else {
           LazyColumn(
             state = listState,
-            modifier = Modifier.widthIn(max = 680.dp).fillMaxSize().testTag("reader_sentence_list"),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 48.dp),
+            modifier = Modifier.widthIn(max = appearance.margin.maxWidthDp.dp).fillMaxSize().testTag("reader_sentence_list"),
+            contentPadding = PaddingValues(horizontal = appearance.margin.horizontalPaddingDp.dp, vertical = 48.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
           ) {
             itemsIndexed(
@@ -1060,6 +1195,7 @@ fun ReaderPlayerContent(
     BookmarksBottomSheet(
       bookTitle = bookTitle,
       bookmarks = bookmarkEntries,
+      listenLog = uiState.listenLog,
       surfaceColor = themeState.mode.surfaceColor,
       textColor = themeState.mode.textColor,
       accentColor = themeState.mode.accentColor,
@@ -1070,6 +1206,13 @@ fun ReaderPlayerContent(
         onSentenceClickWithHaptic(targetIdx)
       },
       onRemoveBookmark = onRemoveBookmark,
+      onSelectLogEntry = { targetIdx ->
+        closeBookmarksSheet()
+        isAutoScrollPaused = false
+        lastManualScrollTimeMs = 0L
+        onSentenceClickWithHaptic(targetIdx)
+      },
+      onClearListenLog = onClearListenLog,
       onShareQuote = { quote ->
         if (hasProAccess) {
           uiScope.launch {
@@ -1204,6 +1347,8 @@ fun ReaderPlayerContent(
     SleepTimerBottomSheet(
       remainingSec = uiState.sleepTimerRemainingSec,
       isEndOfChapter = uiState.isSleepAtEndOfChapter,
+      shakeToExtendEnabled = themeState.shakeToExtendSleep,
+      onToggleShakeToExtend = { enabled -> themeState.updateShakeToExtendSleep(enabled) },
       onSelectMinutes = { minutes ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSetSleepTimer(minutes)
@@ -1396,6 +1541,10 @@ private fun ParagraphBlockRow(
     label = "paragraph_bg_glow",
   )
 
+  val context = LocalContext.current
+  val bodyFontFamily = remember(context, appearance.fontFamily) {
+    appearance.fontFamily.toComposeFontFamily(context)
+  }
   val baseStyle =
     if (block.isHeading) {
       MaterialTheme.typography.headlineSmall.copy(
@@ -1405,10 +1554,17 @@ private fun ParagraphBlockRow(
         color = themeMode.textColor,
       )
     } else {
-      MaterialTheme.typography.bodyLarge
+      MaterialTheme.typography.bodyLarge.copy(fontFamily = bodyFontFamily)
     }
 
-  val scaledFontSize = (baseStyle.fontSize.value * appearance.fontScale).sp
+  val rawScaledSize = baseStyle.fontSize.value * appearance.fontScale
+  val flooredSize =
+    if (appearance.isSimpleMode) {
+      maxOf(rawScaledSize, if (block.isHeading) 26f else 20f)
+    } else {
+      rawScaledSize
+    }
+  val scaledFontSize = flooredSize.sp
   val scaledLineHeight = (scaledFontSize.value * appearance.lineHeight.multiplier).sp
   val textStyle = baseStyle.copy(
     fontSize = scaledFontSize,

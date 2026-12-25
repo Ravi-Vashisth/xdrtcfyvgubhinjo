@@ -1,6 +1,8 @@
 package com.example.ui.theme
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -17,7 +19,134 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.core.view.WindowCompat
+
+enum class ReaderFontFamily(
+  val storageKey: String,
+  val label: String,
+  val optionalFontResName: String? = null,
+) {
+  SANS("SANS", "Sans"),
+  SERIF("SERIF", "Serif"),
+  MONO("MONO", "Mono"),
+  OPEN_DYSLEXIC("OPEN_DYSLEXIC", "OpenDyslexic", optionalFontResName = "open_dyslexic"),
+  LEXEND("LEXEND", "Lexend", optionalFontResName = "lexend"),
+  ATKINSON_HYPERLEGIBLE("ATKINSON_HYPERLEGIBLE", "Atkinson", optionalFontResName = "atkinson_hyperlegible"),
+  ;
+
+  @SuppressLint("DiscouragedApi")
+  fun resolveOptionalResId(context: Context): Int {
+    val resName = optionalFontResName ?: return 0
+    return runCatching {
+      context.resources.getIdentifier(resName, "font", context.packageName)
+    }.getOrDefault(0)
+  }
+
+  fun isAvailable(context: Context): Boolean =
+    optionalFontResName == null || resolveOptionalResId(context) != 0
+
+  fun toComposeFontFamily(context: Context): FontFamily =
+    when (this) {
+      SANS -> FontFamily.SansSerif
+      SERIF -> FontFamily.Serif
+      MONO -> FontFamily.Monospace
+      OPEN_DYSLEXIC,
+      LEXEND,
+      ATKINSON_HYPERLEGIBLE,
+      -> {
+        val resId = resolveOptionalResId(context)
+        if (resId != 0) {
+          runCatching { FontFamily(Font(resId)) }.getOrDefault(FontFamily.SansSerif)
+        } else {
+          FontFamily.SansSerif
+        }
+      }
+    }
+
+  companion object {
+    fun fromStorageKey(raw: String?): ReaderFontFamily =
+      entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: SANS
+
+    fun availableEntries(context: Context): List<ReaderFontFamily> =
+      entries.filter { it.isAvailable(context) }
+  }
+}
+
+enum class ReaderMargin(
+  val storageKey: String,
+  val label: String,
+  val horizontalPaddingDp: Int,
+  val maxWidthDp: Int,
+) {
+  NARROW("NARROW", "Narrow", horizontalPaddingDp = 10, maxWidthDp = 800),
+  NORMAL("NORMAL", "Normal", horizontalPaddingDp = 20, maxWidthDp = 680),
+  WIDE("WIDE", "Wide", horizontalPaddingDp = 36, maxWidthDp = 560),
+  ;
+
+  companion object {
+    fun fromStorageKey(raw: String?): ReaderMargin =
+      entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: NORMAL
+  }
+}
+
+enum class VoiceEqPreset(
+  val storageKey: String,
+  val label: String,
+) {
+  NATURAL("NATURAL", "Natural"),
+  WARM("WARM", "Warm"),
+  CLEAR_VOICE("CLEAR_VOICE", "Clear Voice"),
+  ;
+
+  /**
+   * Computes a gentle target band level (in millibels) for an Android [android.media.audiofx.Equalizer]
+   * center frequency in Hz, clamped cleanly to `[minMb, maxMb]`.
+   */
+  fun targetBandLevelMb(centerFreqHz: Int, minMb: Short, maxMb: Short): Short {
+    val rawMb =
+      when (this) {
+        NATURAL -> 0
+        WARM ->
+          when {
+            centerFreqHz <= 250 -> 250
+            centerFreqHz <= 600 -> 120
+            centerFreqHz <= 2_000 -> 0
+            centerFreqHz <= 5_000 -> -80
+            else -> -180
+          }
+        CLEAR_VOICE ->
+          when {
+            centerFreqHz <= 180 -> -180
+            centerFreqHz <= 600 -> -40
+            centerFreqHz <= 3_500 -> 280
+            else -> 140
+          }
+      }
+    return rawMb.coerceIn(minMb.toInt(), maxMb.toInt()).toShort()
+  }
+
+  companion object {
+    fun fromStorageKey(raw: String?): VoiceEqPreset =
+      entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: NATURAL
+  }
+}
+
+enum class AmbienceMode(
+  val storageKey: String,
+  val label: String,
+) {
+  OFF("OFF", "Off"),
+  BROWN_NOISE("BROWN_NOISE", "Brown Noise"),
+  LIGHT_RAIN("LIGHT_RAIN", "Light Rain"),
+  ;
+
+  companion object {
+    fun fromStorageKey(raw: String?): AmbienceMode =
+      entries.firstOrNull { it.storageKey.equals(raw, ignoreCase = true) } ?: OFF
+  }
+}
 
 enum class AppThemeMode(
   val label: String,
@@ -83,11 +212,25 @@ class ThemeState(
   initialFontScale: Float = 1.0f,
   initialLineSpacing: String = "NORMAL",
   initialDefaultReadingStyle: String = "AUTO",
+  initialFontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
+  initialKeepScreenOn: Boolean = false,
+  initialReaderMargin: ReaderMargin = ReaderMargin.NORMAL,
+  initialVoiceEqPreset: VoiceEqPreset = VoiceEqPreset.NATURAL,
+  initialAmbienceMode: AmbienceMode = AmbienceMode.OFF,
+  initialAmbienceVolume: Float = 0.10f,
+  initialShakeToExtendSleep: Boolean = false,
   private val onPersistThemeMode: ((AppThemeMode) -> Unit)? = null,
   private val onPersistSimpleMode: ((Boolean) -> Unit)? = null,
   private val onPersistFontScale: ((Float) -> Unit)? = null,
   private val onPersistLineSpacing: ((String) -> Unit)? = null,
   private val onPersistDefaultReadingStyle: ((String) -> Unit)? = null,
+  private val onPersistFontFamily: ((ReaderFontFamily) -> Unit)? = null,
+  private val onPersistKeepScreenOn: ((Boolean) -> Unit)? = null,
+  private val onPersistReaderMargin: ((ReaderMargin) -> Unit)? = null,
+  private val onPersistVoiceEqPreset: ((VoiceEqPreset) -> Unit)? = null,
+  private val onPersistAmbienceMode: ((AmbienceMode) -> Unit)? = null,
+  private val onPersistAmbienceVolume: ((Float) -> Unit)? = null,
+  private val onPersistShakeToExtendSleep: ((Boolean) -> Unit)? = null,
 ) {
   var mode by mutableStateOf(initialMode)
     private set
@@ -104,18 +247,53 @@ class ThemeState(
   var defaultReadingStyle by mutableStateOf(initialDefaultReadingStyle)
     private set
 
+  var fontFamily by mutableStateOf(initialFontFamily)
+    private set
+
+  var keepScreenOn by mutableStateOf(initialKeepScreenOn)
+    private set
+
+  var readerMargin by mutableStateOf(initialReaderMargin)
+    private set
+
+  var voiceEqPreset by mutableStateOf(initialVoiceEqPreset)
+    private set
+
+  var ambienceMode by mutableStateOf(initialAmbienceMode)
+    private set
+
+  var ambienceVolume by mutableFloatStateOf(initialAmbienceVolume.coerceIn(0f, 0.25f))
+    private set
+
+  var shakeToExtendSleep by mutableStateOf(initialShakeToExtendSleep)
+    private set
+
   fun applyPersisted(
     newMode: AppThemeMode,
     newSimpleMode: Boolean,
     newFontScale: Float,
     newLineSpacing: String,
     newDefaultReadingStyle: String,
+    newFontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
+    newKeepScreenOn: Boolean = false,
+    newReaderMargin: ReaderMargin = ReaderMargin.NORMAL,
+    newVoiceEqPreset: VoiceEqPreset = VoiceEqPreset.NATURAL,
+    newAmbienceMode: AmbienceMode = AmbienceMode.OFF,
+    newAmbienceVolume: Float = 0.10f,
+    newShakeToExtendSleep: Boolean = false,
   ) {
     mode = newMode
     isSimpleMode = newSimpleMode
     fontScale = newFontScale.coerceIn(0.85f, 1.35f)
     lineSpacing = newLineSpacing
     defaultReadingStyle = newDefaultReadingStyle
+    fontFamily = newFontFamily
+    keepScreenOn = newKeepScreenOn
+    readerMargin = newReaderMargin
+    voiceEqPreset = newVoiceEqPreset
+    ambienceMode = newAmbienceMode
+    ambienceVolume = newAmbienceVolume.coerceIn(0f, 0.25f)
+    shakeToExtendSleep = newShakeToExtendSleep
   }
 
   fun setThemeMode(newMode: AppThemeMode) {
@@ -149,6 +327,42 @@ class ThemeState(
   fun updateDefaultReadingStyle(styleName: String) {
     defaultReadingStyle = styleName
     onPersistDefaultReadingStyle?.invoke(styleName)
+  }
+
+  fun updateFontFamily(newFamily: ReaderFontFamily) {
+    fontFamily = newFamily
+    onPersistFontFamily?.invoke(newFamily)
+  }
+
+  fun updateKeepScreenOn(enabled: Boolean) {
+    keepScreenOn = enabled
+    onPersistKeepScreenOn?.invoke(enabled)
+  }
+
+  fun updateReaderMargin(margin: ReaderMargin) {
+    readerMargin = margin
+    onPersistReaderMargin?.invoke(margin)
+  }
+
+  fun updateVoiceEqPreset(preset: VoiceEqPreset) {
+    voiceEqPreset = preset
+    onPersistVoiceEqPreset?.invoke(preset)
+  }
+
+  fun updateAmbienceMode(mode: AmbienceMode) {
+    ambienceMode = mode
+    onPersistAmbienceMode?.invoke(mode)
+  }
+
+  fun updateAmbienceVolume(volume: Float) {
+    val clamped = volume.coerceIn(0f, 0.25f)
+    ambienceVolume = clamped
+    onPersistAmbienceVolume?.invoke(clamped)
+  }
+
+  fun updateShakeToExtendSleep(enabled: Boolean) {
+    shakeToExtendSleep = enabled
+    onPersistShakeToExtendSleep?.invoke(enabled)
   }
 }
 

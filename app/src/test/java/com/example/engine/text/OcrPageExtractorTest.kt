@@ -205,9 +205,10 @@ class OcrPageExtractorTest {
 
   @Test
   fun normalizeLatinDanda_fixesEnglishDandaAndPreservesDevanagari() {
-    // Clear Latin/English OCR danda misreads normalize to 'I'
-    assertEquals("3.I read", OcrPageExtractor.normalizeLatinDanda("3.। read"))
-    assertEquals("nowI will", OcrPageExtractor.normalizeLatinDanda("now। will"))
+    // Clear Latin/English OCR danda misreads normalize to 'I' with clean single spacing
+    assertEquals("3. I read", OcrPageExtractor.normalizeLatinDanda("3.। read"))
+    assertEquals("now I will", OcrPageExtractor.normalizeLatinDanda("now। will"))
+    assertEquals("now I will", OcrPageExtractor.normalizeLatinDanda("now।will"))
     assertEquals("I think", OcrPageExtractor.normalizeLatinDanda("। think"))
     assertEquals("I'm sure", OcrPageExtractor.normalizeLatinDanda("।'m sure"))
 

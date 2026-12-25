@@ -31,9 +31,12 @@ import com.example.data.AppDatabase
 import com.example.data.AudioBookmarkEntity
 import com.example.data.HindiVoiceEngine
 import com.example.data.LibraryRepository
+import com.example.data.ListenLogEntry
 import com.example.data.PronunciationRuleEntity
 import com.example.data.ReaderPreferences
 import com.example.data.VoicePackManager
+import com.example.ui.theme.AmbienceMode
+import com.example.ui.theme.VoiceEqPreset
 import com.example.engine.audio.ActiveTtsEngine
 import com.example.engine.audio.AudioSynthesisQueue
 import com.example.engine.audio.PlaybackForegroundService
@@ -101,6 +104,9 @@ data class ReaderUiState(
   val studioVoiceBannerDismissed: Boolean = false,
   val hasCompletedPositiveMilestone: Boolean = false,
   val pronunciationRuleCount: Int = 0,
+  val loopStartIndex: Int? = null,
+  val loopEndIndex: Int? = null,
+  val listenLog: List<ListenLogEntry> = emptyList(),
   val statusMessage: String? = null,
 )
 
@@ -178,6 +184,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
   private var sessionListenedTransitions: Int = 0
   private var retriedErrorSentenceIndex: Int? = null
   private var existingPronunciationWords: Set<String> = emptySet()
+  private var latestListenLogByBook: Map<String, List<ListenLogEntry>> = emptyMap()
+  private var latestVoiceEqPreset: VoiceEqPreset = VoiceEqPreset.NATURAL
+  private var latestAmbienceMode: AmbienceMode = AmbienceMode.OFF
+  private var latestAmbienceVolume: Float = com.example.data.ReaderPrefs.DEFAULT_AMBIENCE_VOLUME
+  private var latestShakeToExtendSleep: Boolean = false
+  private var activeBookLogKey: String? = null
 
   val activeCacheSessionId: Long
     get() = activeSessionId.get()
@@ -263,6 +275,19 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         applyStylePlaybackParameters(mediaController, parentIdx)
 
         val state = _uiState.value
+        val loopStart = state.loopStartIndex
+        val loopEnd = state.loopEndIndex
+        if (
+          loopStart != null &&
+          loopEnd != null &&
+          loopStart in state.sentencesList.indices &&
+          loopEnd in state.sentencesList.indices &&
+          loopStart <= loopEnd &&
+          parentIdx > loopEnd
+        ) {
+          restartLoopAt(loopStart)
+          return
+        }
         if (parentIdx != state.currentSentenceIndex && parentIdx in state.sentencesList.indices) {
           sessionListenedTransitions++
           val nextChunk = state.sentencesList[parentIdx]
@@ -303,6 +328,21 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           val activeItem = controller?.currentMediaItem
           val activeItemSession = activeItem?.let(::extractSessionId)
           if (activeItemSession != null && activeItemSession != currentSession) return
+
+          val loopState = _uiState.value
+          val lStart = loopState.loopStartIndex
+          val lEnd = loopState.loopEndIndex
+          if (
+            lStart != null &&
+            lEnd != null &&
+            lStart in loopState.sentencesList.indices &&
+            lEnd in loopState.sentencesList.indices &&
+            lStart <= lEnd &&
+            loopState.currentSentenceIndex >= lEnd
+          ) {
+            restartLoopAt(lStart)
+            return
+          }
 
           val lastItem = loadedItemId
           if (lastItem != null) {
@@ -364,6 +404,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         isServiceBound = true
         service.setActiveSessionId(activeSessionId.get())
         service.setPlaybackSpeed(_uiState.value.playbackSpeed)
+        service.setVoiceEqPreset(latestVoiceEqPreset)
+        service.setAmbience(latestAmbienceMode, latestAmbienceVolume)
+        service.setShakeToExtendSleepEnabled(latestShakeToExtendSleep)
         service.updateActiveSentenceIndex(
           index = _uiState.value.currentSentenceIndex,
           sessionId = activeSessionId.get(),
@@ -403,6 +446,16 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
                 if (event != null) {
                   handleSleepFadeCompleted(event.wakeSentenceIndex)
                   service.clearSleepCompletionEvent()
+                }
+              }
+            }
+            launch {
+              service.sleepExtendedEvent.collect { eventTs ->
+                if (eventTs != null) {
+                  _uiState.update {
+                    it.copy(statusMessage = appContext.getString(R.string.sleep_extended_shake))
+                  }
+                  service.clearSleepExtendedEvent()
                 }
               }
             }
@@ -683,6 +736,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     boundService?.updateActiveSentenceIndex(safeStartIndex, newSessionId, documentId)
     bookmarksObserverJob?.cancel()
     persistedBookmarksBySentence = emptyMap()
+    activeBookLogKey = bookKey
+    val bookListenLog = latestListenLogByBook[bookKey].orEmpty()
 
     _uiState.update {
       it.copy(
@@ -707,6 +762,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         isCurrentDocHindi = isHindiDoc,
         isMissingOfflineHindiVoice = missingHindiVoice,
         hindiInstallBannerDismissed = false,
+        loopStartIndex = null,
+        loopEndIndex = null,
+        listenLog = bookListenLog,
         statusMessage = null,
       )
     }
@@ -771,6 +829,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       ttsEngineManager.voiceRouter.stopActiveSynthesis()
       synthesisQueue.pause()
       _uiState.update { it.copy(isPlaying = false, isBuffering = false) }
+      recordListenLogEvent(sentenceIndex = state.currentSentenceIndex, reason = "PAUSE")
     } else {
       SessionTraceLogger.ui("tap_play", "idx" to state.currentSentenceIndex)
       SessionTraceLogger.play("play_requested", "idx" to state.currentSentenceIndex, "controllerReady" to (controller != null))
@@ -794,6 +853,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           sessionId = newSessionId,
         )
         _uiState.update { it.copy(statusMessage = recallNotice) }
+        recordListenLogEvent(sentenceIndex = wakeSentenceIdx, reason = "PLAY")
         synthesisQueue.playSentence(
           index = wakeSentenceIdx,
           sessionId = newSessionId,
@@ -804,6 +864,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
       playWhenSynthesized = true
       _uiState.update { it.copy(isPlaying = true, isBuffering = true, statusMessage = null) }
+      recordListenLogEvent(sentenceIndex = state.currentSentenceIndex, reason = "PLAY")
       val currentSession = activeSessionId.get()
       val currentParent = loadedItemId?.let(AudioSynthesisQueue::parseParentSentenceIndex)
       val loadedSession = loadedItemId?.let(AudioSynthesisQueue::parseSessionId)
@@ -1447,6 +1508,91 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     _uiState.update { it.copy(statusMessage = null) }
   }
 
+  fun onSetLoopStart() {
+    val state = _uiState.value
+    if (state.sentencesList.isEmpty()) return
+    val idx = state.currentSentenceIndex.coerceIn(0, state.sentencesList.lastIndex)
+    val currentEnd = state.loopEndIndex
+    val (newStart, newEnd) =
+      if (currentEnd != null && idx > currentEnd) currentEnd to idx else idx to currentEnd
+    _uiState.update {
+      it.copy(
+        loopStartIndex = newStart,
+        loopEndIndex = newEnd,
+        statusMessage = appContext.getString(R.string.ab_loop_point_a_set, newStart + 1),
+      )
+    }
+  }
+
+  fun onSetLoopEnd() {
+    val state = _uiState.value
+    if (state.sentencesList.isEmpty()) return
+    val idx = state.currentSentenceIndex.coerceIn(0, state.sentencesList.lastIndex)
+    val currentStart = state.loopStartIndex
+    if (currentStart == null) {
+      _uiState.update {
+        it.copy(
+          loopStartIndex = idx,
+          loopEndIndex = null,
+          statusMessage = appContext.getString(R.string.ab_loop_point_a_set, idx + 1),
+        )
+      }
+      return
+    }
+    val (newStart, newEnd) = if (idx < currentStart) idx to currentStart else currentStart to idx
+    _uiState.update {
+      it.copy(
+        loopStartIndex = newStart,
+        loopEndIndex = newEnd,
+        statusMessage = appContext.getString(R.string.ab_loop_active_range, newStart + 1, newEnd + 1),
+      )
+    }
+  }
+
+  fun onClearLoop() {
+    _uiState.update {
+      it.copy(
+        loopStartIndex = null,
+        loopEndIndex = null,
+        statusMessage = appContext.getString(R.string.ab_loop_cleared),
+      )
+    }
+  }
+
+  fun clearListenLogForCurrentBook() {
+    val key = activeBookLogKey ?: return
+    _uiState.update { it.copy(listenLog = emptyList()) }
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { readerPreferences.clearListenLogForBook(key) }
+    }
+  }
+
+  private fun restartLoopAt(startIndex: Int) {
+    val state = _uiState.value
+    if (startIndex !in state.sentencesList.indices) return
+    val newSessionId = advanceAndHardStopSession()
+    playWhenSynthesized = true
+    updateCurrentSentenceIndex(startIndex, isPlaying = true, isBuffering = true, sessionId = newSessionId)
+    synthesisQueue.playSentence(startIndex, sessionId = newSessionId, fastStart = true)
+  }
+
+  private fun recordListenLogEvent(sentenceIndex: Int, reason: String) {
+    val state = _uiState.value
+    val key = activeBookLogKey ?: return
+    val safeIdx = sentenceIndex.coerceIn(0, (state.sentencesList.size - 1).coerceAtLeast(0))
+    val snippet = state.sentencesList.getOrNull(safeIdx)?.text.orEmpty()
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        readerPreferences.appendListenLog(
+          bookKey = key,
+          sentenceIndex = safeIdx,
+          snippet = snippet,
+          reason = reason,
+        )
+      }
+    }
+  }
+
   private fun updateCurrentSentenceIndex(
     index: Int,
     isPlaying: Boolean? = null,
@@ -1493,6 +1639,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         statusMessage = appContext.getString(R.string.sleep_timer_paused_recap),
       )
     }
+    recordListenLogEvent(sentenceIndex = targetIndex, reason = "SLEEP")
     persistProgressToRoom(targetIndex)
   }
 
@@ -1588,10 +1735,22 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       launch {
         readerPreferences.prefsFlow.collect { prefs ->
           ttsEngineManager.setHindiVoiceEngine(prefs.hindiVoiceEngine, invalidateQueued = false)
+          latestListenLogByBook = prefs.listenLogByBook
+          latestVoiceEqPreset = prefs.voiceEqPreset
+          latestAmbienceMode = prefs.ambienceMode
+          latestAmbienceVolume = prefs.ambienceVolume
+          latestShakeToExtendSleep = prefs.shakeToExtendSleep
+
+          boundService?.setVoiceEqPreset(prefs.voiceEqPreset)
+          boundService?.setAmbience(prefs.ambienceMode, prefs.ambienceVolume)
+          boundService?.setShakeToExtendSleepEnabled(prefs.shakeToExtendSleep)
+
+          val currentLog = activeBookLogKey?.let { prefs.listenLogByBook[it] }.orEmpty()
           _uiState.update {
             it.copy(
               hindiVoiceEngine = prefs.hindiVoiceEngine,
               studioVoiceBannerDismissed = prefs.studioVoiceBannerDismissed,
+              listenLog = currentLog,
             )
           }
         }

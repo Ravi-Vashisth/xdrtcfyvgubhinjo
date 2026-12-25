@@ -7,11 +7,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.media.audiofx.Equalizer
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import androidx.core.app.ServiceCompat
+import com.example.ui.theme.AmbienceMode
+import com.example.ui.theme.VoiceEqPreset
+import kotlin.math.sqrt
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -75,6 +83,19 @@ class PlaybackForegroundService : MediaSessionService() {
   private var onSkipPreviousSentence: (() -> Unit)? = null
   private var wakeTargetResolver: ((preFadeSentenceIndex: Int, currentPositionMs: Long) -> Pair<Int, Long>)? = null
 
+  private var voiceEqPreset: VoiceEqPreset = VoiceEqPreset.NATURAL
+  private var equalizer: Equalizer? = null
+  private var equalizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+
+  private val ambienceEngine = FocusAmbienceEngine()
+
+  private var sensorManager: SensorManager? = null
+  private var accelerometer: Sensor? = null
+  private var isShakeRegistered = false
+  private var shakeToExtendEnabled = false
+  private var lastShakeEventMs = 0L
+  private var sleepEndTimeMs = 0L
+
   private val _sleepTimerRemainingMs = MutableStateFlow<Long?>(null)
   val sleepTimerRemainingMs: StateFlow<Long?> = _sleepTimerRemainingMs.asStateFlow()
 
@@ -84,8 +105,48 @@ class PlaybackForegroundService : MediaSessionService() {
   private val _sleepCompletionEvent = MutableStateFlow<SleepCompletionEvent?>(null)
   val sleepCompletionEvent: StateFlow<SleepCompletionEvent?> = _sleepCompletionEvent.asStateFlow()
 
+  private val _sleepExtendedEvent = MutableStateFlow<Long?>(null)
+  val sleepExtendedEvent: StateFlow<Long?> = _sleepExtendedEvent.asStateFlow()
+
   private val _playbackSpeed = MutableStateFlow(1.0f)
   val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+  private val shakeListener =
+    object : SensorEventListener {
+      override fun onSensorChanged(event: SensorEvent) {
+        if (!shakeToExtendEnabled || _sleepTimerEndOfChapter.value) {
+          unregisterShakeListener()
+          return
+        }
+        val remaining = _sleepTimerRemainingMs.value ?: 0L
+        if (remaining !in 1L..SHAKE_ACTIVE_WINDOW_MS) {
+          unregisterShakeListener()
+          return
+        }
+        val x = event.values.getOrElse(0) { 0f }
+        val y = event.values.getOrElse(1) { 0f }
+        val z = event.values.getOrElse(2) { 0f }
+        val gForce = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
+        val now = System.currentTimeMillis()
+        if (gForce >= SHAKE_THRESHOLD_G && (now - lastShakeEventMs) >= SHAKE_DEBOUNCE_MS) {
+          lastShakeEventMs = now
+          extendSleepTimerByShake()
+        }
+      }
+
+      override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+  private val servicePlayerListener =
+    object : Player.Listener {
+      override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        attachEqualizer(audioSessionId)
+      }
+
+      override fun onIsPlayingChanged(isPlaying: Boolean) {
+        ambienceEngine.setSpeechActive(isPlaying)
+      }
+    }
 
   override fun onCreate() {
     super.onCreate()
@@ -106,7 +167,9 @@ class PlaybackForegroundService : MediaSessionService() {
     player.playbackParameters = PlaybackParameters(1.0f, 1.0f)
     player.repeatMode = Player.REPEAT_MODE_OFF
     player.pauseAtEndOfMediaItems = false
+    player.addListener(servicePlayerListener)
     exoPlayer = player
+    attachEqualizer(player.audioSessionId)
 
     val sessionIntent =
       PendingIntent.getActivity(
@@ -408,6 +471,118 @@ class PlaybackForegroundService : MediaSessionService() {
     _sleepCompletionEvent.value = null
   }
 
+  fun clearSleepExtendedEvent() {
+    _sleepExtendedEvent.value = null
+  }
+
+  fun setVoiceEqPreset(preset: VoiceEqPreset) {
+    voiceEqPreset = preset
+    applyEqualizerPreset()
+  }
+
+  fun setAmbience(mode: AmbienceMode, volume: Float) {
+    ambienceEngine.configure(mode, volume)
+    ambienceEngine.setSpeechActive(exoPlayer?.isPlaying == true)
+  }
+
+  fun setShakeToExtendSleepEnabled(enabled: Boolean) {
+    shakeToExtendEnabled = enabled
+    syncShakeListenerState()
+  }
+
+  private fun extendSleepTimerByShake() {
+    if (sleepEndTimeMs <= 0L) return
+    sleepEndTimeMs += SHAKE_EXTEND_MS
+    val updatedRemaining = (sleepEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+    _sleepTimerRemainingMs.value = updatedRemaining
+    _sleepExtendedEvent.value = System.currentTimeMillis()
+    syncShakeListenerState()
+  }
+
+  private fun attachEqualizer(audioSessionId: Int) {
+    if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+    if (audioSessionId == equalizerSessionId && equalizer != null) {
+      applyEqualizerPreset()
+      return
+    }
+    releaseEqualizer()
+    try {
+      equalizer = Equalizer(0, audioSessionId)
+      equalizerSessionId = audioSessionId
+      applyEqualizerPreset()
+    } catch (_: Throwable) {
+      // Unsupported device/OEM or Robolectric stub: ignore silently.
+      equalizer = null
+      equalizerSessionId = C.AUDIO_SESSION_ID_UNSET
+    }
+  }
+
+  private fun applyEqualizerPreset() {
+    val eq = equalizer ?: return
+    try {
+      if (voiceEqPreset == VoiceEqPreset.NATURAL) {
+        eq.enabled = false
+        return
+      }
+      val range = eq.bandLevelRange
+      if (range == null || range.size < 2) return
+      val minMb = range[0]
+      val maxMb = range[1]
+      val bands = eq.numberOfBands.toInt()
+      for (bandIdx in 0 until bands) {
+        val band = bandIdx.toShort()
+        val centerFreqHz = eq.getCenterFreq(band) / 1000 // milliHz -> Hz
+        val target = voiceEqPreset.targetBandLevelMb(centerFreqHz, minMb, maxMb)
+        eq.setBandLevel(band, target)
+      }
+      eq.enabled = true
+    } catch (_: Throwable) {
+      // Guard against OEM audiofx IllegalStateException/RuntimeException.
+    }
+  }
+
+  private fun releaseEqualizer() {
+    runCatching { equalizer?.release() }
+    equalizer = null
+    equalizerSessionId = C.AUDIO_SESSION_ID_UNSET
+  }
+
+  private fun syncShakeListenerState() {
+    val remaining = _sleepTimerRemainingMs.value ?: 0L
+    val shouldListen =
+      shakeToExtendEnabled &&
+        !_sleepTimerEndOfChapter.value &&
+        remaining in 1L..SHAKE_ACTIVE_WINDOW_MS
+    if (shouldListen && !isShakeRegistered) {
+      registerShakeListener()
+    } else if (!shouldListen && isShakeRegistered) {
+      unregisterShakeListener()
+    }
+  }
+
+  private fun registerShakeListener() {
+    if (isShakeRegistered) return
+    try {
+      val mgr =
+        sensorManager ?: (getSystemService(Context.SENSOR_SERVICE) as? SensorManager).also {
+          sensorManager = it
+        } ?: return
+      val accel =
+        accelerometer ?: mgr.getDefaultSensor(Sensor.TYPE_ACCELEROMETER).also {
+          accelerometer = it
+        } ?: return
+      isShakeRegistered = mgr.registerListener(shakeListener, accel, SensorManager.SENSOR_DELAY_UI)
+    } catch (_: Throwable) {
+      isShakeRegistered = false
+    }
+  }
+
+  private fun unregisterShakeListener() {
+    if (!isShakeRegistered) return
+    runCatching { sensorManager?.unregisterListener(shakeListener) }
+    isShakeRegistered = false
+  }
+
   fun startSleepTimer(durationMinutes: Int) {
     val durationMs = durationMinutes.coerceAtLeast(1) * 60_000L
     startSleepTimerMs(durationMs)
@@ -416,8 +591,10 @@ class PlaybackForegroundService : MediaSessionService() {
   fun startEndOfChapterTimer() {
     sleepTimerJob?.cancel()
     sleepTimerJob = null
+    sleepEndTimeMs = 0L
     _sleepTimerRemainingMs.value = null
     _sleepTimerEndOfChapter.value = true
+    unregisterShakeListener()
     exoPlayer?.volume = 1.0f
   }
 
@@ -425,6 +602,7 @@ class PlaybackForegroundService : MediaSessionService() {
     if (sessionId != null && sessionId != activeSessionId.get()) return
     if (!_sleepTimerEndOfChapter.value) return
     if (sleepTimerJob?.isActive == true) return
+    unregisterShakeListener()
     sleepTimerJob =
       serviceScope.launch {
         executeSleepFadeAndStop()
@@ -437,20 +615,24 @@ class PlaybackForegroundService : MediaSessionService() {
     exoPlayer?.volume = 1.0f
 
     if (durationMs <= 0L) {
+      sleepEndTimeMs = 0L
       _sleepTimerRemainingMs.value = null
+      unregisterShakeListener()
       return
     }
 
+    sleepEndTimeMs = System.currentTimeMillis() + durationMs
     sleepTimerJob =
       serviceScope.launch {
-        val endTimeMs = System.currentTimeMillis() + durationMs
         while (isActive) {
-          val remaining = (endTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
+          val remaining = (sleepEndTimeMs - System.currentTimeMillis()).coerceAtLeast(0L)
           _sleepTimerRemainingMs.value = remaining
+          syncShakeListenerState()
           if (remaining == 0L) break
           delay(minOf(TIMER_TICK_MS, remaining))
         }
 
+        unregisterShakeListener()
         if (isActive) {
           executeSleepFadeAndStop()
         }
@@ -460,9 +642,12 @@ class PlaybackForegroundService : MediaSessionService() {
   fun cancelSleepTimer() {
     sleepTimerJob?.cancel()
     sleepTimerJob = null
+    sleepEndTimeMs = 0L
     _sleepTimerRemainingMs.value = null
     _sleepTimerEndOfChapter.value = false
+    unregisterShakeListener()
     exoPlayer?.volume = 1.0f
+    ambienceEngine.setFadeMultiplier(1.0f)
   }
 
   fun getSavedWakePosition(documentId: Long? = null): Pair<Int, Long>? =
@@ -473,6 +658,7 @@ class PlaybackForegroundService : MediaSessionService() {
   }
 
   private suspend fun executeSleepFadeAndStop() {
+    unregisterShakeListener()
     val preFadeSentenceIndex = activeSentenceIndex
     var wakeSentenceIndex = (preFadeSentenceIndex - SLEEP_REWIND_SENTENCES).coerceAtLeast(0)
     var wakeOffsetMs = 0L
@@ -484,10 +670,13 @@ class PlaybackForegroundService : MediaSessionService() {
       for (step in 1..SLEEP_FADE_STEPS) {
         val fraction = 1f - (step.toFloat() / SLEEP_FADE_STEPS)
         player.volume = startVolume * fraction
+        ambienceEngine.setFadeMultiplier(fraction)
         delay(stepDelayMs)
       }
 
       player.volume = 0f
+      ambienceEngine.setSpeechActive(false)
+      ambienceEngine.setFadeMultiplier(1.0f)
       player.pause()
 
       val rawPositionMs = player.currentPosition.coerceAtLeast(0L)
@@ -597,6 +786,10 @@ class PlaybackForegroundService : MediaSessionService() {
   override fun onDestroy() {
     sleepTimerJob?.cancel()
     serviceScope.cancel()
+    unregisterShakeListener()
+    releaseEqualizer()
+    ambienceEngine.release()
+    exoPlayer?.removeListener(servicePlayerListener)
     notificationManager?.setPlayer(null)
     notificationManager = null
     mediaSession?.run {
@@ -627,6 +820,10 @@ class PlaybackForegroundService : MediaSessionService() {
     const val SLEEP_REWIND_MS = 60_000L
     private const val SLEEP_REWIND_SENTENCES = 3
     private const val DEFAULT_ESTIMATED_SENTENCE_MS = 4_500L
+    const val SHAKE_ACTIVE_WINDOW_MS = 120_000L
+    const val SHAKE_EXTEND_MS = 15 * 60_000L
+    private const val SHAKE_THRESHOLD_G = 1.45f
+    private const val SHAKE_DEBOUNCE_MS = 2_000L
 
     private const val PREFS_NAME = "folio_playback_prefs"
     private const val KEY_WAKE_DOCUMENT_ID = "wake_document_id"

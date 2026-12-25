@@ -190,6 +190,13 @@ class MainActivity : ComponentActivity() {
             initialFontScale = prefs.fontScale,
             initialLineSpacing = prefs.lineSpacing,
             initialDefaultReadingStyle = prefs.defaultReadingStyle,
+            initialFontFamily = prefs.fontFamily,
+            initialKeepScreenOn = prefs.keepScreenOn,
+            initialReaderMargin = prefs.readerMargin,
+            initialVoiceEqPreset = prefs.voiceEqPreset,
+            initialAmbienceMode = prefs.ambienceMode,
+            initialAmbienceVolume = prefs.ambienceVolume,
+            initialShakeToExtendSleep = prefs.shakeToExtendSleep,
             onPersistThemeMode = { mode ->
               lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setThemeMode(mode) }
             },
@@ -205,6 +212,27 @@ class MainActivity : ComponentActivity() {
             onPersistDefaultReadingStyle = { styleName ->
               lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setDefaultReadingStyle(styleName) }
             },
+            onPersistFontFamily = { family ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setFontFamily(family) }
+            },
+            onPersistKeepScreenOn = { enabled ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setKeepScreenOn(enabled) }
+            },
+            onPersistReaderMargin = { margin ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setReaderMargin(margin) }
+            },
+            onPersistVoiceEqPreset = { preset ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setVoiceEqPreset(preset) }
+            },
+            onPersistAmbienceMode = { mode ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setAmbienceMode(mode) }
+            },
+            onPersistAmbienceVolume = { volume ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setAmbienceVolume(volume) }
+            },
+            onPersistShakeToExtendSleep = { enabled ->
+              lifecycleScope.launch(Dispatchers.IO) { readerPrefs.setShakeToExtendSleep(enabled) }
+            },
           )
         }
 
@@ -215,6 +243,13 @@ class MainActivity : ComponentActivity() {
           newFontScale = prefs.fontScale,
           newLineSpacing = prefs.lineSpacing,
           newDefaultReadingStyle = prefs.defaultReadingStyle,
+          newFontFamily = prefs.fontFamily,
+          newKeepScreenOn = prefs.keepScreenOn,
+          newReaderMargin = prefs.readerMargin,
+          newVoiceEqPreset = prefs.voiceEqPreset,
+          newAmbienceMode = prefs.ambienceMode,
+          newAmbienceVolume = prefs.ambienceVolume,
+          newShakeToExtendSleep = prefs.shakeToExtendSleep,
         )
       }
 
@@ -361,6 +396,8 @@ private fun FolioVoiceAppShell(
 
   var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Library) }
   var missingCacheDoc by remember { mutableStateOf<DocumentSummary?>(null) }
+  var pendingSharedPreOcr by remember { mutableStateOf<IncomingSource.ImageUris?>(null) }
+  var activeSharedPreOcrMeta by remember { mutableStateOf<Pair<String?, String>?>(null) }
 
   LaunchedEffect(currentScreen) {
     val label =
@@ -571,13 +608,18 @@ private fun FolioVoiceAppShell(
         onConsumeIncomingSource()
       }
       is IncomingSource.ImageUris -> {
-        libraryViewModel.onImportImageUris(
-          uris = incomingSource.uris,
-          titleHint = incomingSource.subject,
-          defaultReadingStyle = persistedPrefs.defaultReadingStyle,
-          traceSource = incomingSource.sourceTag,
-        ) { savedDoc ->
-          openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
+        if (incomingSource.uris.size >= 2) {
+          pendingSharedPreOcr = incomingSource
+          currentScreen = AppScreen.Library
+        } else {
+          libraryViewModel.onImportImageUris(
+            uris = incomingSource.uris,
+            titleHint = incomingSource.subject,
+            defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+            traceSource = incomingSource.sourceTag,
+          ) { savedDoc ->
+            openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
+          }
         }
         onConsumeIncomingSource()
       }
@@ -673,6 +715,33 @@ private fun FolioVoiceAppShell(
           ) { savedDoc ->
             openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
           }
+        },
+        onImportImagePages = { pages, script, autoContrast ->
+          val sharedMeta = activeSharedPreOcrMeta ?: pendingSharedPreOcr?.let { it.subject to it.sourceTag }
+          activeSharedPreOcrMeta = null
+          pendingSharedPreOcr = null
+          SessionTraceLogger.ui("confirm_pre_ocr", "count" to pages.size, "autoContrast" to autoContrast)
+          libraryViewModel.onImportImagePages(
+            pages = pages,
+            titleHint = sharedMeta?.first,
+            script = script,
+            autoContrast = autoContrast,
+            defaultReadingStyle = persistedPrefs.defaultReadingStyle,
+            traceSource = sharedMeta?.second ?: "GALLERY",
+          ) { savedDoc ->
+            openOcrDocumentInReader(savedDoc, savedDoc.cachedText.orEmpty(), savedDoc.title)
+          }
+        },
+        externalPreOcrUris = pendingSharedPreOcr?.uris,
+        onConsumeExternalPreOcrUris = {
+          pendingSharedPreOcr?.let { shared ->
+            activeSharedPreOcrMeta = shared.subject to shared.sourceTag
+          }
+          pendingSharedPreOcr = null
+        },
+        onDismissPreOcrDialog = {
+          activeSharedPreOcrMeta = null
+          pendingSharedPreOcr = null
         },
         onOpenVoicePacks = {
           SessionTraceLogger.ui("tap_voice_packs")

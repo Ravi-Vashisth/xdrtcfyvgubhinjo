@@ -70,7 +70,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import androidx.compose.material.icons.rounded.History
 import com.example.data.HindiVoiceEngine
+import com.example.data.ListenLogEntry
+import com.example.data.ReaderPrefs
 import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.audio.SystemHindiVoiceStatus
 import com.example.engine.text.CastRole
@@ -82,10 +85,16 @@ import com.example.engine.text.ReadingStyleEngine
 import com.example.engine.text.SpeechChunk
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.engine.text.VoiceRole
+import com.example.ui.theme.AmbienceMode
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ReaderFontFamily
+import com.example.ui.theme.ReaderMargin
 import com.example.ui.theme.ThemeState
+import com.example.ui.theme.VoiceEqPreset
 import com.example.ui.voices.AllStudioVoicesSheet
 import com.example.ui.voices.CompactHindiVoiceEngineRow
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -593,6 +602,184 @@ internal fun AppearanceBottomSheet(
         }
       }
 
+      // 4. Font Family Selector (Built-in + optional bundled SIL OFL fonts if present in res/font/)
+      val sheetContext = LocalContext.current
+      val availableFonts = remember(sheetContext) { ReaderFontFamily.availableEntries(sheetContext) }
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.font_family_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = themeState.mode.textColor.copy(alpha = 0.7f),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(availableFonts, key = { it.name }) { family ->
+            val selected = themeState.fontFamily == family
+            FilterChip(
+              selected = selected,
+              onClick = { themeState.updateFontFamily(family) },
+              label = {
+                Text(
+                  text = family.label,
+                  maxLines = 1,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("font_family_${family.name.lowercase()}"),
+            )
+          }
+        }
+      }
+
+      // 5. Horizontal Margin / Reading Width
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.reading_width_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = themeState.mode.textColor.copy(alpha = 0.7f),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          ReaderMargin.entries.forEach { margin ->
+            val selected = themeState.readerMargin == margin
+            FilterChip(
+              selected = selected,
+              onClick = { themeState.updateReaderMargin(margin) },
+              label = {
+                Text(
+                  text = margin.label,
+                  maxLines = 1,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
+              },
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("reader_margin_${margin.name.lowercase()}"),
+            )
+          }
+        }
+      }
+
+      // 6. Keep Screen On Toggle
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+          Text(
+            text = stringResource(R.string.keep_screen_on_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = themeState.mode.textColor,
+          )
+          Text(
+            text = stringResource(R.string.keep_screen_on_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = themeState.mode.textColor.copy(alpha = 0.68f),
+          )
+        }
+        Switch(
+          checked = themeState.keepScreenOn,
+          onCheckedChange = { themeState.updateKeepScreenOn(it) },
+          modifier = Modifier.testTag("keep_screen_on_switch"),
+        )
+      }
+
+      HorizontalDivider(color = themeState.mode.textColor.copy(alpha = 0.12f))
+
+      // 7. Gentle Voice EQ Preset (Android SDK Equalizer — 0 KB)
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.voice_eq_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = themeState.mode.textColor.copy(alpha = 0.7f),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          VoiceEqPreset.entries.forEach { preset ->
+            val selected = themeState.voiceEqPreset == preset
+            FilterChip(
+              selected = selected,
+              onClick = { themeState.updateVoiceEqPreset(preset) },
+              label = {
+                Text(
+                  text = preset.label,
+                  maxLines = 1,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
+              },
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("voice_eq_${preset.name.lowercase()}"),
+            )
+          }
+        }
+      }
+
+      // 8. Optional Soft Focus Ambience (0 KB synthesized loop)
+      Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+          text = stringResource(R.string.ambience_label),
+          style = MaterialTheme.typography.labelMedium,
+          color = themeState.mode.textColor.copy(alpha = 0.7f),
+        )
+        Text(
+          text = stringResource(R.string.ambience_subtitle),
+          style = MaterialTheme.typography.bodySmall,
+          color = themeState.mode.textColor.copy(alpha = 0.62f),
+        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          AmbienceMode.entries.forEach { mode ->
+            val selected = themeState.ambienceMode == mode
+            FilterChip(
+              selected = selected,
+              onClick = { themeState.updateAmbienceMode(mode) },
+              label = {
+                Text(
+                  text = mode.label,
+                  maxLines = 1,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                )
+              },
+              modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("ambience_${mode.name.lowercase()}"),
+            )
+          }
+        }
+        AnimatedVisibility(visible = themeState.ambienceMode != AmbienceMode.OFF) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = stringResource(R.string.ambience_volume_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = themeState.mode.textColor.copy(alpha = 0.7f),
+              )
+              Text(
+                text = "${(themeState.ambienceVolume * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.SemiBold,
+                color = themeState.mode.accentColor,
+              )
+            }
+            Slider(
+              value = themeState.ambienceVolume.coerceIn(0f, ReaderPrefs.MAX_AMBIENCE_VOLUME),
+              onValueChange = { themeState.updateAmbienceVolume(it) },
+              valueRange = 0f..ReaderPrefs.MAX_AMBIENCE_VOLUME,
+              modifier = Modifier.fillMaxWidth().testTag("ambience_volume_slider"),
+            )
+          }
+        }
+      }
+
       Spacer(modifier = Modifier.height(16.dp))
     }
   }
@@ -877,6 +1064,8 @@ internal fun SpeedPickerBottomSheet(
 internal fun SleepTimerBottomSheet(
   remainingSec: Long?,
   isEndOfChapter: Boolean,
+  shakeToExtendEnabled: Boolean = false,
+  onToggleShakeToExtend: (Boolean) -> Unit = {},
   onSelectMinutes: (Int) -> Unit,
   onSelectEndOfChapter: () -> Unit,
   onDismiss: () -> Unit,
@@ -942,6 +1131,32 @@ internal fun SleepTimerBottomSheet(
           selected = remainingSec == null && !isEndOfChapter,
           onClick = { onSelectMinutes(0) },
           modifier = Modifier.weight(1f).testTag("sleep_chip_0"),
+        )
+      }
+
+      HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+      Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+          Text(
+            text = stringResource(R.string.shake_to_extend_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text = stringResource(R.string.shake_to_extend_subtitle),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        Switch(
+          checked = shakeToExtendEnabled,
+          onCheckedChange = onToggleShakeToExtend,
+          modifier = Modifier.testTag("shake_to_extend_switch"),
         )
       }
 
@@ -1173,15 +1388,20 @@ internal fun formatBookmarksForExport(
 internal fun BookmarksBottomSheet(
   bookTitle: String,
   bookmarks: List<BookmarkListEntry>,
+  listenLog: List<ListenLogEntry> = emptyList(),
   surfaceColor: Color,
   textColor: Color,
   accentColor: Color,
   onSelectBookmark: (Int) -> Unit,
   onRemoveBookmark: (Int) -> Unit,
+  onSelectLogEntry: (Int) -> Unit = onSelectBookmark,
+  onClearListenLog: () -> Unit = {},
   onShareQuote: (String) -> Unit = {},
   onDismiss: () -> Unit,
 ) {
   val context = LocalContext.current
+  var selectedTab by remember { mutableStateOf(0) } // 0 = Bookmarks, 1 = Listen Log
+  val timeFormatter = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -1201,138 +1421,272 @@ internal fun BookmarksBottomSheet(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          text = if (bookmarks.isEmpty()) "Bookmarks" else "Bookmarks (${bookmarks.size})",
+          text =
+            if (selectedTab == 0) {
+              if (bookmarks.isEmpty()) stringResource(R.string.bookmarks_tab_label)
+              else "${stringResource(R.string.bookmarks_tab_label)} (${bookmarks.size})"
+            } else {
+              if (listenLog.isEmpty()) stringResource(R.string.listen_log_tab_label)
+              else "${stringResource(R.string.listen_log_tab_label)} (${listenLog.size})"
+            },
           style = MaterialTheme.typography.titleLarge,
           fontWeight = FontWeight.Bold,
           color = textColor,
           modifier = Modifier.weight(1f),
         )
-        TextButton(
-          enabled = bookmarks.isNotEmpty(),
-          onClick = {
-            val formatted = formatBookmarksForExport(bookTitle, bookmarks)
-            val sendIntent =
-              Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "$bookTitle — Bookmarks")
-                putExtra(Intent.EXTRA_TEXT, formatted)
+        if (selectedTab == 0) {
+          TextButton(
+            enabled = bookmarks.isNotEmpty(),
+            onClick = {
+              val formatted = formatBookmarksForExport(bookTitle, bookmarks)
+              val sendIntent =
+                Intent(Intent.ACTION_SEND).apply {
+                  type = "text/plain"
+                  putExtra(Intent.EXTRA_SUBJECT, "$bookTitle — Bookmarks")
+                  putExtra(Intent.EXTRA_TEXT, formatted)
+                }
+              runCatching {
+                context.startActivity(Intent.createChooser(sendIntent, "Export bookmarks"))
               }
-            runCatching {
-              context.startActivity(Intent.createChooser(sendIntent, "Export bookmarks"))
-            }
-          },
-          modifier = Modifier.heightIn(min = 48.dp).testTag("export_bookmarks_button"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Share,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-          )
-          Spacer(modifier = Modifier.size(6.dp))
-          Text(text = "Export / Share")
+            },
+            modifier = Modifier.heightIn(min = 48.dp).testTag("export_bookmarks_button"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Share,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(text = "Export / Share")
+          }
+        } else {
+          TextButton(
+            enabled = listenLog.isNotEmpty(),
+            onClick = onClearListenLog,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("clear_listen_log_button"),
+          ) {
+            Text(text = stringResource(R.string.listen_log_clear))
+          }
         }
       }
 
-      if (bookmarks.isEmpty()) {
-        Column(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
-          horizontalAlignment = Alignment.CenterHorizontally,
-          verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Bookmark,
-            contentDescription = null,
-            tint = textColor.copy(alpha = 0.45f),
-            modifier = Modifier.size(36.dp),
-          )
-          Text(
-            text = "No bookmarks yet",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = textColor,
-            textAlign = TextAlign.Center,
-          )
-          Text(
-            text = "Tap the bookmark icon while reading or listening to save quotes.",
-            style = MaterialTheme.typography.bodySmall,
-            color = textColor.copy(alpha = 0.65f),
-            textAlign = TextAlign.Center,
-          )
-        }
-      } else {
-        LazyColumn(
-          modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-          contentPadding = PaddingValues(bottom = 24.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          items(
-            items = bookmarks,
-            key = { it.sentenceIndex },
-          ) { entry ->
-            Surface(
-              shape = RoundedCornerShape(12.dp),
-              color = textColor.copy(alpha = 0.05f),
-              border = BorderStroke(1.dp, textColor.copy(alpha = 0.1f)),
-              modifier =
-                Modifier.fillMaxWidth()
-                  .clip(RoundedCornerShape(12.dp))
-                  .clickable { onSelectBookmark(entry.sentenceIndex) }
-                  .testTag("bookmark_item_${entry.sentenceIndex}"),
-            ) {
-              Row(
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        FilterChip(
+          selected = selectedTab == 0,
+          onClick = { selectedTab = 0 },
+          label = { Text(stringResource(R.string.bookmarks_tab_label), maxLines = 1) },
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_bookmarks"),
+        )
+        FilterChip(
+          selected = selectedTab == 1,
+          onClick = { selectedTab = 1 },
+          label = { Text(stringResource(R.string.listen_log_tab_label), maxLines = 1) },
+          modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tab_listen_log"),
+        )
+      }
+
+      if (selectedTab == 0) {
+        if (bookmarks.isEmpty()) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Bookmark,
+              contentDescription = null,
+              tint = textColor.copy(alpha = 0.45f),
+              modifier = Modifier.size(36.dp),
+            )
+            Text(
+              text = "No bookmarks yet",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = textColor,
+              textAlign = TextAlign.Center,
+            )
+            Text(
+              text = "Tap the bookmark icon while reading or listening to save quotes.",
+              style = MaterialTheme.typography.bodySmall,
+              color = textColor.copy(alpha = 0.65f),
+              textAlign = TextAlign.Center,
+            )
+          }
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            items(
+              items = bookmarks,
+              key = { it.sentenceIndex },
+            ) { entry ->
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = textColor.copy(alpha = 0.05f),
+                border = BorderStroke(1.dp, textColor.copy(alpha = 0.1f)),
                 modifier =
                   Modifier.fillMaxWidth()
-                    .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectBookmark(entry.sentenceIndex) }
+                    .testTag("bookmark_item_${entry.sentenceIndex}"),
+              ) {
+                Row(
+                  modifier =
+                    Modifier.fillMaxWidth()
+                      .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                  ) {
+                    val metaLabel =
+                      if (!entry.chapterTitle.isNullOrBlank()) {
+                        "${entry.chapterTitle} • #${entry.sentenceIndex + 1}"
+                      } else {
+                        "Sentence #${entry.sentenceIndex + 1}"
+                      }
+                    Text(
+                      text = metaLabel,
+                      style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                      fontWeight = FontWeight.SemiBold,
+                      color = accentColor,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = entry.quoteText,
+                      style = MaterialTheme.typography.bodyMedium,
+                      color = textColor.copy(alpha = 0.9f),
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
+                  IconButton(
+                    onClick = { onShareQuote(entry.quoteText) },
+                    modifier = Modifier.testTag("share_bookmark_quote_${entry.sentenceIndex}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Share,
+                      contentDescription = stringResource(R.string.cd_share_quote),
+                      tint = accentColor,
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                  IconButton(
+                    onClick = { onRemoveBookmark(entry.sentenceIndex) },
+                    modifier = Modifier.testTag("remove_bookmark_${entry.sentenceIndex}"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Outlined.Delete,
+                      contentDescription = "Remove bookmark",
+                      tint = textColor.copy(alpha = 0.65f),
+                      modifier = Modifier.size(18.dp),
+                    )
+                  }
+                }
+              }
+            }
+          }
+        }
+      } else {
+        if (listenLog.isEmpty()) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.History,
+              contentDescription = null,
+              tint = textColor.copy(alpha = 0.45f),
+              modifier = Modifier.size(36.dp),
+            )
+            Text(
+              text = stringResource(R.string.listen_log_empty_title),
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = textColor,
+              textAlign = TextAlign.Center,
+            )
+            Text(
+              text = stringResource(R.string.listen_log_empty_subtitle),
+              style = MaterialTheme.typography.bodySmall,
+              color = textColor.copy(alpha = 0.65f),
+              textAlign = TextAlign.Center,
+            )
+          }
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            itemsIndexed(
+              items = listenLog,
+              key = { idx, e -> "${e.timestampMs}_${e.sentenceIndex}_${e.reason}_$idx" },
+            ) { idx, entry ->
+              val reasonText =
+                stringResource(
+                  when (entry.reason.uppercase(Locale.ROOT)) {
+                    "SLEEP" -> R.string.listen_log_reason_sleep
+                    "PAUSE" -> R.string.listen_log_reason_pause
+                    else -> R.string.listen_log_reason_play
+                  },
+                )
+              val formattedTime =
+                remember(entry.timestampMs) {
+                  timeFormatter.format(Date(entry.timestampMs))
+                }
+              Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = textColor.copy(alpha = 0.05f),
+                border = BorderStroke(1.dp, textColor.copy(alpha = 0.1f)),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelectLogEntry(entry.sentenceIndex) }
+                    .testTag("listen_log_item_$idx"),
               ) {
                 Column(
-                  modifier = Modifier.weight(1f),
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
                   verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                  val metaLabel =
-                    if (!entry.chapterTitle.isNullOrBlank()) {
-                      "${entry.chapterTitle} • #${entry.sentenceIndex + 1}"
-                    } else {
-                      "Sentence #${entry.sentenceIndex + 1}"
-                    }
-                  Text(
-                    text = metaLabel,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.SemiBold,
-                    color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                  Text(
-                    text = entry.quoteText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor.copy(alpha = 0.9f),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                  )
-                }
-                IconButton(
-                  onClick = { onShareQuote(entry.quoteText) },
-                  modifier = Modifier.testTag("share_bookmark_quote_${entry.sentenceIndex}"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = stringResource(R.string.cd_share_quote),
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp),
-                  )
-                }
-                IconButton(
-                  onClick = { onRemoveBookmark(entry.sentenceIndex) },
-                  modifier = Modifier.testTag("remove_bookmark_${entry.sentenceIndex}"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Outlined.Delete,
-                    contentDescription = "Remove bookmark",
-                    tint = textColor.copy(alpha = 0.65f),
-                    modifier = Modifier.size(18.dp),
-                  )
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Text(
+                      text = "$reasonText • #${entry.sentenceIndex + 1}",
+                      style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                      fontWeight = FontWeight.SemiBold,
+                      color = accentColor,
+                      maxLines = 1,
+                    )
+                    Text(
+                      text = formattedTime,
+                      style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                      color = textColor.copy(alpha = 0.6f),
+                      maxLines = 1,
+                    )
+                  }
+                  if (entry.snippet.isNotBlank()) {
+                    Text(
+                      text = entry.snippet,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = textColor.copy(alpha = 0.88f),
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
                 }
               }
             }

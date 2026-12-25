@@ -85,9 +85,10 @@ private sealed interface ImportTask {
   data class WebArticle(val normalizedUrl: String) : ImportTask
   data class PlainText(val text: String, val suggestedTitle: String?) : ImportTask
   data class Images(
-    val uris: List<Uri>,
+    val pages: List<PreOcrPageInput>,
     val titleHint: String?,
     val script: OcrPageExtractor.OcrScript,
+    val autoContrast: Boolean = false,
     val defaultReadingStyle: String,
     val traceSource: String = "GALLERY",
     val onCompleted: ((DocumentEntity) -> Unit)?,
@@ -131,7 +132,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
           is ImportTask.ScannedPdfOcr -> "Preparing scanned pages…"
           is ImportTask.WebArticle -> "Fetching web article…"
           is ImportTask.PlainText -> "Saving note…"
-          is ImportTask.Images -> "Scanning image 1 of ${task.uris.size}…"
+          is ImportTask.Images -> "Scanning image 1 of ${task.pages.size}…"
         }
       },
       executeItem = { task, updateDetail -> executeImportTask(task, updateDetail) },
@@ -340,19 +341,45 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     onCompleted: ((DocumentEntity) -> Unit)? = null,
   ) {
     if (uris.isEmpty()) return
-    uris.forEach { OcrPageExtractor.tryTakePersistableReadPermission(appContext, it) }
+    onImportImagePages(
+      pages = uris.map { PreOcrPageInput(uri = it, rotationDegrees = 0) },
+      titleHint = titleHint,
+      script = script,
+      autoContrast = false,
+      defaultReadingStyle = defaultReadingStyle,
+      traceSource = traceSource,
+      onCompleted = onCompleted,
+    )
+  }
+
+  /**
+   * Imports pre-reviewed image pages with optional per-page 90° rotation and pure-Android
+   * ColorMatrix contrast/shadow cleanup.
+   */
+  fun onImportImagePages(
+    pages: List<PreOcrPageInput>,
+    titleHint: String? = null,
+    script: OcrPageExtractor.OcrScript = OcrPageExtractor.OcrScript.AUTO_HINDI_EN,
+    autoContrast: Boolean = false,
+    defaultReadingStyle: String = "AUTO",
+    traceSource: String = "GALLERY",
+    onCompleted: ((DocumentEntity) -> Unit)? = null,
+  ) {
+    if (pages.isEmpty()) return
+    pages.forEach { OcrPageExtractor.tryTakePersistableReadPermission(appContext, it.uri) }
     SessionTraceLogger.importEvent(
       "queued",
       "type" to "IMAGES",
       "source" to traceSource,
-      "count" to uris.size,
+      "count" to pages.size,
     )
     importQueue.enqueue(
       listOf(
         ImportTask.Images(
-          uris = uris,
+          pages = pages,
           titleHint = titleHint,
           script = script,
+          autoContrast = autoContrast,
           defaultReadingStyle = defaultReadingStyle,
           traceSource = traceSource,
           onCompleted = onCompleted,
@@ -563,20 +590,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
       }
 
       is ImportTask.Images -> {
-        val pageTexts = ArrayList<String>(task.uris.size)
+        val pageTexts = ArrayList<String>(task.pages.size)
         var firstError: Throwable? = null
         var failedCount = 0
         OcrPageExtractor().use { extractor ->
-          task.uris.forEachIndexed { index, uri ->
+          task.pages.forEachIndexed { index, page ->
             coroutineContext.ensureActive()
-            updateDetail("Scanning image ${index + 1} of ${task.uris.size}…")
+            updateDetail("Scanning image ${index + 1} of ${task.pages.size}…")
             try {
               val text =
                 extractor.extractTextFromImageUri(
                   context = appContext,
-                  uri = uri,
+                  uri = page.uri,
                   script = task.script,
                   traceSource = task.traceSource,
+                  extraRotationDegrees = page.rotationDegrees,
+                  autoContrast = task.autoContrast,
                 )
               if (text.isNotBlank()) {
                 pageTexts.add(text)
@@ -586,9 +615,9 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             } catch (error: Throwable) {
               failedCount++
               if (firstError == null) firstError = error
-              Log.e(TAG, "Image OCR failed for image #${index + 1} ($uri)", error)
+              Log.e(TAG, "Image OCR failed for image #${index + 1} (${page.uri})", error)
               SessionTraceLogger.error("Ocr", error, detail = "${task.traceSource}#${index + 1}")
-              if (task.uris.size > 1) {
+              if (task.pages.size > 1) {
                 enqueueStatusMessage(
                   "Image ${index + 1} failed: ${OcrPageExtractor.formatOcrError(error)}",
                 )
@@ -600,7 +629,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         SessionTraceLogger.importEvent(
           "images_completed",
           "source" to task.traceSource,
-          "count" to task.uris.size,
+          "count" to task.pages.size,
           "failed" to failedCount,
           "chars" to combined.length,
         )
@@ -614,7 +643,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         }
         val fallbackTitle =
           task.titleHint?.trim()?.takeIf { it.isNotEmpty() }
-            ?: if (task.uris.size == 1) "Scanned Page" else "Scanned Pages (${task.uris.size})"
+            ?: if (task.pages.size == 1) "Scanned Page" else "Scanned Pages (${task.pages.size})"
         val saved =
           persistTextDocument(
             rawText = combined,

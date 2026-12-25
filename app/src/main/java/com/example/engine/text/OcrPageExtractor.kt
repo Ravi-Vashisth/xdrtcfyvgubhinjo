@@ -4,7 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
+import android.graphics.Paint
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
@@ -220,10 +224,26 @@ class OcrPageExtractor : Closeable {
     script: OcrScript = OcrScript.AUTO_HINDI_EN,
     maxDimPx: Int = MAX_IMAGE_DIM_PX,
     traceSource: String = "GALLERY",
+    extraRotationDegrees: Int = 0,
+    autoContrast: Boolean = false,
   ): String {
     val meta = DecodeMeta()
-    val bitmap = decodeDownscaledOrientedBitmap(context, uri, maxDimPx, outMeta = meta)
+    var bitmap =
+      decodeDownscaledOrientedBitmap(
+        context = context,
+        uri = uri,
+        maxDimPx = maxDimPx,
+        outMeta = meta,
+        extraRotationDegrees = extraRotationDegrees,
+      )
     return try {
+      if (autoContrast) {
+        val enhanced = applyAutoContrastAndShadowCleanup(bitmap)
+        if (enhanced !== bitmap) {
+          if (!bitmap.isRecycled) bitmap.recycle()
+          bitmap = enhanced
+        }
+      }
       cleanOcrText(
         extractTextFromBitmap(
           bitmap = bitmap,
@@ -806,6 +826,7 @@ class OcrPageExtractor : Closeable {
     internal fun normalizeLatinDanda(text: String): String {
       if (text.indexOf('\u0964') < 0) return text
       val chars = text.toCharArray()
+      val sb = StringBuilder(text.length + 8)
       var changed = false
 
       fun isLatinLetter(c: Char): Boolean = c in 'A'..'Z' || c in 'a'..'z'
@@ -847,17 +868,30 @@ class OcrPageExtractor : Closeable {
       }
 
       for (i in chars.indices) {
-        if (chars[i] != '\u0964') continue
+        val ch = chars[i]
+        if (ch != '\u0964') {
+          sb.append(ch)
+          continue
+        }
         // Never touch double danda or adjacent danda sequences.
-        if (i > 0 && (chars[i - 1] == '\u0964' || chars[i - 1] == '\u0965')) continue
-        if (i + 1 < chars.size && (chars[i + 1] == '\u0964' || chars[i + 1] == '\u0965')) continue
-        if (i > 0 && isDevanagari(chars[i - 1])) continue
-        if (hasPrecedingLatinContext(i) && hasLatinFollowing(i)) {
-          chars[i] = 'I'
+        val adjacentDanda =
+          (i > 0 && (chars[i - 1] == '\u0964' || chars[i - 1] == '\u0965')) ||
+            (i + 1 < chars.size && (chars[i + 1] == '\u0964' || chars[i + 1] == '\u0965'))
+        val attachedToDevanagari = i > 0 && isDevanagari(chars[i - 1])
+        if (!adjacentDanda && !attachedToDevanagari && hasPrecedingLatinContext(i) && hasLatinFollowing(i)) {
+          if (sb.isNotEmpty() && !sb.last().isWhitespace()) {
+            sb.append(' ')
+          }
+          sb.append('I')
+          if (i + 1 < chars.size && Character.isLetterOrDigit(chars[i + 1])) {
+            sb.append(' ')
+          }
           changed = true
+        } else {
+          sb.append(ch)
         }
       }
-      return if (changed) String(chars) else text
+      return if (changed) sb.toString() else text
     }
 
     /** Reflows OCR blocks cleanly while preserving paragraph breaks, ASCII digits, and Hindi dandas. */
@@ -882,11 +916,47 @@ class OcrPageExtractor : Closeable {
       var rotationDegrees: Int = 0,
     )
 
+    /**
+     * Pure Android 0 KB contrast boost & soft shadow lift tuned so thin Hindi matras remain intact
+     * while gray/yellowed page backgrounds lighten toward clean white.
+     */
+    fun buildAutoContrastColorMatrix(): ColorMatrix {
+      // Gentle desaturation first to flatten yellow paper cast / uneven color shadows.
+      val saturation = ColorMatrix().apply { setSaturation(0.22f) }
+      // Moderate contrast + slight brightness lift (keeps dark ink crisp, lifts pale gray shadows).
+      val contrast = 1.32f
+      val brightness = 16f
+      val translate = (1f - contrast) * 128f + brightness
+      val scaleMatrix =
+        ColorMatrix(
+          floatArrayOf(
+            contrast, 0f, 0f, 0f, translate,
+            0f, contrast, 0f, 0f, translate,
+            0f, 0f, contrast, 0f, translate,
+            0f, 0f, 0f, 1f, 0f,
+          ),
+        )
+      scaleMatrix.preConcat(saturation)
+      return scaleMatrix
+    }
+
+    fun applyAutoContrastAndShadowCleanup(source: Bitmap): Bitmap {
+      if (source.isRecycled || source.width <= 0 || source.height <= 0) return source
+      val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(out)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = ColorMatrixColorFilter(buildAutoContrastColorMatrix())
+      }
+      canvas.drawBitmap(source, 0f, 0f, paint)
+      return out
+    }
+
     fun decodeDownscaledOrientedBitmap(
       context: Context,
       uri: Uri,
       maxDimPx: Int = MAX_IMAGE_DIM_PX,
       outMeta: DecodeMeta? = null,
+      extraRotationDegrees: Int = 0,
     ): Bitmap {
       tryTakePersistableReadPermission(context, uri)
       val resolver = context.contentResolver
@@ -916,7 +986,8 @@ class OcrPageExtractor : Closeable {
             Log.w(TAG, "Unable to read EXIF orientation; defaulting to normal", exifErr)
             ExifInterface.ORIENTATION_NORMAL
           }
-        val rotationDegrees = exifOrientationToDegrees(exifOrientation)
+        val baseRotation = exifOrientationToDegrees(exifOrientation)
+        val rotationDegrees = ((baseRotation + extraRotationDegrees) % 360 + 360) % 360
 
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(tempFile.absolutePath, bounds)

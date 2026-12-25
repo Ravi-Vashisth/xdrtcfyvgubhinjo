@@ -11,7 +11,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.ui.theme.AmbienceMode
 import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.ReaderFontFamily
+import com.example.ui.theme.ReaderMargin
+import com.example.ui.theme.VoiceEqPreset
 import java.io.IOException
 import java.time.LocalDate
 import java.util.Locale
@@ -34,6 +38,13 @@ enum class HindiVoiceEngine(val storageKey: String) {
   }
 }
 
+data class ListenLogEntry(
+  val timestampMs: Long,
+  val sentenceIndex: Int,
+  val snippet: String,
+  val reason: String,
+)
+
 data class StreakSummary(
   val currentStreak: Int,
   val bestStreak: Int,
@@ -46,6 +57,14 @@ data class ReaderPrefs(
   val simpleLargeMode: Boolean = false,
   val defaultReadingStyle: String = DEFAULT_READING_STYLE,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
+  val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
+  val keepScreenOn: Boolean = false,
+  val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
+  val voiceEqPreset: VoiceEqPreset = VoiceEqPreset.NATURAL,
+  val ambienceMode: AmbienceMode = AmbienceMode.OFF,
+  val ambienceVolume: Float = DEFAULT_AMBIENCE_VOLUME,
+  val shakeToExtendSleep: Boolean = false,
+  val listenLogByBook: Map<String, List<ListenLogEntry>> = emptyMap(),
   val dailyListeningSeconds: Int = 0,
   val streakDays: Int = 0,
   val lastActiveEpochDay: Long = 0L,
@@ -65,12 +84,14 @@ data class ReaderPrefs(
     const val DEFAULT_LINE_SPACING = "NORMAL"
     const val DEFAULT_READING_STYLE = "AUTO"
     const val DEFAULT_DAILY_GOAL_MINUTES = 30
+    const val DEFAULT_AMBIENCE_VOLUME = 0.10f
+    const val MAX_AMBIENCE_VOLUME = 0.25f
   }
 }
 
 /**
- * Persists user theme, typography, simple mode, default reading style, Hindi TTS engine, and
- * daily listening streak/stats via Preferences DataStore.
+ * Persists user theme, typography, simple mode, default reading style, Hindi TTS engine, comfort/audio
+ * preferences, compact per-book listen log (< 4 KB), and daily listening streak/stats via Preferences DataStore.
  */
 class ReaderPreferences(context: Context) {
 
@@ -96,6 +117,16 @@ class ReaderPreferences(context: Context) {
           simpleLargeMode = prefs[KEY_SIMPLE_LARGE_MODE] ?: false,
           defaultReadingStyle = prefs[KEY_DEFAULT_READING_STYLE] ?: ReaderPrefs.DEFAULT_READING_STYLE,
           hindiVoiceEngine = HindiVoiceEngine.fromStorageKey(prefs[KEY_HINDI_VOICE_ENGINE]),
+          fontFamily = ReaderFontFamily.fromStorageKey(prefs[KEY_FONT_FAMILY]),
+          keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: false,
+          readerMargin = ReaderMargin.fromStorageKey(prefs[KEY_READER_MARGIN]),
+          voiceEqPreset = VoiceEqPreset.fromStorageKey(prefs[KEY_VOICE_EQ_PRESET]),
+          ambienceMode = AmbienceMode.fromStorageKey(prefs[KEY_AMBIENCE_MODE]),
+          ambienceVolume =
+            (prefs[KEY_AMBIENCE_VOLUME] ?: ReaderPrefs.DEFAULT_AMBIENCE_VOLUME)
+              .coerceIn(0f, ReaderPrefs.MAX_AMBIENCE_VOLUME),
+          shakeToExtendSleep = prefs[KEY_SHAKE_TO_EXTEND_SLEEP] ?: false,
+          listenLogByBook = parseListenLog(prefs[KEY_LISTEN_LOG]),
           dailyListeningSeconds = (prefs[KEY_DAILY_LISTENING_SECONDS] ?: 0).coerceAtLeast(0),
           streakDays = (prefs[KEY_STREAK_DAYS] ?: 0).coerceAtLeast(0),
           lastActiveEpochDay = (prefs[KEY_LAST_ACTIVE_EPOCH_DAY] ?: 0L).coerceAtLeast(0L),
@@ -137,6 +168,71 @@ class ReaderPreferences(context: Context) {
 
   suspend fun setHindiVoiceEngine(engine: HindiVoiceEngine) {
     dataStore.edit { prefs -> prefs[KEY_HINDI_VOICE_ENGINE] = engine.storageKey }
+  }
+
+  suspend fun setFontFamily(fontFamily: ReaderFontFamily) {
+    dataStore.edit { prefs -> prefs[KEY_FONT_FAMILY] = fontFamily.storageKey }
+  }
+
+  suspend fun setKeepScreenOn(enabled: Boolean) {
+    dataStore.edit { prefs -> prefs[KEY_KEEP_SCREEN_ON] = enabled }
+  }
+
+  suspend fun setReaderMargin(margin: ReaderMargin) {
+    dataStore.edit { prefs -> prefs[KEY_READER_MARGIN] = margin.storageKey }
+  }
+
+  suspend fun setVoiceEqPreset(preset: VoiceEqPreset) {
+    dataStore.edit { prefs -> prefs[KEY_VOICE_EQ_PRESET] = preset.storageKey }
+  }
+
+  suspend fun setAmbienceMode(mode: AmbienceMode) {
+    dataStore.edit { prefs -> prefs[KEY_AMBIENCE_MODE] = mode.storageKey }
+  }
+
+  suspend fun setAmbienceVolume(volume: Float) {
+    dataStore.edit { prefs ->
+      prefs[KEY_AMBIENCE_VOLUME] = volume.coerceIn(0f, ReaderPrefs.MAX_AMBIENCE_VOLUME)
+    }
+  }
+
+  suspend fun setShakeToExtendSleep(enabled: Boolean) {
+    dataStore.edit { prefs -> prefs[KEY_SHAKE_TO_EXTEND_SLEEP] = enabled }
+  }
+
+  suspend fun appendListenLog(
+    bookKey: String,
+    sentenceIndex: Int,
+    snippet: String,
+    reason: String,
+    timestampMs: Long = System.currentTimeMillis(),
+  ) {
+    val safeBookKey = sanitizeLogToken(bookKey).ifEmpty { return }
+    val cleanSnippet = sanitizeLogToken(snippet).take(MAX_LISTEN_LOG_SNIPPET_CHARS)
+    val cleanReason = sanitizeLogToken(reason).ifEmpty { "PLAY" }.take(12)
+    val entry =
+      ListenLogEntry(
+        timestampMs = timestampMs,
+        sentenceIndex = sentenceIndex.coerceAtLeast(0),
+        snippet = cleanSnippet,
+        reason = cleanReason,
+      )
+    dataStore.edit { prefs ->
+      val current = parseListenLog(prefs[KEY_LISTEN_LOG])
+      val updated = appendAndCapListenLog(current, safeBookKey, entry)
+      prefs[KEY_LISTEN_LOG] = encodeListenLog(updated)
+    }
+  }
+
+  suspend fun clearListenLogForBook(bookKey: String) {
+    val safeBookKey = sanitizeLogToken(bookKey).ifEmpty { return }
+    dataStore.edit { prefs ->
+      val current = parseListenLog(prefs[KEY_LISTEN_LOG])
+      if (current.containsKey(safeBookKey)) {
+        val updated = current.toMutableMap().apply { remove(safeBookKey) }
+        prefs[KEY_LISTEN_LOG] = encodeListenLog(updated)
+      }
+    }
   }
 
   suspend fun setLastActiveDocumentId(documentId: Long?) {
@@ -246,6 +342,9 @@ class ReaderPreferences(context: Context) {
     const val MIN_REVIEW_LISTENING_SECONDS = 30L * 60L
     const val MAX_HISTORY_DAYS = 90
     const val WORDS_PER_SECOND_AT_1X = 2.5f
+    const val MAX_LISTEN_LOG_PER_BOOK = 20
+    const val MAX_LISTEN_LOG_SNIPPET_CHARS = 48
+    const val MAX_LISTEN_LOG_BYTES = 3_800
     val ALLOWED_DAILY_GOALS = listOf(15, 30, 45, 60)
     private val historyPairRegex = Regex(""""(\d{4}-\d{2}-\d{2})"\s*:\s*(\d+)""")
 
@@ -255,6 +354,14 @@ class ReaderPreferences(context: Context) {
     val KEY_SIMPLE_LARGE_MODE = booleanPreferencesKey("simple_large_mode")
     val KEY_DEFAULT_READING_STYLE = stringPreferencesKey("default_reading_style")
     val KEY_HINDI_VOICE_ENGINE = stringPreferencesKey("hindi_voice_engine")
+    val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
+    val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+    val KEY_READER_MARGIN = stringPreferencesKey("reader_margin")
+    val KEY_VOICE_EQ_PRESET = stringPreferencesKey("voice_eq_preset")
+    val KEY_AMBIENCE_MODE = stringPreferencesKey("ambience_mode")
+    val KEY_AMBIENCE_VOLUME = floatPreferencesKey("ambience_volume")
+    val KEY_SHAKE_TO_EXTEND_SLEEP = booleanPreferencesKey("shake_to_extend_sleep")
+    val KEY_LISTEN_LOG = stringPreferencesKey("listen_log")
     val KEY_DAILY_LISTENING_SECONDS = intPreferencesKey("daily_listening_seconds")
     val KEY_STREAK_DAYS = intPreferencesKey("streak_days")
     val KEY_LAST_ACTIVE_EPOCH_DAY = longPreferencesKey("last_active_epoch_day")
@@ -269,6 +376,123 @@ class ReaderPreferences(context: Context) {
     val KEY_BEST_STREAK_DAYS = intPreferencesKey("best_streak_days")
     val KEY_TOTAL_WORDS_HEARD = longPreferencesKey("total_words_heard")
     val KEY_SPEED_WEIGHTED_SECONDS = floatPreferencesKey("speed_weighted_seconds")
+
+    fun sanitizeLogToken(raw: String): String =
+      raw
+        .replace('\n', ' ')
+        .replace('\r', ' ')
+        .replace('\t', ' ')
+        .replace('|', '/')
+        .replace(';', ',')
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+    fun parseListenLog(raw: String?): Map<String, List<ListenLogEntry>> {
+      if (raw.isNullOrBlank()) return emptyMap()
+      val result = LinkedHashMap<String, MutableList<ListenLogEntry>>()
+      for (line in raw.split('\n')) {
+        if (line.isBlank()) continue
+        val parts = line.split('\t')
+        if (parts.size < 5) continue
+        val bookKey = parts[0].trim().ifEmpty { continue }
+        val ts = parts[1].toLongOrNull() ?: continue
+        val idx = parts[2].toIntOrNull()?.coerceAtLeast(0) ?: continue
+        val reason = parts[3].trim().ifEmpty { "PLAY" }
+        val snippet = parts.subList(4, parts.size).joinToString(" ").trim()
+        result.getOrPut(bookKey) { mutableListOf() }
+          .add(
+            ListenLogEntry(
+              timestampMs = ts,
+              sentenceIndex = idx,
+              snippet = snippet,
+              reason = reason,
+            ),
+          )
+      }
+      return result.mapValues { (_, list) ->
+        list.sortedByDescending { it.timestampMs }.take(MAX_LISTEN_LOG_PER_BOOK)
+      }
+    }
+
+    fun encodeListenLog(logByBook: Map<String, List<ListenLogEntry>>): String {
+      if (logByBook.isEmpty()) return ""
+      val lines = ArrayList<String>()
+      for ((rawBookKey, entries) in logByBook) {
+        val bookKey = sanitizeLogToken(rawBookKey).ifEmpty { continue }
+        for (entry in entries.sortedByDescending { it.timestampMs }.take(MAX_LISTEN_LOG_PER_BOOK)) {
+          val reason = sanitizeLogToken(entry.reason).ifEmpty { "PLAY" }.take(12)
+          val snippet = sanitizeLogToken(entry.snippet).take(MAX_LISTEN_LOG_SNIPPET_CHARS)
+          lines.add("$bookKey\t${entry.timestampMs}\t${entry.sentenceIndex.coerceAtLeast(0)}\t$reason\t$snippet")
+        }
+      }
+      return lines.joinToString("\n")
+    }
+
+    fun appendAndCapListenLog(
+      current: Map<String, List<ListenLogEntry>>,
+      bookKey: String,
+      newEntry: ListenLogEntry,
+      maxPerBook: Int = MAX_LISTEN_LOG_PER_BOOK,
+      maxBytes: Int = MAX_LISTEN_LOG_BYTES,
+    ): Map<String, List<ListenLogEntry>> {
+      val safeKey = sanitizeLogToken(bookKey).ifEmpty { return current }
+      val safeMaxPerBook = maxPerBook.coerceAtLeast(1)
+      val safeMaxBytes = maxBytes.coerceAtLeast(128)
+      val mutable = LinkedHashMap<String, MutableList<ListenLogEntry>>()
+      current.forEach { (k, list) ->
+        val cleanKey = sanitizeLogToken(k)
+        if (cleanKey.isNotEmpty() && list.isNotEmpty()) {
+          mutable[cleanKey] = list.toMutableList()
+        }
+      }
+      val bookList = mutable.getOrPut(safeKey) { mutableListOf() }
+      val cleanEntry =
+        newEntry.copy(
+          sentenceIndex = newEntry.sentenceIndex.coerceAtLeast(0),
+          reason = sanitizeLogToken(newEntry.reason).ifEmpty { "PLAY" }.take(12),
+          snippet = sanitizeLogToken(newEntry.snippet).take(MAX_LISTEN_LOG_SNIPPET_CHARS),
+        )
+      // Avoid duplicating identical consecutive events within 1 second on the same sentence.
+      val head = bookList.firstOrNull()
+      if (
+        head != null &&
+        head.sentenceIndex == cleanEntry.sentenceIndex &&
+        head.reason == cleanEntry.reason &&
+        kotlin.math.abs(cleanEntry.timestampMs - head.timestampMs) < 1_000L
+      ) {
+        return current
+      }
+      bookList.add(0, cleanEntry)
+      bookList.sortByDescending { it.timestampMs }
+      if (bookList.size > safeMaxPerBook) {
+        mutable[safeKey] = bookList.take(safeMaxPerBook).toMutableList()
+      }
+
+      // Enforce strict UTF-8 byte cap (< 4 KB) by dropping the globally oldest entry until within budget.
+      while (encodeListenLog(mutable).toByteArray(Charsets.UTF_8).size > safeMaxBytes) {
+        var oldestKey: String? = null
+        var oldestIdx = -1
+        var oldestTs = Long.MAX_VALUE
+        for ((k, list) in mutable) {
+          for (i in list.indices) {
+            val ts = list[i].timestampMs
+            if (ts < oldestTs) {
+              oldestTs = ts
+              oldestKey = k
+              oldestIdx = i
+            }
+          }
+        }
+        if (oldestKey == null || oldestIdx < 0) break
+        val targetList = mutable[oldestKey] ?: break
+        targetList.removeAt(oldestIdx)
+        if (targetList.isEmpty()) {
+          mutable.remove(oldestKey)
+        }
+      }
+      return mutable
+    }
+
 
     fun formatDateKey(date: LocalDate): String =
       String.format(Locale.ROOT, "%04d-%02d-%02d", date.year, date.monthValue, date.dayOfMonth)
