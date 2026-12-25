@@ -145,10 +145,10 @@ object SpokenTextNormalizer {
 
   // Quick guard for sanitizeForKokoro() so already-clean text returns in O(n) with zero allocations.
   private val kokoroDirtyCharRegex by lazy {
-    Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ>\d\u0966-\u096F\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
+    Regex("""["'\u201C\u201D\u2018\u2019/()\[\]&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ<>√∞πΔ™®½¼¾⅓⅔>\d\u0966-\u096F\u2014\u2013\-¹²³⁴⁵⁶⁷⁸⁹⁰*†‡§]""")
   }
   private val tokenizerSymbolDirtyRegex by lazy {
-    Regex("""[&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ²³*]|->|=>""")
+    Regex("""[&+=°×÷≤≥≠≈±~^%#@₹$€£¥→⇒µμ²³*<>√∞πΔ™®½¼¾⅓⅔]|->|=>""")
   }
 
   private val footnoteSuperscriptRegex by lazy { Regex("""[¹²³⁴⁵⁶⁷⁸⁹⁰]+""") }
@@ -159,11 +159,77 @@ object SpokenTextNormalizer {
   private val ellipsisEndRegex by lazy { Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""") }
   private val ellipsisMidRegex by lazy { Regex("""(?:\.\.\.|\u2026)[ \t]*""") }
   private val romanChapterRegex by lazy {
-    Regex("""\b(?i:(Chapter|Part|Act|Book|Section|Volume|Vol\.?|Ch\.?))\s+([IVXLCDM]+)\b""")
+    Regex(
+      """\b(?i:(World\s+War|Chapter|Part|Act|Book|Section|Volume|Vol\.?|Ch\.?|Article|Rule|Phase|Tier|Stage|Grade|Class|Type|Level|Clause|Amendment|Schedule|Century))\s+([IVXLCDM]+)\b""",
+    )
+  }
+  private val monarchRomanRegex by lazy {
+    Regex(
+      """\b(Pope\s+John\s+Paul|Pope\s+Paul|Pope\s+Benedict|Pope\s+Pius|Pope\s+Leo|Pope\s+Francis|King\s+George|King\s+Henry|King\s+Charles|Queen\s+Elizabeth|John\s+Paul|Henry|Elizabeth|Charles|George|Edward|Richard|Philip|James|William|Louis)\s+([IVXLC]+)\b""",
+    )
+  }
+  private val lowercaseRomanListRegex by lazy {
+    Regex("""\((i{1,3}|iv|vi{0,3}|ix|x)\)(?=\s)""")
   }
   private val timeRegex by lazy {
-    Regex("""(?i)\b(0?\d|1\d|2[0-3]):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?))?\b""")
+    Regex("""(?i)\b(0?\d|1\d|2[0-3]):([0-5]\d)(?:\s*(a\.?\s*m\.?|p\.?\s*m\.?|hrs\.?))?\b""")
   }
+  private val hourMeridiemRegex by lazy {
+    Regex("""(?i)\b(0?[1-9]|1[0-2])\s*(a\.?\s*m\.?|p\.?\s*m\.?)(?![A-Za-z0-9])""")
+  }
+  private val monthMap: Map<String, Int> =
+    mapOf(
+      "jan" to 1, "january" to 1,
+      "feb" to 2, "february" to 2,
+      "mar" to 3, "march" to 3,
+      "apr" to 4, "april" to 4,
+      "may" to 5,
+      "jun" to 6, "june" to 6,
+      "jul" to 7, "july" to 7,
+      "aug" to 8, "august" to 8,
+      "sep" to 9, "sept" to 9, "september" to 9,
+      "oct" to 10, "october" to 10,
+      "nov" to 11, "november" to 11,
+      "dec" to 12, "december" to 12,
+    )
+  private val monthTokenAlt = "Jan(?:uary)?\\.?|Feb(?:ruary)?\\.?|Mar(?:ch)?\\.?|Apr(?:il)?\\.?|May|Jun(?:e)?\\.?|Jul(?:y)?\\.?|Aug(?:ust)?\\.?|Sept?\\.?|September|Oct(?:ober)?\\.?|Nov(?:ember)?\\.?|Dec(?:ember)?\\.?"
+  private val dayMonthYearRegex by lazy {
+    Regex("""\b(0?[1-9]|[12]\d|3[01])\s+($monthTokenAlt)(?:\s+(1\d{3}|20\d{2}))?(?![A-Za-z0-9])""")
+  }
+  private val monthDayYearRegex by lazy {
+    Regex("""\b($monthTokenAlt)\s+(0?[1-9]|[12]\d|3[01])(?:,\s*(1\d{3}|20\d{2}))?(?![A-Za-z0-9])""")
+  }
+  private val weekdayAbbrevRegex by lazy {
+    Regex("""\b(Mon|Tue|Tues|Wed|Thu|Thur|Thurs|Fri|Sat|Sun)\.(?=\s*,|\s+\d|\s+(?:$monthTokenAlt))""")
+  }
+  private val weekdayFullMap: Map<String, String> =
+    mapOf(
+      "Mon" to "Monday", "Tue" to "Tuesday", "Tues" to "Tuesday",
+      "Wed" to "Wednesday", "Thu" to "Thursday", "Thur" to "Thursday",
+      "Thurs" to "Thursday", "Fri" to "Friday", "Sat" to "Saturday", "Sun" to "Sunday",
+    )
+  private val fyBeforeYearRegex by lazy {
+    Regex("""(?<![A-Za-z0-9])FY\s*(?=(?:\d{2}|\d{4})(?:[-–—/]\d{2,4})?\b)""")
+  }
+  private val rsCurrencyPrefixRegex by lazy {
+    Regex("""(?i)(?<![A-Za-z])Rs\.?(?=\s*\d)""")
+  }
+  private val bpsAfterNumberRegex by lazy {
+    Regex("""(?i)(?<=\d\s{0,2})bps(?!\w)""")
+  }
+  private val numericUnitRegex by lazy {
+    Regex(
+      """(?<![A-Za-z0-9.₹$€£¥])(\d+(?:,\d{2,3})*(?:\.\d+)?)\s*(sq\.?\s*ft\.?|sqft|sq\.?\s*km|sqkm|km|cm|mm|kg|mg|mL|ml|ft|lbs?|oz|mph|psi|rpm|kcal|cal|kbps|Mbps|Gbps|KB|MB|GB|TB|GHz|MHz|kHz|Hz|kWh|kW|MW|mAh|hrs?|mins?|secs?|yrs?|mos|g|m|L)(?![A-Za-z0-9])""",
+    )
+  }
+  private val unicodeFractionRegex by lazy { Regex("""[½¼¾⅓⅔]""") }
+  private val lessThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*<\s*(?=[\w(\-+±])""") }
+  private val greaterThanSymbolRegex by lazy { Regex("""(?<=[\w\s)])\s*>\s*(?=[\w(\-+±])""") }
+  private val sqrtSymbolRegex by lazy { Regex("""√\s*""") }
+  private val infinitySymbolRegex by lazy { Regex("""∞""") }
+  private val piSymbolRegex by lazy { Regex("""π""") }
+  private val deltaMathSymbolRegex by lazy { Regex("""Δ(?=\s*[A-Za-z0-9=+\-±])""") }
+  private val trademarkSymbolRegex by lazy { Regex("""[™®]""") }
   private val decadeRegex by lazy { Regex("""\b(1[89]\d0|20\d0)s\b""") }
   private val indianUnitCurrencyRegex by lazy {
     Regex("""(?<![A-Za-z0-9.])(-)?([₹$€£])\s*(\d{1,3}(?:,\d{2,3})*|\d+)(?:\.(\d+))?\s*(Cr\.?|Crores?|Lakhs?|Lac\.?|Lk\.?|L)(?![A-Za-z0-9])""", RegexOption.IGNORE_CASE)
@@ -216,9 +282,34 @@ object SpokenTextNormalizer {
     listOf(
       Regex("""(?i)(?<!\w)e\.g\.(?!\w)""") to "for example",
       Regex("""(?i)(?<!\w)i\.e\.(?!\w)""") to "that is",
+      Regex("""(?i)(?<!\w)p\.a\.(?!\w)""") to "per annum",
+      Regex("""(?i)(?<!\w)w\.r\.t\.(?!\w)""") to "with respect to",
+      Regex("""(?i)(?<!\w)a\.k\.a\.(?!\w)""") to "also known as",
       Regex("""(?i)(?<!\w)et\s+al\.(?!\w)""") to "and others",
       Regex("""(?i)(?<!\w)etc\.(?!\w)""") to "et cetera",
+      Regex("""(?i)(?<!\w)viz\.(?!\w)""") to "namely",
+      Regex("""(?i)(?<!\w)esp\.(?!\w)""") to "especially",
+      Regex("""(?i)(?<!\w)misc\.(?!\w)""") to "miscellaneous",
       Regex("""(?i)(?<!\w)vs\.?(?!\w)""") to "versus",
+      Regex("""(?i)(?<!\w)pvt\.\s+ltd\.(?!\w)""") to "private limited",
+      Regex("""(?i)(?<!\w)pvt\.(?!\w)""") to "private",
+      Regex("""(?i)(?<!\w)ltd\.(?!\w)""") to "limited",
+      Regex("""(?i)(?<!\w)inc\.(?!\w)""") to "incorporated",
+      Regex("""(?i)(?<!\w)corp\.(?!\w)""") to "corporation",
+      Regex("""(?<!\w)Co\.(?!\w)""") to "company",
+      Regex("""(?i)(?<!\w)govt\.(?!\w)""") to "government",
+      Regex("""(?i)(?<!\w)est\.(?!\w)""") to "established",
+      Regex("""(?i)(?<!\w)assoc\.(?!\w)""") to "association",
+      Regex("""(?i)(?<!\w)univ\.(?!\w)""") to "university",
+      Regex("""(?i)(?<!\w)intl\.(?!\w)""") to "international",
+      Regex("""(?i)(?<!\w)ref\.(?!\w)""") to "reference",
+      Regex("""(?i)(?<!\w)rev\.(?=\s*(?:\d|v\.?\s*\d))""") to "revised",
+      Regex("""(?i)(?<!\w)min\.(?=\s*[-+±₹$€£¥]?\d)""") to "minimum",
+      Regex("""(?i)(?<!\w)max\.(?=\s*[-+±₹$€£¥]?\d)""") to "maximum",
+      Regex("""(?i)(?<!\w)avg\.(?=\s*[-+±₹$€£¥]?\d)""") to "average",
+      Regex("""(?<!\w)YoY(?!\w)""") to "year over year",
+      Regex("""(?<!\w)QoQ(?!\w)""") to "quarter over quarter",
+      Regex("""(?<!\w)MoM(?!\w)""") to "month over month",
       Regex("""(?<!\w)Dr\.(?!\w)""") to "Doctor",
       Regex("""(?<!\w)Mr\.(?!\w)""") to "Mister",
       Regex("""(?<!\w)Mrs\.(?!\w)""") to "Missus",
@@ -226,6 +317,25 @@ object SpokenTextNormalizer {
       Regex("""(?<!\w)Prof\.(?!\w)""") to "Professor",
       Regex("""(?<!\w)Sr\.(?!\w)""") to "Senior",
       Regex("""(?<!\w)Jr\.(?!\w)""") to "Junior",
+      Regex("""(?<!\w)Rev\.(?=\s+[A-Z])""") to "Reverend",
+      Regex("""(?<!\w)Hon\.(?=\s+[A-Z])""") to "Honourable",
+      Regex("""(?<!\w)Fr\.(?=\s+[A-Z])""") to "Father",
+      Regex("""(?<!\w)Gen\.(?=\s+[A-Z])""") to "General",
+      Regex("""(?<!\w)Col\.(?=\s+[A-Z])""") to "Colonel",
+      Regex("""(?<!\w)Lt\.(?=\s+[A-Z])""") to "Lieutenant",
+      Regex("""(?<!\w)Sgt\.(?=\s+[A-Z])""") to "Sergeant",
+      Regex("""(?<!\w)Capt\.(?=\s+[A-Z])""") to "Captain",
+      Regex("""(?<!\w)Maj\.(?=\s+[A-Z])""") to "Major",
+      Regex("""(?<!\w)Adm\.(?=\s+[A-Z])""") to "Admiral",
+      Regex("""(?<!\w)Gov\.(?=\s+[A-Z])""") to "Governor",
+      Regex("""(?<!\w)Sen\.(?=\s+[A-Z])""") to "Senator",
+      Regex("""(?<!\w)Rep\.(?=\s+[A-Z])""") to "Representative",
+      Regex("""(?<!\w)Pres\.(?=\s+[A-Z])""") to "President",
+      Regex("""(?<!\w)Adv\.(?=\s+[A-Z])""") to "Advocate",
+      Regex("""(?<!\w)Er\.(?=\s+[A-Z])""") to "Engineer",
+      Regex("""(?<!\w)Smt\.(?=\s+[A-Z])""") to "Shrimati",
+      Regex("""(?<!\w)Pt\.(?=\s+[A-Z])""") to "Pandit",
+      Regex("""(?<!\w)Kum\.(?=\s+[A-Z])""") to "Kumari",
       Regex("""(?i)(?<!\w)figs\.(?!\w)""") to "Figures",
       Regex("""(?i)(?<!\w)fig\.(?!\w)""") to "Figure",
       Regex("""(?i)(?<!\w)eqs\.(?!\w)""") to "Equations",
@@ -238,10 +348,36 @@ object SpokenTextNormalizer {
       Regex("""(?i)(?<!\w)art\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Article",
       Regex("""(?i)(?<!\w)para\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Paragraph",
       Regex("""(?i)(?<!\w)cl\.(?=\s*(?:\d|[ivxlcdm]+\b))""") to "Clause",
+      Regex("""(?i)(?<!\w)nos\.(?=\s*\d)""") to "Numbers",
       Regex("""(?i)(?<!\w)no\.(?=\s*\d)""") to "Number",
       Regex("""(?i)(?<!\w)pp\.(?=\s*\d)""") to "pages",
       Regex("""(?i)(?<!\w)p\.(?=\s*\d)""") to "page",
     )
+  }
+
+  private val hindiAbbreviationRules: List<Pair<Regex, String>> by lazy {
+    listOf(
+      Regex("""(?<![\p{L}\p{M}\p{N}_])कि\.ग्रा\.(?![\p{L}\p{M}])""") to "किलोग्राम",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])कि\.मी\.(?![\p{L}\p{M}])""") to "किलोमीटर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])से\.मी\.(?![\p{L}\p{M}])""") to "सेंटीमीटर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])मि\.ली\.(?![\p{L}\p{M}])""") to "मिलीलीटर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])ई\.पू\.(?![\p{L}\p{M}])""") to "ईसा पूर्व",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])डॉ\.(?![\p{L}\p{M}])""") to "डॉक्टर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])प्रो\.(?![\p{L}\p{M}])""") to "प्रोफेसर",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])पं\.(?![\p{L}\p{M}])""") to "पंडित",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])उदा\.(?![\p{L}\p{M}])""") to "उदाहरण",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])क्र\.(?![\p{L}\p{M}])""") to "क्रमांक",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])सं\.(?![\p{L}\p{M}])""") to "संख्या",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])पृ\.(?![\p{L}\p{M}])""") to "पृष्ठ",
+      Regex("""(?<![\p{L}\p{M}\p{N}_])दि\.(?![\p{L}\p{M}])""") to "दिनांक",
+      Regex("""(?<=[\d\u0966-\u096F]\s{0,2})ई\.(?![\p{L}\p{M}])""") to "ईस्वी",
+    )
+  }
+  private val hindiRupeePrefixRegex by lazy {
+    Regex("""(?<![\p{L}\p{M}\p{N}_])रु\.\s*([\d\u0966-\u096F]+(?:[.,][\d\u0966-\u096F]+)*)""")
+  }
+  private val hindiRupeeSuffixRegex by lazy {
+    Regex("""(?<=[\d\u0966-\u096F]\s{0,2})रु\.(?![\p{L}\p{M}])""")
   }
 
   private val unitWordsAfterYear =
@@ -275,20 +411,28 @@ object SpokenTextNormalizer {
     text = stripUrlsAndCitations(text)
     text = applyCustomPronunciations(text, customPronunciations)
     text = applyPronunciationRules(text, customRules)
+    if (hasDevanagari) {
+      text = expandHindiAbbreviations(text)
+    }
     text = expandRomanChapters(text, effectiveLocale)
     text = expandAbbreviations(text)
     text = saintAbbrevRegex.replace(text, "Saint")
+    text = expandFiscalYearCue(text, effectiveLocale)
     text = fixOcrCurrencyDotThousands(text)
+    text = rsCurrencyPrefixRegex.replace(text, "₹")
     text = expandIndianShorthand(text, effectiveLocale)
     text = expandCurrencies(text, effectiveLocale)
     text = expandIsoDates(text, effectiveLocale)
+    text = expandTextDates(text, effectiveLocale)
     text = expandYearRanges(text, effectiveLocale)
     text = expandNumericRanges(text, effectiveLocale)
     text = expandPercentages(text, effectiveLocale)
+    text = expandBps(text)
     text = expandTimes(text, effectiveLocale)
     text = expandDecades(text, effectiveLocale)
     text = expandShortDecades(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
+    text = expandUnits(text, effectiveLocale)
     text = expandEmails(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
@@ -298,6 +442,7 @@ object SpokenTextNormalizer {
     text = expandCuedYears(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
     if (!preserveQuotes) {
+      text = expandLowercaseRomanListMarkers(text, effectiveLocale)
       text = unwrapSpokenPunctuation(text)
     }
     text = normalizeDialoguePauses(text)
@@ -372,6 +517,9 @@ object SpokenTextNormalizer {
     text = unwrapSoftNewlines(text)
     text = stripMarkdownEmphasis(text)
     text = stripUrlsAndCitations(text)
+    if (HindiDevanagariG2p.containsDevanagari(text)) {
+      text = expandHindiAbbreviations(text)
+    }
     text = applyPronunciationRules(text, customRules)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
@@ -642,6 +790,40 @@ object SpokenTextNormalizer {
     if (text.contains('%')) {
       text = percentSymbolFallbackRegex.replace(text, if (isHindi) " प्रतिशत " else " percent ")
     }
+    if (text.contains('½') || text.contains('¼') || text.contains('¾') || text.contains('⅓') || text.contains('⅔')) {
+      text =
+        unicodeFractionRegex.replace(text) { match ->
+          when (match.value) {
+            "½" -> if (isHindi) " आधा " else " one half "
+            "¼" -> if (isHindi) " एक चौथाई " else " one quarter "
+            "¾" -> if (isHindi) " तीन चौथाई " else " three quarters "
+            "⅓" -> if (isHindi) " एक तिहाई " else " one third "
+            "⅔" -> if (isHindi) " दो तिहाई " else " two thirds "
+            else -> match.value
+          }
+        }
+    }
+    if (text.contains('™') || text.contains('®')) {
+      text = trademarkSymbolRegex.replace(text, "")
+    }
+    if (text.contains('√')) {
+      text = sqrtSymbolRegex.replace(text, if (isHindi) " का वर्गमूल " else " square root of ")
+    }
+    if (text.contains('∞')) {
+      text = infinitySymbolRegex.replace(text, if (isHindi) " अनंत " else " infinity ")
+    }
+    if (text.contains('π')) {
+      text = piSymbolRegex.replace(text, if (isHindi) " पाई " else " pi ")
+    }
+    if (text.contains('Δ')) {
+      text = deltaMathSymbolRegex.replace(text, if (isHindi) " डेल्टा " else " delta ")
+    }
+    if (text.contains('<')) {
+      text = lessThanSymbolRegex.replace(text, if (isHindi) " से कम " else " less than ")
+    }
+    if (text.contains('>')) {
+      text = greaterThanSymbolRegex.replace(text, if (isHindi) " से अधिक " else " greater than ")
+    }
     if (
       text.contains('₹') || text.contains('$') || text.contains('€') ||
       text.contains('£') || text.contains('¥')
@@ -748,19 +930,162 @@ object SpokenTextNormalizer {
     }
   }
 
-  private fun expandRomanChapters(input: String, locale: Locale): String {
-    return romanChapterRegex.replace(input) { match ->
-      val labelRaw = match.groupValues[1]
-      val roman = match.groupValues[2]
-      if (roman == "I" && labelRaw.none { it.isUpperCase() }) return@replace match.value
-      val label =
-        when {
-          labelRaw.equals("Ch.", true) || labelRaw.equals("Ch", true) -> "Chapter"
-          labelRaw.equals("Vol.", true) || labelRaw.equals("Vol", true) -> "Volume"
-          else -> labelRaw
+  private fun expandHindiAbbreviations(input: String): String {
+    var text = hindiRupeePrefixRegex.replace(input, "$1 रुपये")
+    text = hindiRupeeSuffixRegex.replace(text, " रुपये")
+    for ((regex, replacement) in hindiAbbreviationRules) {
+      text = regex.replace(text, replacement)
+    }
+    return text
+  }
+
+  private fun expandFiscalYearCue(input: String, locale: Locale): String {
+    val label =
+      if (locale.language == "hi") "वित्त वर्ष "
+      else if (locale.country.equals("IN", ignoreCase = true)) "financial year "
+      else "fiscal year "
+    return fyBeforeYearRegex.replace(input, label)
+  }
+
+  private fun expandBps(input: String): String =
+    bpsAfterNumberRegex.replace(input, "basis points")
+
+  private fun expandTextDates(input: String, locale: Locale): String {
+    var text = weekdayAbbrevRegex.replace(input) { match ->
+      weekdayFullMap[match.groupValues[1]] ?: match.value
+    }
+    text =
+      dayMonthYearRegex.replace(text) { match ->
+        val day = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+        val monthKey = match.groupValues[2].trimEnd('.').lowercase(Locale.ROOT)
+        val monthNum = monthMap[monthKey] ?: return@replace match.value
+        val yearRaw = match.groupValues[3]
+        val monthName =
+          java.time.Month.of(monthNum).getDisplayName(java.time.format.TextStyle.FULL, locale)
+        val dayText = spellOrdinalOrCardinal(day, locale)
+        if (yearRaw.isNotEmpty()) {
+          val year = yearRaw.toLongOrNull() ?: return@replace match.value
+          "$monthName $dayText, ${spellYear(year, locale)}"
+        } else {
+          "$monthName $dayText"
         }
+      }
+    text =
+      monthDayYearRegex.replace(text) { match ->
+        val monthKey = match.groupValues[1].trimEnd('.').lowercase(Locale.ROOT)
+        val monthNum = monthMap[monthKey] ?: return@replace match.value
+        val day = match.groupValues[2].toLongOrNull() ?: return@replace match.value
+        val yearRaw = match.groupValues[3]
+        val monthName =
+          java.time.Month.of(monthNum).getDisplayName(java.time.format.TextStyle.FULL, locale)
+        val dayText = spellOrdinalOrCardinal(day, locale)
+        if (yearRaw.isNotEmpty()) {
+          val year = yearRaw.toLongOrNull() ?: return@replace match.value
+          "$monthName $dayText, ${spellYear(year, locale)}"
+        } else {
+          "$monthName $dayText"
+        }
+      }
+    return text
+  }
+
+  private fun expandUnits(input: String, locale: Locale): String {
+    val isHindi = locale.language == "hi"
+    return numericUnitRegex.replace(input) { match ->
+      val numRaw = match.groupValues[1]
+      val unitRaw = match.groupValues[2]
+      val normalizedUnit = unitRaw.lowercase(Locale.ROOT).replace(".", "").replace(" ", "")
+      val numericVal = numRaw.replace(",", "").toDoubleOrNull() ?: return@replace match.value
+      val isSingular = numericVal == 1.0 && !numRaw.contains('.')
+      val spokenUnit =
+        when (unitRaw) {
+          "L" -> {
+            val windowStart = (match.range.first - 60).coerceAtLeast(0)
+            val windowEnd = (match.range.last + 60).coerceAtMost(input.length)
+            val window = input.substring(windowStart, windowEnd)
+            if (liquidCueRegex.containsMatchIn(window)) {
+              if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
+            } else {
+              return@replace match.value
+            }
+          }
+          "KB" -> if (isSingular) "kilobyte" else "kilobytes"
+          "MB" -> if (isSingular) "megabyte" else "megabytes"
+          "GB" -> if (isSingular) "gigabyte" else "gigabytes"
+          "TB" -> if (isSingular) "terabyte" else "terabytes"
+          "kW" -> if (isSingular) "kilowatt" else "kilowatts"
+          "MW" -> if (isSingular) "megawatt" else "megawatts"
+          "kWh" -> if (isSingular) "kilowatt hour" else "kilowatt hours"
+          "mAh" -> if (isSingular) "milliamp hour" else "milliamp hours"
+          "Hz" -> "hertz"
+          "kHz" -> "kilohertz"
+          "MHz" -> "megahertz"
+          "GHz" -> "gigahertz"
+          "kbps" -> if (isSingular) "kilobit per second" else "kilobits per second"
+          "Mbps" -> if (isSingular) "megabit per second" else "megabits per second"
+          "Gbps" -> if (isSingular) "gigabit per second" else "gigabits per second"
+          "g" -> if (isHindi) "ग्राम" else if (isSingular) "gram" else "grams"
+          "m" -> if (isHindi) "मीटर" else if (isSingular) "meter" else "meters"
+          else ->
+            when (normalizedUnit) {
+              "sqft" -> if (isSingular) "square foot" else "square feet"
+              "sqkm" -> if (isSingular) "square kilometer" else "square kilometers"
+              "km" -> if (isHindi) "किलोमीटर" else if (isSingular) "kilometer" else "kilometers"
+              "cm" -> if (isHindi) "सेंटीमीटर" else if (isSingular) "centimeter" else "centimeters"
+              "mm" -> if (isHindi) "मिलीमीटर" else if (isSingular) "millimeter" else "millimeters"
+              "kg" -> if (isHindi) "किलोग्राम" else if (isSingular) "kilogram" else "kilograms"
+              "mg" -> if (isHindi) "मिलीग्राम" else if (isSingular) "milligram" else "milligrams"
+              "ml" -> if (isHindi) "मिलीलीटर" else if (isSingular) "milliliter" else "milliliters"
+              "ft" -> if (isHindi) "फ़ीट" else if (isSingular) "foot" else "feet"
+              "lb", "lbs" -> if (isSingular) "pound" else "pounds"
+              "oz" -> if (isSingular) "ounce" else "ounces"
+              "mph" -> if (isSingular) "mile per hour" else "miles per hour"
+              "psi" -> "P S I"
+              "rpm" -> "R P M"
+              "kcal" -> if (isSingular) "kilocalorie" else "kilocalories"
+              "cal" -> if (isSingular) "calorie" else "calories"
+              "hr", "hrs" -> if (isHindi) "घंटे" else if (isSingular) "hour" else "hours"
+              "min", "mins" -> if (isHindi) "मिनट" else if (isSingular) "minute" else "minutes"
+              "sec", "secs" -> if (isHindi) "सेकंड" else if (isSingular) "second" else "seconds"
+              "yr", "yrs" -> if (isHindi) "साल" else if (isSingular) "year" else "years"
+              "mos" -> if (isHindi) "महीने" else "months"
+              else -> return@replace match.value
+            }
+        }
+      "$numRaw $spokenUnit"
+    }
+  }
+
+  private fun expandRomanChapters(input: String, locale: Locale): String {
+    var text =
+      romanChapterRegex.replace(input) { match ->
+        val labelRaw = match.groupValues[1]
+        val roman = match.groupValues[2]
+        if (roman == "I" && labelRaw.none { it.isUpperCase() }) return@replace match.value
+        val label =
+          when {
+            labelRaw.equals("Ch.", true) || labelRaw.equals("Ch", true) -> "Chapter"
+            labelRaw.equals("Vol.", true) || labelRaw.equals("Vol", true) -> "Volume"
+            else -> labelRaw
+          }
+        val number = parseRomanNumeral(roman) ?: return@replace match.value
+        "$label ${spellCardinal(number.toLong(), locale)}"
+      }
+    text =
+      monarchRomanRegex.replace(text) { match ->
+        val name = match.groupValues[1]
+        val roman = match.groupValues[2]
+        val number = parseRomanNumeral(roman) ?: return@replace match.value
+        "$name ${spellCardinal(number.toLong(), locale)}"
+      }
+    return text
+  }
+
+  private fun expandLowercaseRomanListMarkers(input: String, locale: Locale): String {
+    return lowercaseRomanListRegex.replace(input) { match ->
+      val roman = match.groupValues[1].uppercase(Locale.ROOT)
       val number = parseRomanNumeral(roman) ?: return@replace match.value
-      "$label ${spellCardinal(number.toLong(), locale)}"
+      "${spellCardinal(number.toLong(), locale)},"
     }
   }
 
@@ -779,48 +1104,78 @@ object SpokenTextNormalizer {
   }
 
   private fun expandTimes(input: String, locale: Locale): String {
-    return timeRegex.replace(input) { match ->
-      val hour = match.groupValues[1].toLongOrNull() ?: return@replace match.value
-      val minuteRaw = match.groupValues[2]
-      val minute = minuteRaw.toLongOrNull() ?: return@replace match.value
-      val meridiemRaw = match.groupValues[3]
-      val hasMeridiem = meridiemRaw.isNotBlank()
-      if (!hasMeridiem && hour !in 0..23) return@replace match.value
+    var text =
+      timeRegex.replace(input) { match ->
+        val hour = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+        val minuteRaw = match.groupValues[2]
+        val minute = minuteRaw.toLongOrNull() ?: return@replace match.value
+        val meridiemRaw = match.groupValues[3]
+        val hasMeridiem = meridiemRaw.isNotBlank()
+        if (!hasMeridiem && hour !in 0..23) return@replace match.value
 
-      val hourSpoken = spellCardinal(hour, locale)
-      if (locale.language == "hi") {
-        val period =
-          when {
-            meridiemRaw.contains('a', ignoreCase = true) ->
-              if (hour == 12L || hour in 0L..3L) "रात " else "सुबह "
-            meridiemRaw.contains('p', ignoreCase = true) ->
-              when (hour) {
-                12L, 1L, 2L, 3L -> "दोपहर "
-                4L, 5L, 6L, 7L -> "शाम "
-                else -> "रात "
-              }
-            else -> ""
+        val hourSpoken = spellCardinal(hour, locale)
+        val isHrs = meridiemRaw.contains("hr", ignoreCase = true)
+        if (locale.language == "hi") {
+          val period =
+            when {
+              meridiemRaw.contains('a', ignoreCase = true) ->
+                if (hour == 12L || hour in 0L..3L) "रात " else "सुबह "
+              meridiemRaw.contains('p', ignoreCase = true) ->
+                when (hour) {
+                  12L, 1L, 2L, 3L -> "दोपहर "
+                  4L, 5L, 6L, 7L -> "शाम "
+                  else -> "रात "
+                }
+              else -> ""
+            }
+          if (minute == 0L) {
+            return@replace "$period$hourSpoken बजे"
           }
-        if (minute == 0L) {
+          val minuteSpokenHi = spellCardinal(minute, locale)
+          return@replace "$period$hourSpoken बजकर $minuteSpokenHi मिनट"
+        }
+        if (isHrs) {
+          val leadingOh = if (hour < 10L) "oh " else ""
+          return@replace if (minute == 0L) {
+            "$leadingOh$hourSpoken hundred hours"
+          } else {
+            val minText = if (minute < 10L) "oh ${spellCardinal(minute, locale)}" else spellCardinal(minute, locale)
+            "$leadingOh$hourSpoken $minText hours"
+          }
+        }
+        val minuteSpoken =
+          when {
+            minute == 0L -> ""
+            minute < 10L -> " oh ${spellCardinal(minute, locale)}"
+            else -> " ${spellCardinal(minute, locale)}"
+          }
+        val meridiemSpoken =
+          when {
+            meridiemRaw.contains('a', ignoreCase = true) -> " A M"
+            meridiemRaw.contains('p', ignoreCase = true) -> " P M"
+            else -> if (minute == 0L) " o'clock" else ""
+          }
+        "$hourSpoken$minuteSpoken$meridiemSpoken"
+      }
+    text =
+      hourMeridiemRegex.replace(text) { match ->
+        val hour = match.groupValues[1].toLongOrNull() ?: return@replace match.value
+        val meridiemRaw = match.groupValues[2]
+        val hourSpoken = spellCardinal(hour, locale)
+        if (locale.language == "hi") {
+          val period =
+            when {
+              meridiemRaw.contains('a', ignoreCase = true) -> if (hour == 12L) "रात " else "सुबह "
+              hour in listOf(12L, 1L, 2L, 3L) -> "दोपहर "
+              hour in listOf(4L, 5L, 6L, 7L) -> "शाम "
+              else -> "रात "
+            }
           return@replace "$period$hourSpoken बजे"
         }
-        val minuteSpokenHi = spellCardinal(minute, locale)
-        return@replace "$period$hourSpoken बजकर $minuteSpokenHi मिनट"
+        val meridiemSpoken = if (meridiemRaw.contains('a', ignoreCase = true)) " A M" else " P M"
+        "$hourSpoken$meridiemSpoken"
       }
-      val minuteSpoken =
-        when {
-          minute == 0L -> ""
-          minute < 10L -> " oh ${spellCardinal(minute, locale)}"
-          else -> " ${spellCardinal(minute, locale)}"
-        }
-      val meridiemSpoken =
-        when {
-          meridiemRaw.contains('a', ignoreCase = true) -> " A M"
-          meridiemRaw.contains('p', ignoreCase = true) -> " P M"
-          else -> if (minute == 0L) " o'clock" else ""
-        }
-      "$hourSpoken$minuteSpoken$meridiemSpoken"
-    }
+    return text
   }
 
   private fun expandDecades(input: String, locale: Locale): String {

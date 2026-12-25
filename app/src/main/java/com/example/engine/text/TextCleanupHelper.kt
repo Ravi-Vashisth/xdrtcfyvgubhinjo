@@ -13,7 +13,9 @@ object TextCleanupHelper {
 
   val hyphenBreakRegex = Regex("""([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)""")
   val standalonePageNumberRegex =
-    Regex("""(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-)\s*$""")
+    Regex(
+      """(?im)^\s*(?:page\s+\d+(?:\s+of\s+\d+)?|-\s*\d+\s*-|\d{1,3}|\d{1,4}\s*\|\s*[^|\n]{1,60}|[^|\n]{1,60}\s*\|\s*\d{1,4})\s*$""",
+    )
   val tocDotLeaderRegex = Regex("""(?m)\.?\s*\.{2,}\s*\d+\s*$""")
   val sceneDividerRegex = Regex("""(?m)^\s*(?:(?:\*\s*){3,}|-{3,}|={3,}|_{3,})\s*$""")
   val bulletOrListLineRegex = Regex("""^\s*(?:[-*•]\s+|\d+[.)]\s+)""")

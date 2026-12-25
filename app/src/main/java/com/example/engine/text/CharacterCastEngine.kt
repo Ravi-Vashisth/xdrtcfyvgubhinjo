@@ -554,6 +554,17 @@ class CharacterCastEngine {
       }
     }
 
+    val hindiMatch = hindiNameBeforeVerbRegex.find(context)
+    if (hindiMatch != null) {
+      val name = hindiMatch.groupValues[1].trim()
+      val verb = hindiMatch.groupValues[2].trim()
+      if (isLikelyCharacterName(name)) {
+        val nameGender = inferGenderFromHindiName(name)
+        val verbGender = inferGenderFromHindiVerb(verb)
+        return name to (if (nameGender != GenderHint.UNKNOWN) nameGender else verbGender)
+      }
+    }
+
     return null
   }
 
@@ -583,6 +594,20 @@ class CharacterCastEngine {
     }
   }
 
+  private fun inferGenderFromHindiName(name: String): GenderHint =
+    when (name) {
+      in HINDI_FEMALE_NAMES -> GenderHint.FEMALE
+      in HINDI_MALE_NAMES -> GenderHint.MALE
+      else -> GenderHint.UNKNOWN
+    }
+
+  private fun inferGenderFromHindiVerb(verb: String): GenderHint =
+    when (verb) {
+      in HINDI_FEMALE_VERBS -> GenderHint.FEMALE
+      in HINDI_MALE_VERBS -> GenderHint.MALE
+      else -> GenderHint.UNKNOWN
+    }
+
   companion object {
     const val TRANSITION_PAUSE_MS = 120L
     private const val CONTEXT_WINDOW = 80
@@ -599,6 +624,20 @@ class CharacterCastEngine {
       Regex("""\b([A-Z][a-z]{1,20})\s+(?:$SPEECH_VERBS)\b""")
     private val verbBeforeNameRegex =
       Regex("""\b(?:$SPEECH_VERBS)\s+([A-Z][a-z]{1,20})\b""")
+
+    private const val HINDI_SPEECH_VERBS =
+      "ने\\s+कहा|ने\\s+पूछा|ने\\s+जवाब\\s+दिया|बोला|बोली|कहा|पूछा|चिल्लाया|चिल्लाई|फुसफुसाया|फुसफुसाई|मुस्कुराया|मुस्कुराई|हँसा|हँसी"
+
+    private val hindiNameBeforeVerbRegex =
+      Regex("""([\u0900-\u097F]{2,20})\s+($HINDI_SPEECH_VERBS)""")
+
+    private val HINDI_FEMALE_VERBS = setOf("बोली", "चिल्लाई", "फुसफुसाई", "मुस्कुराई", "हँसी")
+    private val HINDI_MALE_VERBS = setOf("बोला", "चिल्लाया", "फुसफुसाया", "मुस्कुराया", "हँसा")
+
+    private val HINDI_FEMALE_NAMES =
+      setOf("सीता", "राधा", "प्रिया", "मीरा", "अंजलि", "नेहा", "पूजा", "सीमा", "गीता", "माँ", "बहन", "दीदी", "रानी", "श्रीमती")
+    private val HINDI_MALE_NAMES =
+      setOf("राम", "मोहन", "राहुल", "रोहन", "विक्रम", "अर्जुन", "रोहित", "अमित", "राजा", "पिता", "भाई", "चाचा", "श्री", "पं")
 
     private val femalePronounRegex = Regex("""(?i)\b(she|her|hers|herself)\b""")
     private val malePronounRegex = Regex("""(?i)\b(he|him|his|himself)\b""")

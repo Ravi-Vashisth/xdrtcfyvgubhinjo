@@ -365,8 +365,8 @@ object HindiDevanagariG2p {
           while (i < text.length && (text[i] in 'a'..'z' || text[i] in 'A'..'Z')) i++
           val latinWord = text.substring(start, i)
           val ipa =
-            englishLexicon[latinWord.lowercase(java.util.Locale.ROOT)]
-              ?: EnglishOovG2p.wordToIpa(latinWord)
+            EnglishOovG2p.toIpa(latinWord, englishLexicon)
+              .ifEmpty { englishLexicon[latinWord.lowercase(java.util.Locale.ROOT)] ?: EnglishOovG2p.wordToIpa(latinWord) }
           out.append(ipa)
         }
         ch.isDigit() || ch in 'a'..'z' || ch in 'A'..'Z' -> {

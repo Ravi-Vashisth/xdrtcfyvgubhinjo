@@ -106,14 +106,16 @@ object ReadingStyleEngine {
 
   private val quoteCueRegex = Regex("""["\u201C][^"\u201D\n]{3,}["\u201D]""")
   private val narrativeCueRegex =
-    Regex("""(?i)\b(chapter|whispered|murmured|replied|laughed|smiled|sighed|stared|walked|prologue|epilogue|once upon)\b""")
+    Regex("""(?i)\b(chapter|whispered|murmured|replied|laughed|smiled|sighed|stared|walked|prologue|epilogue|once upon)\b|अध्याय|कहानी|उपन्यास""")
   private val reporterCueRegex =
-    Regex("""(?i)\b(report|summary|abstract|executive|findings|quarter|revenue|forecast|analysis|market|percent|budget)\b""")
+    Regex("""(?i)\b(report|summary|abstract|executive|findings|quarter|revenue|forecast|analysis|market|percent|budget)\b|समाचार""")
   private val reporterDataRegex = Regex("""(?:%|[₹$€£]\s*\d|\b\d+(?:\.\d+)?\s*(?:Cr|L|lakh|crore|million|billion)\b)""", RegexOption.IGNORE_CASE)
   private val bulletLineRegex = Regex("""(?m)^\s*(?:[-*•])\s+""")
   private val numberedListRegex = Regex("""(?m)^\s*\d+[.)]\s+""")
   private val tutorCueRegex =
-    Regex("""(?i)\b(definition|defined as|theorem|lemma|equation|formula|exercise|example|concept|module|lesson|quiz|note that|refers to|in other words|step\s+\d+)\b""")
+    Regex("""(?i)\b(definition|defined as|theorem|lemma|equation|formula|exercise|example|concept|module|lesson|quiz|note that|refers to|in other words|step\s+\d+)\b|सूत्र|उदाहरण|परिभाषा""")
+  private val bedtimeCueRegex =
+    Regex("""(?i)\b(bedtime|sleep|lullaby|peaceful|calm|drift\s+off)\b|निद्रा|शांति""")
 
   val VOICE_OPTIONS: List<KokoroVoiceOption> =
     listOf(
@@ -162,11 +164,15 @@ object ReadingStyleEngine {
     val tutorCueCount = tutorCueRegex.findAll(sample).count()
     val tutorScore = tutorCueCount * 3 + numberedCount * 2
 
+    val bedtimeCount = bedtimeCueRegex.findAll(sample).count()
+
     return when {
       tutorScore >= 5 && tutorScore >= reporterScore && tutorScore >= storyScore ->
         ReadingStyle.STUDY_TUTOR
       reporterScore >= 5 && reporterScore >= storyScore ->
         ReadingStyle.REPORTER
+      bedtimeCount >= 2 && bedtimeCount * 2 >= storyScore ->
+        ReadingStyle.BEDTIME_CALM
       storyScore >= 4 ->
         ReadingStyle.STORYTELLER
       else -> ReadingStyle.NARRATOR
