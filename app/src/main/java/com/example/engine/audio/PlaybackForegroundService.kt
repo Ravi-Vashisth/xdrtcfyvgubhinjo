@@ -477,7 +477,11 @@ class PlaybackForegroundService : MediaSessionService() {
 
   fun setVoiceEqPreset(preset: VoiceEqPreset) {
     voiceEqPreset = preset
-    applyEqualizerPreset()
+    if (preset == VoiceEqPreset.NATURAL) {
+      releaseEqualizer()
+    } else {
+      attachEqualizer(exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET)
+    }
   }
 
   fun setAmbience(mode: AmbienceMode, volume: Float) {
@@ -500,6 +504,10 @@ class PlaybackForegroundService : MediaSessionService() {
   }
 
   private fun attachEqualizer(audioSessionId: Int) {
+    if (voiceEqPreset == VoiceEqPreset.NATURAL) {
+      releaseEqualizer()
+      return
+    }
     if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
     if (audioSessionId == equalizerSessionId && equalizer != null) {
       applyEqualizerPreset()
@@ -518,12 +526,12 @@ class PlaybackForegroundService : MediaSessionService() {
   }
 
   private fun applyEqualizerPreset() {
+    if (voiceEqPreset == VoiceEqPreset.NATURAL) {
+      releaseEqualizer()
+      return
+    }
     val eq = equalizer ?: return
     try {
-      if (voiceEqPreset == VoiceEqPreset.NATURAL) {
-        eq.enabled = false
-        return
-      }
       val range = eq.bandLevelRange
       if (range == null || range.size < 2) return
       val minMb = range[0]
@@ -542,6 +550,7 @@ class PlaybackForegroundService : MediaSessionService() {
   }
 
   private fun releaseEqualizer() {
+    runCatching { equalizer?.enabled = false }
     runCatching { equalizer?.release() }
     equalizer = null
     equalizerSessionId = C.AUDIO_SESSION_ID_UNSET

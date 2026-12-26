@@ -91,12 +91,14 @@ data class ReaderUiState(
   val selectedReadingStyle: ReadingStyle = ReadingStyle.AUTO,
   val effectiveReadingStyle: ReadingStyle = ReadingStyle.NARRATOR,
   val manualSpeakerId: Int? = null,
+  val activeBlendKey: String? = null,
   val availableSpeakersCount: Int = 0,
   val isFullCastEnabled: Boolean = false,
   val isFullCastSuggested: Boolean = false,
   val castConfig: CastVoiceConfig = CastVoiceConfig(),
   val previewingCastRole: CastRole? = null,
   val previewingSpeakerId: Int? = null,
+  val previewingBlendKey: String? = null,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
   val mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE,
   val systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
@@ -1071,6 +1073,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val state = _uiState.value
     val wasPlaying = state.isPlaying || playWhenSynthesized
     val newSessionId = advanceAndHardStopSession()
+    ttsEngineManager.setActiveBlendKey(null, invalidateQueued = false)
     ttsEngineManager.configureStyleAndVoice(
       selected = state.selectedReadingStyle,
       documentOpeningText = documentOpeningSample,
@@ -1081,6 +1084,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     _uiState.update {
       it.copy(
         manualSpeakerId = speakerId,
+        activeBlendKey = null,
         isBuffering = wasPlaying && it.sentencesList.isNotEmpty(),
       )
     }
@@ -1093,6 +1097,49 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       speakerId = speakerId,
       playbackSpeed = state.playbackSpeed,
     )
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { readerPreferences.setActiveBlendKey(null) }
+    }
+  }
+
+  fun onBlendSelected(blend: com.example.engine.speech.contract.VoiceProfile) {
+    val state = _uiState.value
+    val validated = ttsEngineManager.setActiveBlendKey(blend.id, invalidateQueued = false)
+    val fallbackSid =
+      com.example.engine.audio.KokoroVoiceCatalog.primarySpeakerIdForBlend(
+        validated,
+        state.availableSpeakersCount.takeIf { it > 0 }
+          ?: com.example.engine.audio.KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT,
+      )
+    SessionTraceLogger.ui("voice_blend_change", "blend" to (validated ?: "fallback_default"))
+    val wasPlaying = state.isPlaying || playWhenSynthesized
+    val newSessionId = advanceAndHardStopSession()
+    ttsEngineManager.configureStyleAndVoice(
+      selected = state.selectedReadingStyle,
+      documentOpeningText = documentOpeningSample,
+      speakerId = fallbackSid,
+      invalidateQueued = true,
+      sessionId = newSessionId,
+    )
+    _uiState.update {
+      it.copy(
+        manualSpeakerId = fallbackSid,
+        activeBlendKey = validated,
+        isBuffering = wasPlaying && it.sentencesList.isNotEmpty(),
+      )
+    }
+    if (wasPlaying && state.sentencesList.isNotEmpty()) {
+      playWhenSynthesized = true
+      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+    }
+    persistVoicePreferencesToRoom(
+      readingStyle = state.selectedReadingStyle,
+      speakerId = fallbackSid,
+      playbackSpeed = state.playbackSpeed,
+    )
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching { readerPreferences.setActiveBlendKey(validated) }
+    }
   }
 
   fun onToggleFullCast(enabled: Boolean) {
@@ -1252,8 +1299,49 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     // Pause active book narration cleanly so preview clip never overlaps.
     pauseBookForPreview()
     stopVoicePreview()
-    _uiState.update { it.copy(previewingSpeakerId = speakerId, previewingCastRole = null) }
+    _uiState.update { it.copy(previewingSpeakerId = speakerId, previewingBlendKey = null, previewingCastRole = null) }
     launchPreviewPlayback(speakerId, line, forceKokoro = isHindiKokoro)
+  }
+
+  fun onPreviewBlend(blend: com.example.engine.speech.contract.VoiceProfile) {
+    val line =
+      if (blend.language.startsWith("hi")) {
+        "नमस्ते, मैं आपके लिए यह किताब शांति और स्पष्टता से पढ़ रहा हूँ।"
+      } else {
+        "The evening train slipped quietly past the lantern-lit station."
+      }
+    pauseBookForPreview()
+    stopVoicePreview()
+    _uiState.update { it.copy(previewingBlendKey = blend.id, previewingSpeakerId = null, previewingCastRole = null) }
+    previewJob =
+      viewModelScope.launch {
+        val wavFile = ttsEngineManager.synthesizeBlendPreview(blend.id, line)
+        if (wavFile == null || !wavFile.isFile) {
+          _uiState.update {
+            it.copy(
+              previewingCastRole = null,
+              previewingSpeakerId = null,
+              previewingBlendKey = null,
+              statusMessage = appContext.getString(R.string.full_cast_preview_failed),
+            )
+          }
+          return@launch
+        }
+        runCatching {
+          val player = MediaPlayer()
+          previewPlayer = player
+          player.setDataSource(wavFile.absolutePath)
+          player.setOnCompletionListener { stopVoicePreview() }
+          player.setOnErrorListener { _, _, _ ->
+            stopVoicePreview()
+            true
+          }
+          player.prepare()
+          player.start()
+        }.onFailure {
+          stopVoicePreview()
+        }
+      }
   }
 
   fun onStopVoicePreview() {
@@ -1364,8 +1452,8 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       }
     }
     _uiState.update {
-      if (it.previewingCastRole != null || it.previewingSpeakerId != null) {
-        it.copy(previewingCastRole = null, previewingSpeakerId = null)
+      if (it.previewingCastRole != null || it.previewingSpeakerId != null || it.previewingBlendKey != null) {
+        it.copy(previewingCastRole = null, previewingSpeakerId = null, previewingBlendKey = null)
       } else {
         it
       }
@@ -1770,6 +1858,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         readerPreferences.prefsFlow.collect { prefs ->
           ttsEngineManager.setHindiVoiceEngine(prefs.hindiVoiceEngine, invalidateQueued = false)
           ttsEngineManager.setMixedVoiceMode(prefs.mixedVoiceMode, invalidateQueued = false)
+          val safeBlend = ttsEngineManager.setActiveBlendKey(prefs.activeBlendKey, invalidateQueued = false)
           latestListenLogByBook = prefs.listenLogByBook
           latestVoiceEqPreset = prefs.voiceEqPreset
           latestAmbienceMode = prefs.ambienceMode
@@ -1785,6 +1874,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
             it.copy(
               hindiVoiceEngine = prefs.hindiVoiceEngine,
               mixedVoiceMode = prefs.mixedVoiceMode,
+              activeBlendKey = safeBlend,
               studioVoiceBannerDismissed = prefs.studioVoiceBannerDismissed,
               listenLog = currentLog,
             )

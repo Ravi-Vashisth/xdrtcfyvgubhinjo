@@ -249,10 +249,57 @@ object ReadingStyleEngine {
     return effectiveSpeed to resolved.pitch
   }
 
+  @Volatile private var activeProsodyBook: com.example.engine.speech.ProsodyBook? = null
+
+  /** Installs a parsed [com.example.engine.speech.ProsodyBook] (e.g., loaded on `Dispatchers.IO`). */
+  fun installProsodyBook(book: com.example.engine.speech.ProsodyBook?) {
+    activeProsodyBook = book
+  }
+
+  /** Returns the active [com.example.engine.speech.ProsodyStyleConfig] for [style]. */
+  fun activeProsodyStyle(style: ReadingStyle): com.example.engine.speech.ProsodyStyleConfig {
+    val book = activeProsodyBook ?: com.example.engine.speech.ProsodyBook.DEFAULT
+    return book.styleFor(style.name)
+  }
+
+  /**
+   * Computes Pause Book post-pause (ms) including subtle [mood] nudge offsets while preserving
+   * intentional sub-chunk clause pauses (`1..160 ms`) and long scene breaks (`>= 900 ms`).
+   */
+  fun resolveBookPostPauseMs(
+    style: ReadingStyle,
+    chunk: SpeechChunk,
+    mood: com.example.engine.speech.contract.MoodHint = com.example.engine.speech.contract.MoodHint.NEUTRAL,
+    book: com.example.engine.speech.ProsodyBook = activeProsodyBook ?: com.example.engine.speech.ProsodyBook.DEFAULT,
+  ): Long {
+    if (!chunk.isHeading && !chunk.isSceneOrChapterBreak && chunk.postPauseMs in 1L..160L) {
+      return chunk.postPauseMs
+    }
+    val resolvedStyle = if (style == ReadingStyle.AUTO) ReadingStyle.NARRATOR else style
+    val cfg = book.styleFor(resolvedStyle.name)
+    val base =
+      when {
+        chunk.isSceneOrChapterBreak -> cfg.sceneBreakMs
+        chunk.isHeading -> cfg.headingMs
+        chunk.isParagraphEnd -> cfg.paragraphMs
+        chunk.text.trimEnd().endsWith("...") || chunk.text.trimEnd().endsWith("…") -> cfg.ellipsisMs
+        chunk.voiceRole == VoiceRole.DIALOGUE -> cfg.sentenceMs + cfg.dialogueTagMs - 110L
+        else -> cfg.sentenceMs
+      }
+    val nudged = (base + book.moodOffsetMs(mood)).coerceAtLeast(80L)
+    return if (chunk.postPauseMs >= 900L) maxOf(nudged, chunk.postPauseMs) else nudged
+  }
+
   /**
    * Computes style-aware trailing silence pause (ms) based on chunk structural metadata.
+   * When a [com.example.engine.speech.ProsodyBook] has been installed via [installProsodyBook],
+   * resolves pause targets from the book; otherwise preserves built-in Kotlin defaults.
    */
   fun resolvePostPauseMs(style: ReadingStyle, chunk: SpeechChunk): Long {
+    val installedBook = activeProsodyBook
+    if (installedBook != null) {
+      return resolveBookPostPauseMs(style = style, chunk = chunk, book = installedBook)
+    }
     // Preserve intentional sub-chunk clause pauses (e.g., 120 ms comma/colon splits) and long scene breaks (e.g., 1100 ms).
     if (!chunk.isHeading && !chunk.isSceneOrChapterBreak && chunk.postPauseMs in 1L..160L) {
       return chunk.postPauseMs

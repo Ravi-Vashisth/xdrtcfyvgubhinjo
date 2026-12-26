@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-core-en-hi",
+  "packVersion": "1.1.0",
+  "minAppVersionCode": 1,
+  "phonemeAlphabet": "IPA-NFC-v1",
+  "files": [
+    {
+      "name": "abbrev_en.json",
+      "bytes": 4110,
+      "entries": 57,
+      "sha256": "3bf1073fb46de50d2acf6dbf757e74935725097ccb487f860c2aab79e6bef054",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "abbrev_hi.json",
+      "bytes": 2068,
+      "entries": 22,
+      "sha256": "199df7aa4c61e8bf39caee0f5523a465fa8d6535b6d12b1c60886d469b98fc79",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "acronyms_caps.json",
+      "bytes": 1931,
+      "entries": 121,
+      "sha256": "10e553bfc2e90eb1c88cebca5941e57d6e46ab8fc9b3597486ed69542f3a7840",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "heteronyms_en.json",
+      "bytes": 132211,
+      "entries": 121,
+      "sha256": "b87c8d87a7bf89cb49500332412fd5ade222dd5cf87efea476326496bb40293e",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "hinglish_core.tsv",
+      "bytes": 12371,
+      "entries": 495,
+      "sha256": "b2c9b07ab49e501deefe260daf1458ceec6cac6cd60c212dd0bce45a06595ebf",
+      "licenseIds": [
+        "Folio-FirstParty"
+      ]
+    },
+    {
+      "name": "lexicon_en_core.fdict",
+      "bytes": 7537866,
+      "entries": 255463,
+      "sha256": "1cc394298f2eeaf2a7181f3d2a6c8e93134d0bb3d48040ea41422ce331517ad6",
+      "licenseIds": [
+        "Apache-2.0",
+        "BSD-3-Clause"
+      ]
+    },
+    {
+      "name": "lexicon_en_gb_delta.fdict",
+      "bytes": 5014372,
+      "entries": 158548,
+      "sha256": "3669aea91240249b49ac4d3e67876492a3677cd4faaaced2e97428ea2fb2012c",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "names_global_in.tsv",
+      "bytes": 3731,
+      "entries": 84,
+      "sha256": "b80e96b492e5faafd99a107c485d01821c5ee9b3a56473ea94ff453bce9f87f2",
+      "licenseIds": [
+        "Folio-FirstParty"
+      ]
+    },
+    {
+      "name": "ocr_confusables.json",
+      "bytes": 1343,
+      "entries": 16,
+      "sha256": "fe7a978e6da8e8d61134224a998ec5774e8d6da9fe576a36f99e0f0c293b7b35",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "ocr_freq_en.txt.gz",
+      "bytes": 628012,
+      "entries": 82833,
+      "sha256": "bc02fb8063c7f320559ad6997ab96c10dde47f22fe4b74c1a0cb013ad799e4db",
+      "licenseIds": [
+        "MIT",
+        "CC-BY-3.0",
+        "SCOWL"
+      ]
+    },
+    {
+      "name": "proper_noun_shield_en.txt.gz",
+      "bytes": 123639,
+      "entries": 32679,
+      "sha256": "713dfb553f72a88eb3ef9bc687bed994f8693a152b8407d23aca407f66028a55",
+      "licenseIds": [
+        "CC-BY-4.0"
+      ]
+    },
+    {
+      "name": "prosody_styles.json",
+      "bytes": 2059,
+      "entries": 6,
+      "sha256": "c00430ca1c566e15a43698d58df02e3dc82bd402764cddcefb1e2fd84e2c748b",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "voice_catalog.json",
+      "bytes": 4068,
+      "entries": 21,
+      "sha256": "231671105217f3dc677a5a604895779755a4f61c5bce4296ae22e6cf1edb9998",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    }
+  ]
+}

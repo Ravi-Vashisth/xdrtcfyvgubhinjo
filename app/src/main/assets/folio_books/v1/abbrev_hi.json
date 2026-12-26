@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-abbrev-hi",
+  "license": "Apache-2.0",
+  "entries": [
+    {"abbr": "डॉ.", "expansion": "डॉक्टर", "category": "title"},
+    {"abbr": "प्रो.", "expansion": "प्रोफेसर", "category": "title"},
+    {"abbr": "पं.", "expansion": "पंडित", "category": "title"},
+    {"abbr": "श्री.", "expansion": "श्री", "category": "title"},
+    {"abbr": "श्रीमती.", "expansion": "श्रीमती", "category": "title"},
+    {"abbr": "सुश्री.", "expansion": "सुश्री", "category": "title"},
+    {"abbr": "स्व.", "expansion": "स्वर्गीय", "category": "title"},
+    {"abbr": "उदा.", "expansion": "उदाहरण", "category": "academic"},
+    {"abbr": "क्र.", "expansion": "क्रमांक", "category": "academic"},
+    {"abbr": "सं.", "expansion": "संख्या", "category": "academic"},
+    {"abbr": "पृ.", "expansion": "पृष्ठ", "category": "academic"},
+    {"abbr": "पृ.सं.", "expansion": "पृष्ठ संख्या", "category": "academic"},
+    {"abbr": "दि.", "expansion": "दिनांक", "category": "academic"},
+    {"abbr": "ई.पू.", "expansion": "ईसा पूर्व", "category": "academic"},
+    {"abbr": "ई.", "expansion": "ईस्वी", "category": "academic"},
+    {"abbr": "कि.मी.", "expansion": "किलोमीटर", "category": "unit"},
+    {"abbr": "कि.म.", "expansion": "किलोमीटर", "category": "unit"},
+    {"abbr": "से.मी.", "expansion": "सेंटीमीटर", "category": "unit"},
+    {"abbr": "मि.ली.", "expansion": "मिलीलीटर", "category": "unit"},
+    {"abbr": "कि.ग्रा.", "expansion": "किलोग्राम", "category": "unit"},
+    {"abbr": "रु.", "expansion": "रुपये", "category": "currency"},
+    {"abbr": "अनु.", "expansion": "अनुच्छेद", "category": "legal"}
+  ]
+}

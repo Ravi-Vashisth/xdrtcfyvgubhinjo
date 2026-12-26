@@ -137,45 +137,6 @@ object HindiDevanagariG2p {
       '\u095F' to "j", // य़
     )
 
-  private val ipaFallbacks: Map<Int, String> =
-    mapOf(
-      'ʋ'.code to "v",
-      'ɦ'.code to "h",
-      'ɡ'.code to "g", // U+0261 -> ASCII g
-      '\u032A'.code to "", // combining dental bridge (t̪ -> t, d̪ -> d)
-      '\u02B1'.code to "ʰ", // breathy-voice aspiration (ɡʱ -> ɡʰ)
-      'ʂ'.code to "ʃ",
-      'ɭ'.code to "l",
-      'ɽ'.code to "r",
-      'ɲ'.code to "n",
-      'ɳ'.code to "n",
-      'ʈ'.code to "t",
-      'ɖ'.code to "d",
-      'ɣ'.code to "g",
-      'q'.code to "k",
-      'x'.code to "h",
-      'ː'.code to "",
-      '\u0303'.code to "",
-    )
-
-  private val secondaryFallbacks: Map<Int, String> =
-    mapOf(
-      'ʰ'.code to "h",
-      'ʃ'.code to "s",
-      'ʒ'.code to "z",
-      'θ'.code to "t",
-      'ð'.code to "d",
-      'ŋ'.code to "n",
-      'ə'.code to "a",
-      'ʌ'.code to "a",
-      'ɪ'.code to "i",
-      'ʊ'.code to "u",
-      'ɛ'.code to "e",
-      'æ'.code to "a",
-      'ɔ'.code to "o",
-      'ɒ'.code to "o",
-    )
-
   private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
 
   fun containsDevanagari(text: String): Boolean =
@@ -402,64 +363,8 @@ object HindiDevanagariG2p {
    * Sanitizes an IPA string against [supportedCodepoints] loaded from `tokens.txt`.
    * If [supportedCodepoints] is null/empty, returns [ipa] unchanged.
    */
-  fun sanitizeIpa(ipa: String, supportedCodepoints: Set<Int>?): String {
-    if (ipa.isEmpty() || supportedCodepoints.isNullOrEmpty()) return ipa
-    val sb = StringBuilder(ipa.length)
-    var i = 0
-    while (i < ipa.length) {
-      val cp = ipa.codePointAt(i)
-      i += Character.charCount(cp)
-      if (cp in supportedCodepoints) {
-        sb.appendCodePoint(cp)
-        continue
-      }
-      // Preserve nasalization before ʋ/v (→ m) and sibilants/ɦ/h/j (→ n) when tokens.txt lacks U+0303.
-      if (cp == '\u0303'.code) {
-        val nextBase = nextSignificantIpaChar(ipa, i)
-        val nasalReplacement =
-          when (nextBase) {
-            'ʋ', 'v', 'p', 'b', 'm', 'f' -> 'm'
-            'ʃ', 'ʂ', 's', 'ɦ', 'h', 'j' -> 'n'
-            else -> null
-          }
-        if (nasalReplacement != null && nasalReplacement.code in supportedCodepoints) {
-          sb.append(nasalReplacement)
-          continue
-        }
-      }
-      val mapped = ipaFallbacks[cp] ?: secondaryFallbacks[cp]
-      if (mapped != null) {
-        var j = 0
-        while (j < mapped.length) {
-          val mcp = mapped.codePointAt(j)
-          j += Character.charCount(mcp)
-          if (mcp in supportedCodepoints) {
-            sb.appendCodePoint(mcp)
-          } else {
-            val second = secondaryFallbacks[mcp]
-            if (second != null) {
-              second.codePoints().forEach { scp ->
-                if (scp in supportedCodepoints) sb.appendCodePoint(scp)
-              }
-            }
-          }
-        }
-      }
-    }
-    return sb.toString().trim().replace(Regex("""\s{2,}"""), " ")
-  }
-
-  private fun nextSignificantIpaChar(ipa: String, fromIndex: Int): Char? {
-    var idx = fromIndex
-    while (idx < ipa.length) {
-      val ch = ipa[idx]
-      if (ch != 'ː' && ch != '\u032A' && ch != '\u02B1') {
-        return ch
-      }
-      idx++
-    }
-    return null
-  }
+  fun sanitizeIpa(ipa: String, supportedCodepoints: Set<Int>?): String =
+    com.example.engine.speech.kokoro.KokoroIpaMapper.sanitizeIpa(ipa, supportedCodepoints)
 
   /**
    * Converts Hindi text into chunked Unicode codepoint arrays strictly under [maxCodepoints]

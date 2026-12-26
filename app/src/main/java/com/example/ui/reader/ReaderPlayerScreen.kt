@@ -113,6 +113,7 @@ import com.example.R
 import com.example.data.HindiVoiceEngine
 import com.example.data.VoicePackState
 import com.example.engine.audio.ActiveTtsEngine
+import com.example.engine.speech.contract.VoiceProfile
 import com.example.engine.text.CastRole
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.SpeechChunk
@@ -296,6 +297,8 @@ fun ReaderPlayerScreen(
   val onSpeedChange = remember(viewModel) { viewModel::onSpeedChange }
   val onReadingStyleSelected = remember(viewModel) { viewModel::onReadingStyleSelected }
   val onSpeakerOverrideSelected = remember(viewModel) { viewModel::onSpeakerOverrideSelected }
+  val onBlendSelected = remember(viewModel) { viewModel::onBlendSelected }
+  val onPreviewBlend = remember(viewModel) { viewModel::onPreviewBlend }
   val onToggleFullCast = remember(viewModel) { viewModel::onToggleFullCast }
   val onCastVoiceSelected = remember(viewModel) { viewModel::onCastVoiceSelected }
   val onPreviewCastVoice = remember(viewModel) { viewModel::onPreviewCastVoice }
@@ -339,6 +342,8 @@ fun ReaderPlayerScreen(
     onSpeedChange = onSpeedChange,
     onReadingStyleSelected = onReadingStyleSelected,
     onSpeakerOverrideSelected = onSpeakerOverrideSelected,
+    onBlendSelected = onBlendSelected,
+    onPreviewBlend = onPreviewBlend,
     onToggleFullCast = onToggleFullCast,
     onCastVoiceSelected = onCastVoiceSelected,
     onPreviewCastVoice = onPreviewCastVoice,
@@ -390,6 +395,8 @@ fun ReaderPlayerContent(
   onPreviewPronunciation: (String) -> Unit = {},
   onReadingStyleSelected: (ReadingStyle) -> Unit = {},
   onSpeakerOverrideSelected: (Int?) -> Unit = {},
+  onBlendSelected: (VoiceProfile) -> Unit = {},
+  onPreviewBlend: (VoiceProfile) -> Unit = {},
   onToggleFullCast: (Boolean) -> Unit = {},
   onCastVoiceSelected: (CastRole, Int?) -> Unit = { _, _ -> },
   onPreviewCastVoice: (CastRole) -> Unit = {},
@@ -1253,6 +1260,8 @@ fun ReaderPlayerContent(
       selectedReadingStyle = uiState.selectedReadingStyle,
       effectiveReadingStyle = uiState.effectiveReadingStyle,
       manualSpeakerId = uiState.manualSpeakerId,
+      activeBlendKey = uiState.activeBlendKey,
+      previewingBlendKey = uiState.previewingBlendKey,
       availableSpeakersCount = uiState.availableSpeakersCount,
       isFullCastEnabled = uiState.isFullCastEnabled,
       isFullCastSuggested = uiState.isFullCastSuggested,
@@ -1270,6 +1279,14 @@ fun ReaderPlayerContent(
       onSpeakerOverrideSelected = { speakerId ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSpeakerOverrideSelected(speakerId)
+      },
+      onBlendSelected = { blend ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onBlendSelected(blend)
+      },
+      onPreviewBlend = { blend ->
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onPreviewBlend(blend)
       },
       onToggleFullCast = { enabled ->
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

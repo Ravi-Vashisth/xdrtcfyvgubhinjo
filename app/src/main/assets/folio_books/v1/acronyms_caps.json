@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-acronyms-caps",
+  "license": "Apache-2.0",
+  "speakAsWord": {
+    "NASA": "næsə",
+    "NATO": "neɪtoʊ",
+    "UNESCO": "juːˈnɛskoʊ",
+    "UNICEF": "juːˈnɪsɛf",
+    "COVID": "ˈkoʊvɪd",
+    "AADHAAR": "ˈɑːdɑːr",
+    "ISRO": "ˈɪsroʊ",
+    "ASEAN": "ˈɑːsiɑːn",
+    "OPEC": "ˈoʊpɛk",
+    "BRICS": "brɪks",
+    "SAARC": "sɑːrk",
+    "SEBI": "ˈseɪbi",
+    "NITI": "ˈniːti",
+    "SWOT": "swɒt",
+    "FEMA": "ˈfiːmə",
+    "LASER": "ˈleɪzər",
+    "RADAR": "ˈreɪdɑːr",
+    "SCUBA": "ˈskuːbə",
+    "SIM": "sɪm",
+    "RAM": "ræm",
+    "ROM": "rɒm",
+    "PIN": "pɪn",
+    "GIF": "ɡɪf",
+    "JSON": "ˈdʒeɪsən",
+    "CAPTCHA": "ˈkæptʃə",
+    "FOMO": "ˈfoʊmoʊ",
+    "SAAS": "sæs",
+    "NEET": "niːt",
+    "GATE": "ɡeɪt",
+    "EBITDA": "ˌiːbɪtˈdɑː",
+    "LIBOR": "ˈlaɪbɔːr",
+    "FOREX": "ˈfɔːrɛks"
+  },
+  "spellLetters": [
+    "RBI", "SBI", "UPI", "GST", "GDP", "EMI", "KYC", "PAN", "IFSC", "IMPS", "NEFT", "RTGS",
+    "PDF", "ATM", "CEO", "CFO", "CTO", "COO", "HR", "PR", "QA", "UI", "UX", "API", "SDK",
+    "CPU", "GPU", "NPU", "USB", "URL", "HTTP", "HTTPS", "HTML", "CSS", "SQL", "XML", "CSV",
+    "PNG", "JPG", "SVG", "MP3", "MP4", "FAQ", "DIY", "GPS", "LED", "LCD", "VPN", "DNS", "SSH",
+    "SSL", "TLS", "SMS", "OTP", "MMS", "NFC", "LTE", "NRI", "OCI", "UPSC", "SSC", "CBSE",
+    "ICSE", "IIT", "IIM", "AIIMS", "WTO", "IMF", "NGO", "CSR", "ESG", "IPO", "ETF", "SIP",
+    "PPF", "EPF", "NPS", "NSE", "BSE", "ROI", "CAGR", "EPS", "PE", "EV", "EVs", "TV", "UK", "EU", "UN"
+  ],
+  "ambiguousCaps": {
+    "alwaysInMixedCase": ["US", "WHO", "IT", "AM", "PM"],
+    "afterCommaOrColon": ["IN", "ON", "OR", "NO"]
+  },
+  "neverSpellAllCapsHeadings": true,
+  "pluralPossessiveRegex": "^([A-Z]{2,6})('s|’s|s)$",
+  "examples": {
+    "PDFs": "P D Fs",
+    "ATMs": "A T Ms",
+    "CEOs": "C E Os",
+    "RBI's": "R B I's"
+  }
+}

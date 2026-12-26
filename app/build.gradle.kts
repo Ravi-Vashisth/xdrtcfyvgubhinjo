@@ -99,6 +99,9 @@ android {
     compose = true
     buildConfig = true
   }
+  androidResources {
+    noCompress += "fdict"
+  }
   packaging {
     jniLibs {
       useLegacyPackaging = false

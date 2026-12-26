@@ -76,6 +76,7 @@ import com.example.data.ListenLogEntry
 import com.example.data.ReaderPrefs
 import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.audio.SystemHindiVoiceStatus
+import com.example.engine.speech.contract.VoiceProfile
 import com.example.engine.text.CastRole
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
@@ -210,6 +211,10 @@ internal fun AppearanceBottomSheet(
   onDismiss: () -> Unit,
   hasProAccess: Boolean = true,
   onRequestProFeature: (com.example.security.ProFeature) -> Unit = {},
+  activeBlendKey: String? = null,
+  previewingBlendKey: String? = null,
+  onBlendSelected: ((VoiceProfile) -> Unit)? = null,
+  onPreviewBlend: ((VoiceProfile) -> Unit)? = null,
 ) {
   var isCastExpanded by remember { mutableStateOf(false) }
   var showAllVoicesForRole by remember { mutableStateOf<Pair<Boolean, CastRole?>?>(null) }
@@ -310,7 +315,7 @@ internal fun AppearanceBottomSheet(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           item(key = "voice_auto") {
             FilterChip(
-              selected = manualSpeakerId == null,
+              selected = activeBlendKey == null && manualSpeakerId == null,
               onClick = { onSpeakerOverrideSelected(null) },
               label = { Text(stringResource(R.string.voice_override_auto), maxLines = 1) },
               modifier = Modifier.heightIn(min = 48.dp).testTag("voice_chip_auto"),
@@ -318,7 +323,7 @@ internal fun AppearanceBottomSheet(
           }
           items(ReadingStyleEngine.VOICE_OPTIONS, key = { it.key }) { option ->
             val targetId = option.speakerIdFor(effectiveSpeakerCount)
-            val selected = manualSpeakerId == targetId
+            val selected = activeBlendKey == null && manualSpeakerId == targetId
             FilterChip(
               selected = selected,
               onClick = { onSpeakerOverrideSelected(targetId) },
@@ -820,6 +825,19 @@ internal fun AppearanceBottomSheet(
       selectedSpeakerId = currentSid,
       previewingSpeakerId = previewingSpeakerId,
       targetLabel = targetLabel,
+      selectedBlendKey = if (!isCastTarget) activeBlendKey else null,
+      previewingBlendKey = if (!isCastTarget) previewingBlendKey else null,
+      onSelectBlend =
+        if (!isCastTarget && onBlendSelected != null) {
+          { blend ->
+            onBlendSelected(blend)
+            onStopVoicePreview()
+            showAllVoicesForRole = null
+          }
+        } else {
+          null
+        },
+      onPreviewBlend = if (!isCastTarget) onPreviewBlend else null,
       containerColor = themeState.mode.surfaceColor,
       contentColor = themeState.mode.textColor,
       accentColor = themeState.mode.accentColor,

@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-ocr-confusables",
+  "license": "Apache-2.0",
+  "ligatures": {
+    "ﬀ": "ff",
+    "ﬁ": "fi",
+    "ﬂ": "fl",
+    "ﬃ": "ffi",
+    "ﬄ": "ffl",
+    "ﬅ": "st",
+    "ﬆ": "st"
+  },
+  "regexRules": [
+    {"id": "zoom_zero", "trigger": "Z00m", "pattern": "\\bZ00m\\b", "replacement": "Zoom"},
+    {"id": "h20_water", "trigger": "H20", "pattern": "(?<![A-Za-z0-9])H20(?![A-Za-z0-9])", "replacement": "H2O"},
+    {"id": "deva_ra_rupee", "trigger": "र", "pattern": "(?<![\\u0900-\\u097F])र(?=\\s*\\d)", "replacement": "₹"},
+    {"id": "rupee_gr_to_cr", "trigger": "Gr", "pattern": "(?<=₹\\s?\\d{1,6}(?:\\.\\d{1,3})?)\\s+Gr\\b", "replacement": " Cr"},
+    {"id": "hash_pm_unit", "trigger": "#", "pattern": "#(?=\\d+(?:\\.\\d+)?\\s*(?:mm|cm|m|km|kg|mg|g|ml|mL|L|%|°))", "replacement": "±"},
+    {"id": "glued_amp_otp", "trigger": "&oTP", "pattern": "&oTP\\b", "replacement": "& OTP"},
+    {"id": "glued_amp_letter", "trigger": "&", "pattern": "&(?=[A-Za-z])", "replacement": "& "},
+    {"id": "rupee_dot_thousands", "trigger": ".", "pattern": "([₹$€£¥]\\s*\\d{1,3}(?:,\\d{2,3})+)\\.(\\d{3})(?!\\d)", "replacement": "$1,$2"},
+    {"id": "glued_kramank_digit", "trigger": "क्रमांक", "pattern": "क्रमांक(\\d)", "replacement": "क्रमांक $1"}
+  ]
+}

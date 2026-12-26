@@ -7,6 +7,7 @@ import com.example.data.ReaderPrefs
 import com.example.ui.theme.AmbienceMode
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -185,7 +186,8 @@ class FocusAmbienceEngine {
         if (a > maxAbs) maxAbs = a
       }
 
-      val norm = 0.72f / maxAbs
+      // Keep summed peak with -1.5 dBFS speech (0.84) + max ambience (0.25 * 0.55 = 0.1375) <= 0.98.
+      val norm = 0.55f / maxAbs
       val loop = FloatArray(safeCount)
       for (i in 0 until safeCount) {
         loop[i] = floatBuf[i] * norm
@@ -249,7 +251,7 @@ class FocusAmbienceEngine {
         if (a > maxAbs) maxAbs = a
       }
 
-      val norm = 0.68f / maxAbs
+      val norm = 0.55f / maxAbs
       val loop = FloatArray(safeCount)
       for (i in 0 until safeCount) {
         loop[i] = floatBuf[i] * norm
@@ -267,8 +269,14 @@ class FocusAmbienceEngine {
     private fun floatsToPcm16(samples: FloatArray): ShortArray {
       val out = ShortArray(samples.size)
       for (i in samples.indices) {
-        val clamped = samples[i].coerceIn(-1f, 1f)
-        out[i] = (clamped * 32_767f).toInt().toShort()
+        val raw = samples[i]
+        out[i] =
+          if (!raw.isFinite()) {
+            0
+          } else {
+            val clamped = raw.coerceIn(-1f, 1f)
+            (clamped * 32_767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+          }
       }
       return out
     }

@@ -1,0 +1,6541 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-heteronyms-en",
+  "phonemeAlphabet": "IPA-NFC-v1",
+  "entries": [
+    {
+      "word": "read",
+      "defaultIpa": "riːd",
+      "rules": [
+        {
+          "prevWords": [
+            "have",
+            "has",
+            "had",
+            "already",
+            "just",
+            "never",
+            "ever",
+            "was",
+            "were",
+            "been",
+            "being",
+            "be",
+            "well"
+          ],
+          "ipa": "rɛd",
+          "example": "I have read it"
+        },
+        {
+          "prevWords": [
+            "i",
+            "you",
+            "we",
+            "they"
+          ],
+          "nextWords": [
+            "it",
+            "that",
+            "this",
+            "yesterday",
+            "before",
+            "earlier",
+            "twice",
+            "once"
+          ],
+          "ipa": "rɛd",
+          "example": "I read it yesterday"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "let",
+            "please",
+            "shall",
+            "do",
+            "does",
+            "did",
+            "not",
+            "dont",
+            "don't"
+          ],
+          "ipa": "riːd",
+          "example": "I will read books"
+        }
+      ]
+    },
+    {
+      "word": "live",
+      "defaultIpa": "lɪv",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "is",
+            "are",
+            "was",
+            "were",
+            "went",
+            "go",
+            "goes",
+            "going",
+            "stream",
+            "streaming",
+            "broadcast",
+            "very",
+            "still"
+          ],
+          "nextWords": [
+            "show",
+            "stream",
+            "broadcast",
+            "concert",
+            "event",
+            "news",
+            "tv",
+            "television",
+            "radio",
+            "feed",
+            "match",
+            "game",
+            "wire",
+            "coverage",
+            "session",
+            "audience",
+            "performance",
+            "music",
+            "update",
+            "chat",
+            "video",
+            "debate"
+          ],
+          "ipa": "laɪv",
+          "example": "a live show"
+        },
+        {
+          "nextWords": [
+            "in",
+            "at",
+            "on",
+            "with",
+            "by",
+            "near",
+            "here",
+            "there",
+            "together",
+            "alone",
+            "forever",
+            "long",
+            "longer",
+            "well"
+          ],
+          "ipa": "lɪv",
+          "example": "live in Delhi"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "do",
+            "does",
+            "did",
+            "they",
+            "we",
+            "you",
+            "i",
+            "who",
+            "people"
+          ],
+          "ipa": "lɪv",
+          "example": "they live here"
+        }
+      ]
+    },
+    {
+      "word": "lead",
+      "defaultIpa": "liːd",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "of",
+            "heavy",
+            "toxic",
+            "molten",
+            "pure",
+            "solid",
+            "poisoning",
+            "bullet",
+            "bullets"
+          ],
+          "nextWords": [
+            "pipe",
+            "pipes",
+            "paint",
+            "poisoning",
+            "acid",
+            "battery",
+            "batteries",
+            "weight",
+            "weights",
+            "sheet",
+            "sheets",
+            "pencil",
+            "pencils",
+            "ore",
+            "oxide",
+            "soldier",
+            "soldiers",
+            "shot"
+          ],
+          "ipa": "lɛd",
+          "example": "lead pipe"
+        },
+        {
+          "nextWords": [
+            "the",
+            "a",
+            "to",
+            "us",
+            "me",
+            "him",
+            "her",
+            "them",
+            "into",
+            "out",
+            "up",
+            "by",
+            "through"
+          ],
+          "ipa": "liːd",
+          "example": "lead the team"
+        }
+      ]
+    },
+    {
+      "word": "tear",
+      "defaultIpa": "tɪər",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "not",
+            "don't",
+            "dont",
+            "might",
+            "may",
+            "didn't"
+          ],
+          "nextWords": [
+            "it",
+            "up",
+            "down",
+            "apart",
+            "out",
+            "away",
+            "off",
+            "open",
+            "into",
+            "through",
+            "the",
+            "a",
+            "my",
+            "your",
+            "his",
+            "her",
+            "this",
+            "that",
+            "paper"
+          ],
+          "ipa": "tɛər",
+          "example": "tear it down"
+        },
+        {
+          "prevWords": [
+            "a",
+            "one",
+            "single",
+            "shed",
+            "every",
+            "tiny",
+            "no",
+            "first",
+            "last"
+          ],
+          "ipa": "tɪər",
+          "example": "shed a tear"
+        }
+      ]
+    },
+    {
+      "word": "wind",
+      "defaultIpa": "wɪnd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "up",
+            "down"
+          ],
+          "nextWords": [
+            "up",
+            "down",
+            "the",
+            "it",
+            "a",
+            "his",
+            "her",
+            "your",
+            "my",
+            "clock",
+            "watch",
+            "spring",
+            "yarn",
+            "string",
+            "rope",
+            "tape",
+            "around",
+            "through"
+          ],
+          "ipa": "waɪnd",
+          "example": "wind up the clock"
+        },
+        {
+          "prevWords": [
+            "the",
+            "a",
+            "strong",
+            "cold",
+            "warm",
+            "fierce",
+            "gentle",
+            "high",
+            "north",
+            "south",
+            "east",
+            "west",
+            "chilly",
+            "heavy"
+          ],
+          "ipa": "wɪnd",
+          "example": "the cold wind"
+        }
+      ]
+    },
+    {
+      "word": "bow",
+      "defaultIpa": "boʊ",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "please",
+            "deeply",
+            "low"
+          ],
+          "nextWords": [
+            "down",
+            "low",
+            "before",
+            "to",
+            "out",
+            "his",
+            "her",
+            "their",
+            "your",
+            "my",
+            "head",
+            "heads"
+          ],
+          "ipa": "baʊ",
+          "example": "bow down"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "silk",
+            "red",
+            "blue",
+            "gold",
+            "violin",
+            "cello",
+            "arrow",
+            "hair",
+            "ribbon",
+            "rain"
+          ],
+          "ipa": "boʊ",
+          "example": "silk bow"
+        },
+        {
+          "nextWords": [
+            "and",
+            "tie",
+            "arrow",
+            "arrows",
+            "string"
+          ],
+          "ipa": "boʊ",
+          "example": "bow and arrow"
+        }
+      ]
+    },
+    {
+      "word": "bass",
+      "defaultIpa": "beɪs",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "striped",
+            "largemouth",
+            "smallmouth",
+            "sea",
+            "black",
+            "caught",
+            "fresh",
+            "grilled",
+            "fried"
+          ],
+          "nextWords": [
+            "fish",
+            "fishing",
+            "boat",
+            "lure",
+            "pond",
+            "lake",
+            "river",
+            "fillet"
+          ],
+          "ipa": "bæs",
+          "example": "sea bass"
+        },
+        {
+          "nextWords": [
+            "guitar",
+            "drum",
+            "line",
+            "player",
+            "voice",
+            "clef",
+            "notes",
+            "note",
+            "drop",
+            "boost",
+            "treble",
+            "baritone"
+          ],
+          "ipa": "beɪs",
+          "example": "bass guitar"
+        }
+      ]
+    },
+    {
+      "word": "dove",
+      "defaultIpa": "dʌv",
+      "rules": [
+        {
+          "prevWords": [
+            "he",
+            "she",
+            "they",
+            "it",
+            "we",
+            "i",
+            "who",
+            "swimmer",
+            "bird",
+            "hawk"
+          ],
+          "nextWords": [
+            "into",
+            "in",
+            "under",
+            "down",
+            "off",
+            "headfirst",
+            "through",
+            "out"
+          ],
+          "ipa": "doʊv",
+          "example": "dove into the pool"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "white",
+            "peace",
+            "morning",
+            "mourning"
+          ],
+          "ipa": "dʌv",
+          "example": "a white dove"
+        }
+      ]
+    },
+    {
+      "word": "minute",
+      "defaultIpa": "ˈmɪnɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "very",
+            "most",
+            "every",
+            "so",
+            "extremely",
+            "too",
+            "such"
+          ],
+          "nextWords": [
+            "detail",
+            "details",
+            "amount",
+            "difference",
+            "differences",
+            "fraction",
+            "particle",
+            "particles",
+            "changes",
+            "change",
+            "errors",
+            "error",
+            "scale",
+            "level",
+            "trace",
+            "traces",
+            "examination",
+            "inspection",
+            "precision"
+          ],
+          "ipa": "maɪˈnjuːt",
+          "example": "minute detail"
+        },
+        {
+          "prevWords": [
+            "one",
+            "two",
+            "three",
+            "five",
+            "ten",
+            "fifteen",
+            "twenty",
+            "thirty",
+            "forty",
+            "fifty",
+            "every",
+            "last",
+            "first",
+            "next",
+            "final",
+            "per",
+            "single",
+            "half",
+            "each",
+            "another"
+          ],
+          "ipa": "ˈmɪnɪt",
+          "example": "one minute"
+        }
+      ]
+    },
+    {
+      "word": "close",
+      "defaultIpa": "kloʊz",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "please",
+            "did",
+            "does",
+            "don't"
+          ],
+          "nextWords": [
+            "the",
+            "it",
+            "a",
+            "this",
+            "that",
+            "door",
+            "doors",
+            "window",
+            "windows",
+            "eyes",
+            "book",
+            "books",
+            "deal",
+            "shop",
+            "store",
+            "account",
+            "tab",
+            "app",
+            "down",
+            "out"
+          ],
+          "ipa": "kloʊz",
+          "example": "close the door"
+        },
+        {
+          "prevWords": [
+            "very",
+            "so",
+            "too",
+            "quite",
+            "pretty",
+            "stay",
+            "stays",
+            "stayed",
+            "get",
+            "getting",
+            "came",
+            "come",
+            "hold",
+            "held",
+            "keep",
+            "kept",
+            "sit",
+            "sat",
+            "stand",
+            "stood",
+            "real",
+            "fairly"
+          ],
+          "nextWords": [
+            "to",
+            "friend",
+            "friends",
+            "family",
+            "call",
+            "shave",
+            "up",
+            "range",
+            "match",
+            "race",
+            "look",
+            "attention",
+            "ties",
+            "bond",
+            "bonds",
+            "bond",
+            "proximity",
+            "contact"
+          ],
+          "ipa": "kloʊs",
+          "example": "close to home"
+        },
+        {
+          "nextWords": [
+            "friend",
+            "friends",
+            "call",
+            "range",
+            "ties",
+            "look",
+            "watch",
+            "contact"
+          ],
+          "ipa": "kloʊs",
+          "example": "close friend"
+        }
+      ]
+    },
+    {
+      "word": "use",
+      "defaultIpa": "juːz",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "of",
+            "in",
+            "no",
+            "good",
+            "best",
+            "better",
+            "common",
+            "daily",
+            "heavy",
+            "personal",
+            "public",
+            "proper",
+            "safe",
+            "for",
+            "full",
+            "make",
+            "makes",
+            "made",
+            "put"
+          ],
+          "nextWords": [
+            "of",
+            "for",
+            "only",
+            "cases",
+            "case",
+            "by",
+            "in",
+            "to",
+            "and",
+            "or",
+            "is",
+            "are",
+            "was",
+            "were"
+          ],
+          "ipa": "juːs",
+          "example": "use of data"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "do",
+            "does",
+            "did",
+            "not",
+            "don't",
+            "please",
+            "also",
+            "often",
+            "always",
+            "never"
+          ],
+          "ipa": "juːz",
+          "example": "use the app"
+        }
+      ]
+    },
+    {
+      "word": "house",
+      "defaultIpa": "haʊs",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "may",
+            "might",
+            "must",
+            "helps",
+            "helped",
+            "help"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "all",
+            "many",
+            "more",
+            "up",
+            "our",
+            "their",
+            "these",
+            "those",
+            "over",
+            "them",
+            "us"
+          ],
+          "ipa": "haʊz",
+          "example": "house the guests"
+        }
+      ]
+    },
+    {
+      "word": "record",
+      "defaultIpa": "ˈrɛkɔːrd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "please",
+            "let",
+            "did",
+            "does",
+            "not",
+            "don't"
+          ],
+          "nextWords": [
+            "it",
+            "this",
+            "that",
+            "the",
+            "a",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "everything",
+            "audio",
+            "video",
+            "data",
+            "evidence",
+            "all",
+            "every",
+            "votes"
+          ],
+          "ipa": "rɪˈkɔːrd",
+          "example": "record the meeting"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "new",
+            "world",
+            "track",
+            "criminal",
+            "medical",
+            "public",
+            "official",
+            "previous",
+            "broken",
+            "best",
+            "worst",
+            "on",
+            "off",
+            "for"
+          ],
+          "ipa": "ˈrɛkɔːrd",
+          "example": "a world record"
+        }
+      ]
+    },
+    {
+      "word": "present",
+      "defaultIpa": "ˈprɛzənt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "please",
+            "let",
+            "i",
+            "we",
+            "they",
+            "he",
+            "she"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "this",
+            "that",
+            "it",
+            "you",
+            "us",
+            "findings",
+            "evidence",
+            "data",
+            "report",
+            "case",
+            "plan",
+            "idea",
+            "award",
+            "awards",
+            "certificate"
+          ],
+          "ipa": "prɪˈzɛnt",
+          "example": "present the report"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "at",
+            "in",
+            "birthday",
+            "christmas",
+            "wedding",
+            "nice",
+            "lovely",
+            "special",
+            "past",
+            "future"
+          ],
+          "ipa": "ˈprɛzənt",
+          "example": "a birthday present"
+        }
+      ]
+    },
+    {
+      "word": "produce",
+      "defaultIpa": "prəˈduːs",
+      "rules": [
+        {
+          "prevWords": [
+            "fresh",
+            "local",
+            "organic",
+            "farm",
+            "buy",
+            "sell",
+            "selling",
+            "grocery",
+            "agricultural"
+          ],
+          "nextWords": [
+            "aisle",
+            "market",
+            "markets",
+            "section",
+            "stand",
+            "vendor",
+            "is",
+            "are"
+          ],
+          "ipa": "ˈproʊduːs",
+          "example": "fresh produce"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "helps",
+            "help",
+            "helps",
+            "may",
+            "might",
+            "often",
+            "also"
+          ],
+          "ipa": "prəˈduːs",
+          "example": "produce results"
+        }
+      ]
+    },
+    {
+      "word": "object",
+      "defaultIpa": "ˈɒbdʒɪkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "might",
+            "may",
+            "strongly",
+            "loudly",
+            "never",
+            "didn't",
+            "don't",
+            "i",
+            "we",
+            "they"
+          ],
+          "nextWords": [
+            "to",
+            "that",
+            "strongly",
+            "loudly",
+            "when",
+            "if"
+          ],
+          "ipa": "əbˈdʒɛkt",
+          "example": "object to that"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "this",
+            "that",
+            "no",
+            "direct",
+            "indirect",
+            "flying",
+            "moving",
+            "heavy",
+            "small",
+            "large",
+            "shiny",
+            "foreign",
+            "solid",
+            "key"
+          ],
+          "ipa": "ˈɒbdʒɪkt",
+          "example": "a heavy object"
+        }
+      ]
+    },
+    {
+      "word": "permit",
+      "defaultIpa": "ˈpɜːrmɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "does",
+            "doesn't",
+            "not",
+            "weather"
+          ],
+          "nextWords": [
+            "us",
+            "me",
+            "him",
+            "her",
+            "them",
+            "you",
+            "access",
+            "entry",
+            "parking",
+            "travel",
+            "it",
+            "this",
+            "that",
+            "the",
+            "a"
+          ],
+          "ipa": "pərˈmɪt",
+          "example": "permit access"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "building",
+            "work",
+            "parking",
+            "driver's",
+            "drivers",
+            "learner's",
+            "travel",
+            "entry",
+            "exit",
+            "valid",
+            "special",
+            "new",
+            "without"
+          ],
+          "ipa": "ˈpɜːrmɪt",
+          "example": "a parking permit"
+        }
+      ]
+    },
+    {
+      "word": "project",
+      "defaultIpa": "ˈprɒdʒɛkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "analysts",
+            "experts",
+            "officials",
+            "economists",
+            "models",
+            "we",
+            "they"
+          ],
+          "nextWords": [
+            "growth",
+            "sales",
+            "revenue",
+            "costs",
+            "demand",
+            "image",
+            "images",
+            "confidence",
+            "power",
+            "onto",
+            "into",
+            "forward",
+            "the",
+            "a",
+            "that"
+          ],
+          "ipa": "prəˈdʒɛkt",
+          "example": "project growth"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "this",
+            "that",
+            "new",
+            "big",
+            "major",
+            "small",
+            "pilot",
+            "research",
+            "side",
+            "class",
+            "team",
+            "school",
+            "government",
+            "software"
+          ],
+          "ipa": "ˈprɒdʒɛkt",
+          "example": "a new project"
+        }
+      ]
+    },
+    {
+      "word": "subject",
+      "defaultIpa": "ˈsʌbdʒɪkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "were",
+            "was",
+            "are",
+            "is",
+            "be",
+            "been",
+            "being"
+          ],
+          "nextWords": [
+            "to",
+            "him",
+            "her",
+            "them",
+            "us",
+            "me",
+            "it",
+            "the",
+            "a",
+            "people",
+            "citizens",
+            "test",
+            "tests",
+            "testing"
+          ],
+          "ipa": "səbˈdʒɛkt",
+          "example": "subject to change"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "this",
+            "that",
+            "favorite",
+            "favourite",
+            "main",
+            "same",
+            "sensitive",
+            "taboo",
+            "delicate",
+            "different",
+            "another",
+            "on",
+            "new"
+          ],
+          "ipa": "ˈsʌbdʒɪkt",
+          "example": "the main subject"
+        }
+      ]
+    },
+    {
+      "word": "desert",
+      "defaultIpa": "ˈdɛzərt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "could",
+            "never",
+            "don't",
+            "didn't",
+            "soldiers",
+            "army",
+            "he",
+            "she",
+            "they"
+          ],
+          "nextWords": [
+            "the",
+            "his",
+            "her",
+            "their",
+            "us",
+            "me",
+            "him",
+            "them",
+            "post",
+            "posts",
+            "town",
+            "city",
+            "island",
+            "ship",
+            "army",
+            "team"
+          ],
+          "ipa": "dɪˈzɜːrt",
+          "example": "desert the post"
+        },
+        {
+          "prevWords": [
+            "the",
+            "a",
+            "sahara",
+            "thar",
+            "gobi",
+            "mojave",
+            "vast",
+            "dry",
+            "hot",
+            "sandy",
+            "barren",
+            "arid",
+            "across",
+            "through",
+            "in"
+          ],
+          "ipa": "ˈdɛzərt",
+          "example": "the Thar desert"
+        }
+      ]
+    },
+    {
+      "word": "contract",
+      "defaultIpa": "ˈkɒntrækt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "may",
+            "might",
+            "suddenly",
+            "slowly",
+            "muscles",
+            "lungs",
+            "metals",
+            "economy",
+            "economies"
+          ],
+          "nextWords": [
+            "a",
+            "an",
+            "the",
+            "virus",
+            "disease",
+            "infection",
+            "fever",
+            "covid",
+            "malaria",
+            "quickly",
+            "slowly",
+            "in",
+            "with",
+            "from",
+            "to",
+            "by"
+          ],
+          "ipa": "kənˈtrækt",
+          "example": "contract the virus"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "this",
+            "that",
+            "signed",
+            "written",
+            "oral",
+            "new",
+            "legal",
+            "binding",
+            "employment",
+            "service",
+            "sales",
+            "breach",
+            "under"
+          ],
+          "ipa": "ˈkɒntrækt",
+          "example": "sign a contract"
+        }
+      ]
+    },
+    {
+      "word": "refuse",
+      "defaultIpa": "rɪˈfjuːz",
+      "rules": [
+        {
+          "prevWords": [
+            "household",
+            "toxic",
+            "solid",
+            "industrial",
+            "municipal",
+            "burn",
+            "burning",
+            "dump",
+            "dumping",
+            "collect",
+            "collecting",
+            "garden",
+            "food",
+            "organic",
+            "nuclear"
+          ],
+          "nextWords": [
+            "dump",
+            "dumps",
+            "collection",
+            "pile",
+            "piles",
+            "bin",
+            "bins",
+            "pit",
+            "is",
+            "was",
+            "and"
+          ],
+          "ipa": "ˈrɛfjuːs",
+          "example": "household refuse"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "might",
+            "may",
+            "flatly",
+            "simply",
+            "politely",
+            "firmly",
+            "i",
+            "we",
+            "they",
+            "he",
+            "she"
+          ],
+          "ipa": "rɪˈfjuːz",
+          "example": "refuse to go"
+        }
+      ]
+    },
+    {
+      "word": "wound",
+      "defaultIpa": "wuːnd",
+      "rules": [
+        {
+          "prevWords": [
+            "he",
+            "she",
+            "they",
+            "it",
+            "i",
+            "we",
+            "tightly",
+            "loosely",
+            "slowly"
+          ],
+          "nextWords": [
+            "up",
+            "around",
+            "it",
+            "the",
+            "a",
+            "his",
+            "her",
+            "my",
+            "your",
+            "their",
+            "clock",
+            "watch",
+            "string",
+            "rope",
+            "tape",
+            "wire",
+            "bandage"
+          ],
+          "ipa": "waʊnd",
+          "example": "wound up the clock"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "deep",
+            "open",
+            "gunshot",
+            "knife",
+            "stab",
+            "head",
+            "chest",
+            "leg",
+            "arm",
+            "fatal",
+            "fresh",
+            "old",
+            "heal",
+            "clean",
+            "dress",
+            "bandaged"
+          ],
+          "ipa": "wuːnd",
+          "example": "a deep wound"
+        }
+      ]
+    },
+    {
+      "word": "row",
+      "defaultIpa": "roʊ",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "huge",
+            "big",
+            "loud",
+            "bitter",
+            "family",
+            "public",
+            "heated",
+            "major",
+            "diplomatic",
+            "political",
+            "another",
+            "into"
+          ],
+          "nextWords": [
+            "over",
+            "about",
+            "between",
+            "with",
+            "erupted",
+            "broke",
+            "started",
+            "ensued"
+          ],
+          "ipa": "raʊ",
+          "example": "a bitter row"
+        },
+        {
+          "prevWords": [
+            "front",
+            "back",
+            "first",
+            "second",
+            "third",
+            "last",
+            "next",
+            "single",
+            "entire",
+            "each",
+            "every",
+            "in",
+            "a",
+            "the"
+          ],
+          "nextWords": [
+            "of",
+            "seat",
+            "seats",
+            "house",
+            "houses",
+            "number"
+          ],
+          "ipa": "roʊ",
+          "example": "the front row"
+        }
+      ]
+    },
+    {
+      "word": "sow",
+      "defaultIpa": "soʊ",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "fat",
+            "wild",
+            "old",
+            "pregnant",
+            "breeding",
+            "mother"
+          ],
+          "nextWords": [
+            "pig",
+            "piglet",
+            "piglets",
+            "was",
+            "is",
+            "had",
+            "in"
+          ],
+          "ipa": "saʊ",
+          "example": "a mother sow"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "must",
+            "should",
+            "farmers",
+            "they",
+            "we"
+          ],
+          "nextWords": [
+            "seeds",
+            "seed",
+            "doubt",
+            "doubts",
+            "fear",
+            "chaos",
+            "discord",
+            "confusion",
+            "crops",
+            "wheat",
+            "rice",
+            "corn"
+          ],
+          "ipa": "soʊ",
+          "example": "sow seeds"
+        }
+      ]
+    },
+    {
+      "word": "polish",
+      "defaultIpa": "ˈpɒlɪʃ",
+      "rules": [
+        {
+          "caseSensitive": true,
+          "ipa": "ˈpoʊlɪʃ",
+          "example": "Polish language"
+        },
+        {
+          "prevWords": [
+            "to",
+            "a",
+            "the",
+            "shoe",
+            "nail",
+            "furniture",
+            "silver",
+            "wood",
+            "car",
+            "metal",
+            "final",
+            "extra",
+            "quick",
+            "good"
+          ],
+          "ipa": "ˈpɒlɪʃ",
+          "example": "shoe polish"
+        }
+      ]
+    },
+    {
+      "word": "resume",
+      "defaultIpa": "rɪˈzuːm",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "my",
+            "your",
+            "his",
+            "her",
+            "their",
+            "updated",
+            "send",
+            "sent",
+            "upload",
+            "submit",
+            "attached",
+            "build",
+            "write"
+          ],
+          "nextWords": [
+            "and",
+            "with",
+            "to",
+            "for",
+            "is",
+            "was",
+            "attached",
+            "received",
+            "looks",
+            "online",
+            "template"
+          ],
+          "ipa": "ˈrɛzʊmeɪ",
+          "example": "send my resume"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "may",
+            "might",
+            "please",
+            "now",
+            "soon"
+          ],
+          "ipa": "rɪˈzuːm",
+          "example": "resume playback"
+        }
+      ]
+    },
+    {
+      "word": "invalid",
+      "defaultIpa": "ɪnˈvælɪd",
+      "rules": [
+        {
+          "prevWords": [
+            "an",
+            "the",
+            "poor",
+            "old",
+            "elderly",
+            "chronic",
+            "helpless",
+            "bedridden",
+            "caring",
+            "care"
+          ],
+          "nextWords": [
+            "who",
+            "in",
+            "for",
+            "and",
+            "chair",
+            "car",
+            "pension",
+            "ward",
+            "husband",
+            "wife",
+            "mother",
+            "father"
+          ],
+          "ipa": "ˈɪnvəlɪd",
+          "example": "caring for an invalid"
+        },
+        {
+          "nextWords": [
+            "input",
+            "key",
+            "token",
+            "code",
+            "email",
+            "password",
+            "number",
+            "date",
+            "address",
+            "entry",
+            "value",
+            "syntax",
+            "format",
+            "state",
+            "session",
+            "card",
+            "ticket",
+            "argument",
+            "request",
+            "claim",
+            "vote",
+            "signature"
+          ],
+          "ipa": "ɪnˈvælɪd",
+          "example": "invalid token"
+        }
+      ]
+    },
+    {
+      "word": "console",
+      "defaultIpa": "ˈkɒnsoʊl",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "tried",
+            "try",
+            "trying",
+            "could",
+            "couldn't",
+            "must",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "him",
+            "her",
+            "them",
+            "me",
+            "us",
+            "you",
+            "the",
+            "a",
+            "my",
+            "his",
+            "her",
+            "our",
+            "their"
+          ],
+          "ipa": "kənˈsoʊl",
+          "example": "console her"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "game",
+            "gaming",
+            "video",
+            "center",
+            "centre",
+            "mixing",
+            "debug",
+            "admin",
+            "web",
+            "management",
+            "developer",
+            "serial",
+            "audio",
+            "control"
+          ],
+          "ipa": "ˈkɒnsoʊl",
+          "example": "gaming console"
+        }
+      ]
+    },
+    {
+      "word": "content",
+      "defaultIpa": "ˈkɒntɛnt",
+      "rules": [
+        {
+          "prevWords": [
+            "very",
+            "quite",
+            "so",
+            "too",
+            "feel",
+            "feels",
+            "felt",
+            "am",
+            "is",
+            "are",
+            "was",
+            "were",
+            "be",
+            "been",
+            "stay",
+            "remain",
+            "perfectly",
+            "completely",
+            "reasonably",
+            "seem",
+            "seems",
+            "seemed"
+          ],
+          "nextWords": [
+            "with",
+            "to",
+            "in",
+            "at",
+            "enough",
+            "and",
+            "."
+          ],
+          "ipa": "kənˈtɛnt",
+          "example": "content with less"
+        },
+        {
+          "prevWords": [
+            "the",
+            "digital",
+            "online",
+            "video",
+            "audio",
+            "web",
+            "free",
+            "paid",
+            "new",
+            "original",
+            "fresh",
+            "rich",
+            "table",
+            "sugar",
+            "fat",
+            "water",
+            "moisture",
+            "table"
+          ],
+          "ipa": "ˈkɒntɛnt",
+          "example": "digital content"
+        }
+      ]
+    },
+    {
+      "word": "conduct",
+      "defaultIpa": "ˈkɒndʌkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "did",
+            "does",
+            "also",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "a",
+            "an",
+            "the",
+            "research",
+            "study",
+            "studies",
+            "survey",
+            "test",
+            "tests",
+            "testing",
+            "trial",
+            "trials",
+            "review",
+            "audit",
+            "meeting",
+            "interview",
+            "interviews",
+            "investigation",
+            "inquiry",
+            "business",
+            "operations",
+            "experiment",
+            "experiments"
+          ],
+          "ipa": "kənˈdʌkt",
+          "example": "conduct a study"
+        },
+        {
+          "prevWords": [
+            "good",
+            "bad",
+            "proper",
+            "poor",
+            "mis",
+            "code",
+            "ethical",
+            "professional",
+            "orderly",
+            "unlawful",
+            "their",
+            "his",
+            "her",
+            "your",
+            "its"
+          ],
+          "ipa": "ˈkɒndʌkt",
+          "example": "code of conduct"
+        }
+      ]
+    },
+    {
+      "word": "excuse",
+      "defaultIpa": "ɪkˈskjuːz",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "good",
+            "bad",
+            "poor",
+            "weak",
+            "lame",
+            "valid",
+            "convenient",
+            "common",
+            "only",
+            "any",
+            "no",
+            "another",
+            "every",
+            "made",
+            "make",
+            "makes",
+            "making"
+          ],
+          "ipa": "ɪkˈskjuːs",
+          "example": "a weak excuse"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "please",
+            "kindly"
+          ],
+          "nextWords": [
+            "me",
+            "us",
+            "him",
+            "her",
+            "them",
+            "you",
+            "the",
+            "my",
+            "his",
+            "her",
+            "our",
+            "their",
+            "this",
+            "that"
+          ],
+          "ipa": "ɪkˈskjuːz",
+          "example": "excuse me"
+        }
+      ]
+    },
+    {
+      "word": "separate",
+      "defaultIpa": "ˈsɛpərɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "help",
+            "helps",
+            "helped",
+            "please"
+          ],
+          "nextWords": [
+            "the",
+            "them",
+            "us",
+            "it",
+            "him",
+            "her",
+            "fact",
+            "wheat",
+            "two",
+            "into",
+            "from",
+            "out",
+            "these",
+            "those"
+          ],
+          "ipa": "ˈsɛpəreɪt",
+          "example": "separate the items"
+        },
+        {
+          "prevWords": [
+            "a",
+            "two",
+            "three",
+            "four",
+            "five",
+            "many",
+            "several",
+            "completely",
+            "totally",
+            "entirely",
+            "quite",
+            "very",
+            "into"
+          ],
+          "ipa": "ˈsɛpərɪt",
+          "example": "separate rooms"
+        }
+      ]
+    },
+    {
+      "word": "graduate",
+      "defaultIpa": "ˈɡrædʒuɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "did",
+            "didn't",
+            "expects",
+            "expected",
+            "scheduled",
+            "ready",
+            "about"
+          ],
+          "nextWords": [
+            "from",
+            "in",
+            "with",
+            "next",
+            "this",
+            "last",
+            "early",
+            "soon",
+            "top",
+            "summa",
+            "magna",
+            "cum"
+          ],
+          "ipa": "ˈɡrædʒueɪt",
+          "example": "graduate from college"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "recent",
+            "new",
+            "college",
+            "university",
+            "high",
+            "school",
+            "post",
+            "under"
+          ],
+          "nextWords": [
+            "student",
+            "students",
+            "school",
+            "program",
+            "programme",
+            "degree",
+            "level",
+            "study",
+            "studies",
+            "research",
+            "work",
+            "in",
+            "of",
+            "from",
+            "is",
+            "was"
+          ],
+          "ipa": "ˈɡrædʒuɪt",
+          "example": "graduate student"
+        }
+      ]
+    },
+    {
+      "word": "alternate",
+      "defaultIpa": "ˈɔːltərnɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "they",
+            "we",
+            "you",
+            "players",
+            "shifts"
+          ],
+          "nextWords": [
+            "between",
+            "with",
+            "days",
+            "weeks",
+            "every",
+            "sides",
+            "hands",
+            "feet",
+            "it",
+            "them"
+          ],
+          "ipa": "ˈɔːltərneɪt",
+          "example": "alternate between tasks"
+        },
+        {
+          "prevWords": [
+            "an",
+            "the",
+            "every",
+            "on"
+          ],
+          "nextWords": [
+            "route",
+            "routes",
+            "plan",
+            "plans",
+            "day",
+            "days",
+            "ending",
+            "universe",
+            "reality",
+            "history",
+            "version",
+            "path",
+            "method",
+            "source",
+            "approach",
+            "option",
+            "meaning",
+            "spelling",
+            "name",
+            "address",
+            "number",
+            "email",
+            "week",
+            "weeks",
+            "month",
+            "months"
+          ],
+          "ipa": "ˈɔːltərnɪt",
+          "example": "an alternate route"
+        }
+      ]
+    },
+    {
+      "word": "advocate",
+      "defaultIpa": "ˈædvəkɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "strongly",
+            "actively",
+            "publicly",
+            "openly",
+            "continue",
+            "continues",
+            "continued"
+          ],
+          "nextWords": [
+            "for",
+            "against",
+            "a",
+            "an",
+            "the",
+            "more",
+            "better",
+            "stronger",
+            "higher",
+            "lower",
+            "change",
+            "policy",
+            "policies",
+            "reform",
+            "reforms",
+            "rights",
+            "that"
+          ],
+          "ipa": "ˈædvəkeɪt",
+          "example": "advocate for reform"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "strong",
+            "vocal",
+            "passionate",
+            "leading",
+            "staunch",
+            "tireless",
+            "fierce",
+            "devils",
+            "devil's",
+            "consumer",
+            "patient",
+            "human",
+            "rights",
+            "general"
+          ],
+          "ipa": "ˈædvəkɪt",
+          "example": "a strong advocate"
+        }
+      ]
+    },
+    {
+      "word": "estimate",
+      "defaultIpa": "ˈɛstɪmɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "may",
+            "might",
+            "we",
+            "they",
+            "experts",
+            "analysts",
+            "officials",
+            "scientists",
+            "roughly"
+          ],
+          "nextWords": [
+            "the",
+            "how",
+            "that",
+            "its",
+            "their",
+            "cost",
+            "costs",
+            "value",
+            "values",
+            "size",
+            "time",
+            "amount",
+            "number",
+            "distance",
+            "risk",
+            "impact"
+          ],
+          "ipa": "ˈɛstɪmeɪt",
+          "example": "estimate the cost"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "rough",
+            "best",
+            "early",
+            "initial",
+            "latest",
+            "conservative",
+            "revised",
+            "official",
+            "preliminary",
+            "written",
+            "free",
+            "low",
+            "high"
+          ],
+          "ipa": "ˈɛstɪmɪt",
+          "example": "a rough estimate"
+        }
+      ]
+    },
+    {
+      "word": "associate",
+      "defaultIpa": "əˈsoʊʃiɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "often",
+            "usually",
+            "tend",
+            "tends",
+            "tended",
+            "commonly",
+            "closely",
+            "directly"
+          ],
+          "nextWords": [
+            "with",
+            "it",
+            "this",
+            "that",
+            "them",
+            "him",
+            "her",
+            "us",
+            "you",
+            "the",
+            "a",
+            "an"
+          ],
+          "ipa": "əˈsoʊʃieɪt",
+          "example": "associate with them"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "close",
+            "senior",
+            "junior",
+            "managing",
+            "sales",
+            "research",
+            "clinical",
+            "teaching",
+            "trusted",
+            "business",
+            "former"
+          ],
+          "nextWords": [
+            "professor",
+            "degree",
+            "editor",
+            "producer",
+            "director",
+            "attorney",
+            "member",
+            "partner",
+            "consultant",
+            "firm",
+            "with",
+            "of",
+            "at",
+            "in",
+            "is",
+            "was"
+          ],
+          "ipa": "əˈsoʊʃiɪt",
+          "example": "associate professor"
+        }
+      ]
+    },
+    {
+      "word": "delegate",
+      "defaultIpa": "ˈdɛlɪɡɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "learn",
+            "learned",
+            "need",
+            "needs",
+            "managers"
+          ],
+          "nextWords": [
+            "tasks",
+            "task",
+            "work",
+            "authority",
+            "power",
+            "powers",
+            "duties",
+            "duty",
+            "responsibility",
+            "responsibilities",
+            "it",
+            "this",
+            "that",
+            "them",
+            "more",
+            "to"
+          ],
+          "ipa": "ˈdɛlɪɡeɪt",
+          "example": "delegate tasks"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "each",
+            "every",
+            "chief",
+            "senior",
+            "elected",
+            "voting",
+            "trade",
+            "union",
+            "party",
+            "conference",
+            "foreign",
+            "lead"
+          ],
+          "ipa": "ˈdɛlɪɡɪt",
+          "example": "each delegate"
+        }
+      ]
+    },
+    {
+      "word": "moderate",
+      "defaultIpa": "ˈmɒdərɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "agree",
+            "agreed"
+          ],
+          "nextWords": [
+            "a",
+            "an",
+            "the",
+            "panel",
+            "debate",
+            "discussion",
+            "session",
+            "talk",
+            "event",
+            "chat",
+            "forum",
+            "comments",
+            "growth",
+            "spending",
+            "intake",
+            "use",
+            "heat",
+            "temperature",
+            "speed"
+          ],
+          "ipa": "ˈmɒdəreɪt",
+          "example": "moderate a panel"
+        },
+        {
+          "prevWords": [
+            "a",
+            "in",
+            "at",
+            "relatively",
+            "fairly",
+            "pretty",
+            "very",
+            "mild",
+            "to"
+          ],
+          "nextWords": [
+            "pace",
+            "level",
+            "levels",
+            "growth",
+            "increase",
+            "decline",
+            "risk",
+            "amount",
+            "heat",
+            "climate",
+            "temperature",
+            "exercise",
+            "speed",
+            "cost",
+            "costs",
+            "price",
+            "prices",
+            "size",
+            "views",
+            "tone",
+            "success",
+            "dose",
+            "doses",
+            "rain",
+            "wind",
+            "winds"
+          ],
+          "ipa": "ˈmɒdərɪt",
+          "example": "at a moderate pace"
+        }
+      ]
+    },
+    {
+      "word": "coordinate",
+      "defaultIpa": "koʊˈɔːrdɪnɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "need",
+            "needs",
+            "better"
+          ],
+          "nextWords": [
+            "with",
+            "the",
+            "a",
+            "an",
+            "efforts",
+            "effort",
+            "activities",
+            "activity",
+            "plans",
+            "plan",
+            "work",
+            "teams",
+            "team",
+            "action",
+            "actions",
+            "response",
+            "responses",
+            "attack",
+            "attacks",
+            "movement",
+            "movements",
+            "care"
+          ],
+          "ipa": "koʊˈɔːrdɪneɪt",
+          "example": "coordinate with teams"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "x",
+            "y",
+            "z",
+            "gps",
+            "grid",
+            "map",
+            "cartesian",
+            "polar",
+            "same",
+            "exact"
+          ],
+          "nextWords": [
+            "system",
+            "systems",
+            "plane",
+            "axis",
+            "axes",
+            "pair",
+            "pairs",
+            "point",
+            "points",
+            "set",
+            "sets",
+            "is",
+            "are"
+          ],
+          "ipa": "koʊˈɔːrdɪnɪt",
+          "example": "coordinate system"
+        }
+      ]
+    },
+    {
+      "word": "learned",
+      "defaultIpa": "lɜːrnd",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "very",
+            "most",
+            "distinguished",
+            "eminent",
+            "great",
+            "wise",
+            "honorable",
+            "honourable",
+            "my"
+          ],
+          "nextWords": [
+            "man",
+            "woman",
+            "men",
+            "women",
+            "person",
+            "scholar",
+            "scholars",
+            "judge",
+            "judges",
+            "counsel",
+            "friend",
+            "gentleman",
+            "professor",
+            "doctor",
+            "monk",
+            "sage",
+            "colleague",
+            "friend",
+            "society",
+            "journal",
+            "community"
+          ],
+          "ipa": "ˈlɜːrnɪd",
+          "example": "a learned scholar"
+        }
+      ]
+    },
+    {
+      "word": "blessed",
+      "defaultIpa": "blɛst",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "most",
+            "very",
+            "truly",
+            "eternally"
+          ],
+          "nextWords": [
+            "event",
+            "day",
+            "child",
+            "life",
+            "land",
+            "union",
+            "virgin",
+            "mother",
+            "memory",
+            "relief",
+            "silence",
+            "sleep",
+            "moment",
+            "assurance",
+            "peace",
+            "hope",
+            "spirit"
+          ],
+          "ipa": "ˈblɛsɪd",
+          "example": "a blessed event"
+        }
+      ]
+    },
+    {
+      "word": "beloved",
+      "defaultIpa": "bɪˈlʌvɪd",
+      "rules": [
+        {
+          "nextWords": [
+            "friend",
+            "wife",
+            "husband",
+            "mother",
+            "father",
+            "son",
+            "daughter",
+            "child",
+            "children",
+            "sister",
+            "brother",
+            "pet",
+            "dog",
+            "cat",
+            "home",
+            "city",
+            "country",
+            "teacher",
+            "leader",
+            "classic",
+            "book",
+            "author",
+            "actor",
+            "star",
+            "game",
+            "series",
+            "team",
+            "memory",
+            "family",
+            "community",
+            "uncle",
+            "aunt"
+          ],
+          "ipa": "bɪˈlʌvɪd",
+          "example": "beloved friend"
+        }
+      ]
+    },
+    {
+      "word": "ragged",
+      "defaultIpa": "ˈræɡɪd",
+      "rules": [
+        {
+          "nextWords": [
+            "clothes",
+            "clothing",
+            "edge",
+            "edges",
+            "line",
+            "lines",
+            "breath",
+            "breathing",
+            "voice",
+            "scar",
+            "scars",
+            "coat",
+            "shirt",
+            "pants",
+            "jeans",
+            "flag",
+            "paper",
+            "hair",
+            "beard",
+            "band",
+            "army",
+            "group",
+            "crew",
+            "cliff",
+            "rocks",
+            "peak",
+            "peaks",
+            "mountain",
+            "mountains",
+            "coast",
+            "out"
+          ],
+          "ipa": "ˈræɡɪd",
+          "example": "ragged edges"
+        }
+      ]
+    },
+    {
+      "word": "wicked",
+      "defaultIpa": "ˈwɪkɪd",
+      "rules": []
+    },
+    {
+      "word": "aged",
+      "defaultIpa": "eɪdʒd",
+      "rules": [
+        {
+          "prevWords": [
+            "the",
+            "care",
+            "caring",
+            "home",
+            "homes",
+            "for"
+          ],
+          "nextWords": [
+            "and",
+            "people",
+            "man",
+            "woman",
+            "men",
+            "women",
+            "father",
+            "mother",
+            "parent",
+            "parents",
+            "person",
+            "relative",
+            "relatives",
+            "citizens",
+            "population",
+            "poor",
+            "sick"
+          ],
+          "ipa": "ˈeɪdʒɪd",
+          "example": "the aged and sick"
+        },
+        {
+          "prevWords": [
+            "was",
+            "is",
+            "are",
+            "were",
+            "child",
+            "boy",
+            "girl",
+            "man",
+            "woman",
+            "person",
+            "victim",
+            "whisky",
+            "whiskey",
+            "wine",
+            "cheese",
+            "beef"
+          ],
+          "nextWords": [
+            "between",
+            "over",
+            "under",
+            "to",
+            "for",
+            "months",
+            "years",
+            "weeks",
+            "days",
+            "in"
+          ],
+          "ipa": "eɪdʒd",
+          "example": "aged five years"
+        }
+      ]
+    },
+    {
+      "word": "axes",
+      "defaultIpa": "ˈæksɪz",
+      "rules": [
+        {
+          "prevWords": [
+            "x",
+            "y",
+            "z",
+            "both",
+            "three",
+            "two",
+            "coordinate",
+            "major",
+            "minor",
+            "horizontal",
+            "vertical",
+            "principal",
+            "orthogonal",
+            "rotation"
+          ],
+          "ipa": "ˈæksiːz",
+          "example": "x and y axes"
+        },
+        {
+          "nextWords": [
+            "and",
+            "of",
+            "were",
+            "are",
+            "sharp",
+            "heavy",
+            "wood",
+            "battle",
+            "fire"
+          ],
+          "ipa": "ˈæksɪz",
+          "example": "sharp axes"
+        }
+      ]
+    },
+    {
+      "word": "does",
+      "defaultIpa": "dʌz",
+      "rules": [
+        {
+          "prevWords": [
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "several",
+            "many",
+            "female",
+            "wild",
+            "deer",
+            "young",
+            "twin",
+            "spotted"
+          ],
+          "nextWords": [
+            "and",
+            "with",
+            "in",
+            "grazing",
+            "graze",
+            "were",
+            "are",
+            "crossed",
+            "ran",
+            "stood",
+            "fawn",
+            "fawns"
+          ],
+          "ipa": "doʊz",
+          "example": "two wild does"
+        }
+      ]
+    },
+    {
+      "word": "moped",
+      "defaultIpa": "moʊpt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "his",
+            "her",
+            "my",
+            "your",
+            "red",
+            "blue",
+            "old",
+            "electric",
+            "little",
+            "small",
+            "riding",
+            "ride",
+            "rode",
+            "on"
+          ],
+          "nextWords": [
+            "and",
+            "to",
+            "in",
+            "on",
+            "down",
+            "through",
+            "along",
+            "scooter",
+            "crash",
+            "rider",
+            "riders",
+            "license",
+            "licence",
+            "is",
+            "was"
+          ],
+          "ipa": "ˈmoʊpɛd",
+          "example": "rode a moped"
+        }
+      ]
+    },
+    {
+      "word": "number",
+      "defaultIpa": "ˈnʌmbər",
+      "rules": [
+        {
+          "prevWords": [
+            "felt",
+            "getting",
+            "growing",
+            "grew",
+            "became",
+            "become",
+            "even",
+            "much",
+            "far",
+            "a",
+            "bit",
+            "hands",
+            "feet",
+            "fingers",
+            "toes",
+            "legs",
+            "face",
+            "lips",
+            "mouth",
+            "skin",
+            "arm",
+            "arms"
+          ],
+          "nextWords": [
+            "than",
+            "and",
+            "after",
+            "from",
+            "by",
+            "as",
+            "in",
+            "with",
+            "the"
+          ],
+          "ipa": "ˈnʌmər",
+          "example": "hands grew number"
+        }
+      ]
+    },
+    {
+      "word": "primer",
+      "defaultIpa": "ˈprɪmər",
+      "rules": [
+        {
+          "prevWords": [
+            "coat",
+            "coats",
+            "apply",
+            "applying",
+            "white",
+            "gray",
+            "grey",
+            "paint",
+            "metal",
+            "wood",
+            "wall",
+            "drywall",
+            "bonding",
+            "etching",
+            "rust",
+            "pcr",
+            "dna",
+            "rna",
+            "forward",
+            "reverse"
+          ],
+          "nextWords": [
+            "before",
+            "on",
+            "and",
+            "layer",
+            "layers",
+            "coat",
+            "coats",
+            "first",
+            "paint",
+            "paints",
+            "surface",
+            "binding",
+            "pair",
+            "pairs",
+            "sequence",
+            "sequences",
+            "design",
+            "tube"
+          ],
+          "ipa": "ˈpraɪmər",
+          "example": "coat of primer"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "basic",
+            "short",
+            "quick",
+            "introductory",
+            "beginner",
+            "beginners",
+            "handy",
+            "good",
+            "great",
+            "reading"
+          ],
+          "nextWords": [
+            "on",
+            "for",
+            "to",
+            "in"
+          ],
+          "ipa": "ˈprɪmər",
+          "example": "a quick primer"
+        }
+      ]
+    },
+    {
+      "word": "putting",
+      "defaultIpa": "ˈpʊtɪŋ",
+      "rules": [
+        {
+          "nextWords": [
+            "green",
+            "greens",
+            "stroke",
+            "strokes",
+            "mat",
+            "mats",
+            "lesson",
+            "lessons",
+            "practice",
+            "game",
+            "stats",
+            "coach",
+            "tip",
+            "tips",
+            "grip",
+            "line",
+            "drill",
+            "drills",
+            "average",
+            "club",
+            "clubs"
+          ],
+          "ipa": "ˈpʌtɪŋ",
+          "example": "putting green"
+        }
+      ]
+    },
+    {
+      "word": "rebel",
+      "defaultIpa": "ˈrɛbəl",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "might",
+            "may",
+            "did",
+            "didn't",
+            "don't",
+            "they",
+            "we",
+            "citizens",
+            "workers",
+            "students",
+            "troops",
+            "soldiers"
+          ],
+          "nextWords": [
+            "against",
+            "and",
+            "if",
+            "when",
+            "over",
+            "in"
+          ],
+          "ipa": "rɪˈbɛl",
+          "example": "rebel against rules"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "young",
+            "armed",
+            "local",
+            "teen",
+            "famous",
+            "star",
+            "wars",
+            "alliance"
+          ],
+          "ipa": "ˈrɛbəl",
+          "example": "a rebel alliance"
+        }
+      ]
+    },
+    {
+      "word": "recount",
+      "defaultIpa": "ˈriːkaʊnt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "she",
+            "he",
+            "they",
+            "i",
+            "we",
+            "began",
+            "begins",
+            "begin",
+            "started"
+          ],
+          "nextWords": [
+            "the",
+            "his",
+            "her",
+            "their",
+            "my",
+            "our",
+            "how",
+            "what",
+            "stories",
+            "story",
+            "tale",
+            "tales",
+            "events",
+            "memories",
+            "details",
+            "experience",
+            "experiences"
+          ],
+          "ipa": "rɪˈkaʊnt",
+          "example": "recount the story"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "full",
+            "manual",
+            "official",
+            "vote",
+            "votes",
+            "election",
+            "ballot",
+            "ballots",
+            "ordered",
+            "demanded",
+            "requested"
+          ],
+          "ipa": "ˈriːkaʊnt",
+          "example": "a vote recount"
+        }
+      ]
+    },
+    {
+      "word": "refill",
+      "defaultIpa": "ˈriːfɪl",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "please",
+            "need",
+            "needs",
+            "go",
+            "let"
+          ],
+          "nextWords": [
+            "it",
+            "my",
+            "your",
+            "his",
+            "her",
+            "the",
+            "a",
+            "this",
+            "that",
+            "cup",
+            "cups",
+            "glass",
+            "bottle",
+            "bottles",
+            "mug",
+            "tank",
+            "pen",
+            "prescription",
+            "prescriptions",
+            "cartridge",
+            "tray"
+          ],
+          "ipa": "riːˈfɪl",
+          "example": "refill the bottle"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "free",
+            "quick",
+            "coffee",
+            "water",
+            "drink",
+            "soda",
+            "pen",
+            "ink",
+            "prescription",
+            "auto"
+          ],
+          "ipa": "ˈriːfɪl",
+          "example": "a free refill"
+        }
+      ]
+    },
+    {
+      "word": "refund",
+      "defaultIpa": "ˈriːfʌnd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "must",
+            "should",
+            "please",
+            "we",
+            "they",
+            "agree",
+            "agreed",
+            "promptly"
+          ],
+          "nextWords": [
+            "your",
+            "my",
+            "his",
+            "her",
+            "their",
+            "the",
+            "a",
+            "all",
+            "every",
+            "full",
+            "money",
+            "payment",
+            "payments",
+            "fees",
+            "fee",
+            "ticket",
+            "tickets",
+            "order",
+            "orders",
+            "amount",
+            "deposit",
+            "balance",
+            "cost",
+            "price",
+            "it",
+            "you",
+            "me",
+            "us",
+            "him",
+            "her",
+            "them"
+          ],
+          "ipa": "rɪˈfʌnd",
+          "example": "refund your money"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "full",
+            "partial",
+            "tax",
+            "cash",
+            "instant",
+            "automatic",
+            "claim",
+            "get",
+            "got",
+            "receive",
+            "received",
+            "issued",
+            "request",
+            "requested"
+          ],
+          "ipa": "ˈriːfʌnd",
+          "example": "a full refund"
+        }
+      ]
+    },
+    {
+      "word": "reject",
+      "defaultIpa": "rɪˈdʒɛkt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "factory",
+            "quality",
+            "school",
+            "medical",
+            "transplant"
+          ],
+          "nextWords": [
+            "pile",
+            "bin",
+            "list",
+            "rate",
+            "rates",
+            "item",
+            "items",
+            "part",
+            "parts",
+            "batch",
+            "stamp",
+            "stamped",
+            "shop",
+            "sale"
+          ],
+          "ipa": "ˈriːdʒɛkt",
+          "example": "the reject pile"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "did",
+            "does",
+            "may",
+            "might",
+            "flatly",
+            "strongly",
+            "firmly"
+          ],
+          "ipa": "rɪˈdʒɛkt",
+          "example": "reject the offer"
+        }
+      ]
+    },
+    {
+      "word": "relay",
+      "defaultIpa": "ˈriːleɪ",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "please",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "this",
+            "that",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "message",
+            "messages",
+            "information",
+            "info",
+            "news",
+            "details",
+            "signal",
+            "signals",
+            "data",
+            "it",
+            "them",
+            "to"
+          ],
+          "ipa": "rɪˈleɪ",
+          "example": "relay the message"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "4x100",
+            "4x400",
+            "torch",
+            "team",
+            "swim",
+            "swimming",
+            "track",
+            "radio",
+            "wireless",
+            "electric",
+            "power",
+            "solid"
+          ],
+          "nextWords": [
+            "race",
+            "races",
+            "team",
+            "teams",
+            "runner",
+            "runners",
+            "baton",
+            "station",
+            "tower",
+            "switch",
+            "box",
+            "circuit",
+            "node",
+            "server"
+          ],
+          "ipa": "ˈriːleɪ",
+          "example": "relay race"
+        }
+      ]
+    },
+    {
+      "word": "reprint",
+      "defaultIpa": "ˈriːprɪnt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "decided",
+            "decide",
+            "agreed",
+            "agree",
+            "plan",
+            "plans",
+            "planned"
+          ],
+          "nextWords": [
+            "the",
+            "this",
+            "that",
+            "it",
+            "a",
+            "an",
+            "my",
+            "your",
+            "his",
+            "her",
+            "book",
+            "books",
+            "article",
+            "articles",
+            "edition",
+            "copy",
+            "copies",
+            "ticket",
+            "tickets",
+            "receipt",
+            "receipts",
+            "form",
+            "forms"
+          ],
+          "ipa": "riːˈprɪnt",
+          "example": "reprint the book"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "new",
+            "fresh",
+            "later",
+            "modern",
+            "exact",
+            "cheap",
+            "paperback",
+            "limited"
+          ],
+          "ipa": "ˈriːprɪnt",
+          "example": "a new reprint"
+        }
+      ]
+    },
+    {
+      "word": "research",
+      "defaultIpa": "ˈriːsɜːrtʃ",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "need",
+            "needs",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "it",
+            "this",
+            "that",
+            "the",
+            "a",
+            "an",
+            "more",
+            "further",
+            "deeper",
+            "options",
+            "topics",
+            "topic",
+            "companies",
+            "schools",
+            "prices",
+            "flights",
+            "hotels",
+            "before",
+            "thoroughly"
+          ],
+          "ipa": "rɪˈsɜːrtʃ",
+          "example": "research the topic"
+        },
+        {
+          "prevWords": [
+            "in",
+            "of",
+            "medical",
+            "scientific",
+            "clinical",
+            "academic",
+            "market",
+            "basic",
+            "applied",
+            "new",
+            "recent",
+            "latest",
+            "further",
+            "more",
+            "original",
+            "cancer",
+            "ai"
+          ],
+          "ipa": "ˈriːsɜːrtʃ",
+          "example": "scientific research"
+        }
+      ]
+    },
+    {
+      "word": "rewrite",
+      "defaultIpa": "riːˈraɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "major",
+            "complete",
+            "full",
+            "quick",
+            "total",
+            "minor",
+            "final",
+            "draft",
+            "script"
+          ],
+          "nextWords": [
+            "of",
+            "is",
+            "was",
+            "needed",
+            "required",
+            "in",
+            "to",
+            "for",
+            "and"
+          ],
+          "ipa": "ˈriːraɪt",
+          "example": "a major rewrite"
+        },
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "have",
+            "has",
+            "had"
+          ],
+          "ipa": "riːˈraɪt",
+          "example": "rewrite the code"
+        }
+      ]
+    },
+    {
+      "word": "second",
+      "defaultIpa": "ˈsɛkənd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "i",
+            "we",
+            "they",
+            "who",
+            "please"
+          ],
+          "nextWords": [
+            "the",
+            "that",
+            "this",
+            "his",
+            "her",
+            "your",
+            "my",
+            "motion",
+            "nomination",
+            "proposal",
+            "amendment"
+          ],
+          "ipa": "sɪˈkɒnd",
+          "example": "second the motion"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "one",
+            "two",
+            "three",
+            "first",
+            "every",
+            "half",
+            "per",
+            "split"
+          ],
+          "ipa": "ˈsɛkənd",
+          "example": "one second"
+        }
+      ]
+    },
+    {
+      "word": "sewer",
+      "defaultIpa": "ˈsuːər",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "skilled",
+            "expert",
+            "master",
+            "hand",
+            "home",
+            "avid"
+          ],
+          "nextWords": [
+            "who",
+            "of",
+            "quilter",
+            "knitter",
+            "tailor",
+            "uses",
+            "with",
+            "and",
+            "stitches",
+            "sews",
+            "sewing"
+          ],
+          "ipa": "ˈsoʊər",
+          "example": "a skilled sewer"
+        },
+        {
+          "prevWords": [
+            "the",
+            "a",
+            "city",
+            "storm",
+            "main",
+            "open",
+            "underground",
+            "blocked",
+            "clogged",
+            "broken",
+            "raw"
+          ],
+          "nextWords": [
+            "system",
+            "line",
+            "lines",
+            "pipe",
+            "pipes",
+            "drain",
+            "drains",
+            "rat",
+            "rats",
+            "gas",
+            "grate",
+            "manhole",
+            "water",
+            "overflow"
+          ],
+          "ipa": "ˈsuːər",
+          "example": "sewer line"
+        }
+      ]
+    },
+    {
+      "word": "shower",
+      "defaultIpa": "ˈʃaʊər",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "hot",
+            "cold",
+            "warm",
+            "quick",
+            "long",
+            "rain",
+            "meteor",
+            "baby",
+            "bridal",
+            "solar"
+          ],
+          "ipa": "ˈʃaʊər",
+          "example": "a hot shower"
+        }
+      ]
+    },
+    {
+      "word": "slough",
+      "defaultIpa": "slʌf",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "muddy",
+            "tidal",
+            "backwater",
+            "swampy",
+            "shallow",
+            "grassy",
+            "marshy",
+            "delta"
+          ],
+          "nextWords": [
+            "and",
+            "of",
+            "in",
+            "near",
+            "where",
+            "along",
+            "area",
+            "water",
+            "waters",
+            "is",
+            "was"
+          ],
+          "ipa": "sluː",
+          "example": "a tidal slough"
+        },
+        {
+          "nextWords": [
+            "off",
+            "away",
+            "dead",
+            "skin",
+            "cells",
+            "shed"
+          ],
+          "ipa": "slʌf",
+          "example": "slough off dead skin"
+        }
+      ]
+    },
+    {
+      "word": "supply",
+      "defaultIpa": "səˈplaɪ",
+      "rules": []
+    },
+    {
+      "word": "survey",
+      "defaultIpa": "ˈsɜːrveɪ",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "land",
+            "area",
+            "site",
+            "room",
+            "crowd",
+            "scene",
+            "horizon",
+            "damage",
+            "market",
+            "voters",
+            "customers",
+            "users",
+            "students",
+            "employees",
+            "staff",
+            "people",
+            "them",
+            "us"
+          ],
+          "ipa": "sərˈveɪ",
+          "example": "survey the site"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "new",
+            "recent",
+            "national",
+            "annual",
+            "online",
+            "quick",
+            "short",
+            "latest",
+            "official",
+            "field",
+            "market",
+            "customer",
+            "user",
+            "employee",
+            "health"
+          ],
+          "ipa": "ˈsɜːrveɪ",
+          "example": "a recent survey"
+        }
+      ]
+    },
+    {
+      "word": "suspect",
+      "defaultIpa": "ˈsʌspɛkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "i",
+            "we",
+            "they",
+            "he",
+            "she",
+            "police",
+            "officials",
+            "experts",
+            "doctors",
+            "analysts",
+            "strongly",
+            "never",
+            "always"
+          ],
+          "nextWords": [
+            "that",
+            "a",
+            "an",
+            "the",
+            "him",
+            "her",
+            "them",
+            "it",
+            "this",
+            "me",
+            "us",
+            "you",
+            "nothing",
+            "something",
+            "foul",
+            "fraud",
+            "error",
+            "cancer",
+            "covid"
+          ],
+          "ipa": "səˈspɛkt",
+          "example": "I suspect fraud"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "prime",
+            "main",
+            "chief",
+            "key",
+            "lone",
+            "armed",
+            "primary",
+            "possible",
+            "leading",
+            "male",
+            "female",
+            "only",
+            "murder",
+            "crime",
+            "arrested",
+            "wanted"
+          ],
+          "ipa": "ˈsʌspɛkt",
+          "example": "the prime suspect"
+        }
+      ]
+    },
+    {
+      "word": "transfer",
+      "defaultIpa": "ˈtrænsfɜːr",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "may",
+            "might",
+            "please",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "it",
+            "them",
+            "funds",
+            "money",
+            "cash",
+            "data",
+            "files",
+            "file",
+            "ownership",
+            "rights",
+            "title",
+            "power",
+            "control",
+            "knowledge",
+            "skills",
+            "credits",
+            "balance",
+            "call",
+            "calls",
+            "you",
+            "me",
+            "him",
+            "her",
+            "us",
+            "the",
+            "a",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their"
+          ],
+          "ipa": "trænsˈfɜːr",
+          "example": "transfer funds"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "bank",
+            "wire",
+            "file",
+            "data",
+            "heat",
+            "energy",
+            "job",
+            "school",
+            "airport",
+            "bus",
+            "rail",
+            "direct",
+            "instant",
+            "free",
+            "quick",
+            "power",
+            "technology",
+            "gene"
+          ],
+          "ipa": "ˈtrænsfɜːr",
+          "example": "a bank transfer"
+        }
+      ]
+    },
+    {
+      "word": "transplant",
+      "defaultIpa": "ˈtrænsplænt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "may",
+            "might",
+            "surgeons",
+            "doctors",
+            "gardeners"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "organs",
+            "organ",
+            "tissue",
+            "cells",
+            "stem",
+            "hair",
+            "seedlings",
+            "plants",
+            "trees",
+            "roses",
+            "tomatoes",
+            "into",
+            "to",
+            "from"
+          ],
+          "ipa": "trænsˈplænt",
+          "example": "transplant seedlings"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "heart",
+            "liver",
+            "kidney",
+            "lung",
+            "organ",
+            "cornea",
+            "bone",
+            "marrow",
+            "stem",
+            "cell",
+            "hair",
+            "life",
+            "saving",
+            "successful",
+            "failed"
+          ],
+          "nextWords": [
+            "patient",
+            "patients",
+            "surgery",
+            "recipient",
+            "recipients",
+            "center",
+            "centre",
+            "unit",
+            "ward",
+            "list",
+            "waiting",
+            "donor",
+            "donors",
+            "team",
+            "rejection",
+            "operation",
+            "is",
+            "was",
+            "and"
+          ],
+          "ipa": "ˈtrænsplænt",
+          "example": "a kidney transplant"
+        }
+      ]
+    },
+    {
+      "word": "transport",
+      "defaultIpa": "ˈtrænspɔːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "used",
+            "use"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "goods",
+            "cargo",
+            "freight",
+            "oil",
+            "gas",
+            "water",
+            "food",
+            "people",
+            "passengers",
+            "troops",
+            "soldiers",
+            "equipment",
+            "supplies",
+            "materials",
+            "waste",
+            "patients",
+            "prisoners",
+            "across",
+            "from",
+            "to",
+            "by"
+          ],
+          "ipa": "trænsˈpɔːrt",
+          "example": "transport goods"
+        },
+        {
+          "prevWords": [
+            "public",
+            "air",
+            "rail",
+            "road",
+            "sea",
+            "marine",
+            "water",
+            "mass",
+            "urban",
+            "local",
+            "rapid",
+            "active",
+            "passive",
+            "membrane",
+            "electron",
+            "ion",
+            "mode",
+            "modes",
+            "system",
+            "systems",
+            "sector",
+            "network",
+            "ministry",
+            "minister",
+            "department",
+            "cost",
+            "costs",
+            "link",
+            "links",
+            "hub"
+          ],
+          "ipa": "ˈtrænspɔːrt",
+          "example": "public transport"
+        }
+      ]
+    },
+    {
+      "word": "unionized",
+      "defaultIpa": "ˈjuːnjənaɪzd",
+      "rules": [
+        {
+          "prevWords": [
+            "an",
+            "non",
+            "chemical",
+            "weak",
+            "acid",
+            "acids",
+            "base",
+            "bases",
+            "form",
+            "forms",
+            "state",
+            "molecule",
+            "molecules",
+            "species",
+            "drug",
+            "drugs",
+            "compound",
+            "compounds",
+            "gas",
+            "atoms",
+            "atom",
+            "fraction",
+            "part"
+          ],
+          "nextWords": [
+            "form",
+            "forms",
+            "state",
+            "acid",
+            "acids",
+            "base",
+            "bases",
+            "drug",
+            "drugs",
+            "molecule",
+            "molecules",
+            "species",
+            "atom",
+            "atoms",
+            "gas",
+            "hydrogen"
+          ],
+          "ipa": "ʌnˈaɪənaɪzd",
+          "example": "unionized molecule"
+        }
+      ]
+    },
+    {
+      "word": "upset",
+      "defaultIpa": "ʌpˈsɛt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "huge",
+            "big",
+            "major",
+            "shock",
+            "stunning",
+            "surprise",
+            "minor",
+            "stomach",
+            "digestive",
+            "tummy"
+          ],
+          "nextWords": [
+            "victory",
+            "win",
+            "over",
+            "of",
+            "in",
+            "loss",
+            "defeat",
+            "is",
+            "was",
+            "for"
+          ],
+          "ipa": "ˈʌpsɛt",
+          "example": "a shock upset"
+        },
+        {
+          "prevWords": [
+            "so",
+            "very",
+            "quite",
+            "too",
+            "really",
+            "deeply",
+            "visibly",
+            "clearly",
+            "feel",
+            "feels",
+            "felt",
+            "got",
+            "get",
+            "getting",
+            "seems",
+            "seemed",
+            "look",
+            "looks",
+            "looked",
+            "were",
+            "was",
+            "are",
+            "is",
+            "am",
+            "don't",
+            "to",
+            "will",
+            "would",
+            "might"
+          ],
+          "ipa": "ʌpˈsɛt",
+          "example": "very upset"
+        }
+      ]
+    },
+    {
+      "word": "abstract",
+      "defaultIpa": "ˈæbstrækt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "we",
+            "they"
+          ],
+          "nextWords": [
+            "away",
+            "from",
+            "the",
+            "a",
+            "an",
+            "data",
+            "concepts",
+            "details"
+          ],
+          "ipa": "æbˈstrækt",
+          "example": "abstract away details"
+        },
+        {
+          "prevWords": [
+            "an",
+            "the",
+            "very",
+            "pure",
+            "more",
+            "highly",
+            "too"
+          ],
+          "ipa": "ˈæbstrækt",
+          "example": "an abstract idea"
+        }
+      ]
+    },
+    {
+      "word": "accent",
+      "defaultIpa": "ˈæksɛnt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "helps",
+            "help"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "his",
+            "her",
+            "your",
+            "my",
+            "our",
+            "their",
+            "color",
+            "colour",
+            "wall",
+            "note",
+            "notes",
+            "this",
+            "that",
+            "it"
+          ],
+          "ipa": "ækˈsɛnt",
+          "example": "accent the syllable"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "strong",
+            "heavy",
+            "thick",
+            "slight",
+            "soft",
+            "british",
+            "american",
+            "indian",
+            "french",
+            "irish",
+            "scottish",
+            "foreign",
+            "local",
+            "regional"
+          ],
+          "ipa": "ˈæksɛnt",
+          "example": "a strong accent"
+        }
+      ]
+    },
+    {
+      "word": "address",
+      "defaultIpa": "ˈædrɛs",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "may",
+            "might",
+            "did",
+            "does",
+            "help",
+            "helps",
+            "helped",
+            "fail",
+            "failed",
+            "need",
+            "needs"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "this",
+            "that",
+            "these",
+            "those",
+            "all",
+            "key",
+            "urgent",
+            "core",
+            "real",
+            "public",
+            "nation",
+            "crowd",
+            "audience",
+            "issue",
+            "issues",
+            "problem",
+            "problems",
+            "concern",
+            "concerns",
+            "question",
+            "questions",
+            "matter",
+            "needs",
+            "gaps",
+            "gap",
+            "him",
+            "her",
+            "them",
+            "you",
+            "me",
+            "us",
+            "it"
+          ],
+          "ipa": "əˈdrɛs",
+          "example": "address the issue"
+        },
+        {
+          "prevWords": [
+            "an",
+            "the",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "new",
+            "old",
+            "home",
+            "work",
+            "email",
+            "ip",
+            "web",
+            "url",
+            "street",
+            "mailing",
+            "shipping",
+            "billing",
+            "postal",
+            "return",
+            "mac",
+            "delivery",
+            "exact",
+            "full"
+          ],
+          "ipa": "ˈædrɛs",
+          "example": "home address"
+        }
+      ]
+    },
+    {
+      "word": "affect",
+      "defaultIpa": "əˈfɛkt",
+      "rules": [
+        {
+          "prevWords": [
+            "flat",
+            "blunted",
+            "positive",
+            "negative",
+            "warm",
+            "cold",
+            "restricted",
+            "inappropriate",
+            "depressed",
+            "anxious",
+            "patient's",
+            "patients"
+          ],
+          "nextWords": [
+            "and",
+            "in",
+            "with",
+            "is",
+            "was",
+            "on",
+            "or",
+            "."
+          ],
+          "ipa": "ˈæfɛkt",
+          "example": "flat affect"
+        }
+      ]
+    },
+    {
+      "word": "agape",
+      "defaultIpa": "əˈɡeɪp",
+      "rules": [
+        {
+          "prevWords": [
+            "christian",
+            "early",
+            "feast",
+            "of",
+            "the",
+            "an"
+          ],
+          "nextWords": [
+            "feast",
+            "meal",
+            "love",
+            "supper"
+          ],
+          "ipa": "ˈɑːɡəpeɪ",
+          "example": "agape love"
+        }
+      ]
+    },
+    {
+      "word": "ally",
+      "defaultIpa": "ˈælaɪ",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "decided",
+            "decide",
+            "chose",
+            "choose"
+          ],
+          "nextWords": [
+            "with",
+            "against",
+            "themselves",
+            "himself",
+            "herself",
+            "ourselves"
+          ],
+          "ipa": "əˈlaɪ",
+          "example": "ally with partners"
+        },
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "close",
+            "closest",
+            "key",
+            "trusted",
+            "strong",
+            "loyal",
+            "key",
+            "staunch",
+            "strategic",
+            "western",
+            "nato",
+            "natural",
+            "oldest",
+            "new",
+            "valuable"
+          ],
+          "ipa": "ˈælaɪ",
+          "example": "a close ally"
+        }
+      ]
+    },
+    {
+      "word": "annex",
+      "defaultIpa": "ˈænɛks",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "tried",
+            "try",
+            "sought",
+            "seek",
+            "plans",
+            "planned",
+            "refused"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "territory",
+            "land",
+            "region",
+            "province",
+            "island",
+            "peninsula",
+            "part",
+            "parts",
+            "city",
+            "cities"
+          ],
+          "ipa": "əˈnɛks",
+          "example": "annex the territory"
+        },
+        {
+          "prevWords": [
+            "the",
+            "an",
+            "new",
+            "east",
+            "west",
+            "north",
+            "south",
+            "building",
+            "library",
+            "hospital",
+            "hotel",
+            "kitchen"
+          ],
+          "ipa": "ˈænɛks",
+          "example": "the east annex"
+        }
+      ]
+    },
+    {
+      "word": "appropriate",
+      "defaultIpa": "əˈproʊpriɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "did",
+            "may",
+            "might",
+            "illegally",
+            "improperly",
+            "forcibly"
+          ],
+          "nextWords": [
+            "funds",
+            "money",
+            "land",
+            "public",
+            "private",
+            "resources",
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "their",
+            "his",
+            "her",
+            "our"
+          ],
+          "ipa": "əˈproʊprieɪt",
+          "example": "appropriate funds"
+        }
+      ]
+    },
+    {
+      "word": "articulate",
+      "defaultIpa": "ɑːrˈtɪkjʊlɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "clearly",
+            "better",
+            "unable",
+            "struggled"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "his",
+            "her",
+            "my",
+            "your",
+            "our",
+            "their",
+            "vision",
+            "goal",
+            "goals",
+            "ideas",
+            "idea",
+            "thoughts",
+            "feelings",
+            "concerns",
+            "needs",
+            "views",
+            "plan",
+            "case",
+            "position",
+            "what",
+            "why",
+            "how"
+          ],
+          "ipa": "ɑːrˈtɪkjʊleɪt",
+          "example": "articulate the vision"
+        }
+      ]
+    },
+    {
+      "word": "attribute",
+      "defaultIpa": "ˈætrɪbjuːt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "often",
+            "usually",
+            "generally",
+            "largely",
+            "widely",
+            "mistakenly",
+            "wrongly",
+            "directly",
+            "mostly",
+            "we",
+            "they",
+            "experts",
+            "scientists",
+            "doctors",
+            "researchers"
+          ],
+          "nextWords": [
+            "it",
+            "this",
+            "that",
+            "them",
+            "his",
+            "her",
+            "their",
+            "its",
+            "the",
+            "a",
+            "success",
+            "failure",
+            "growth",
+            "decline",
+            "rise",
+            "drop",
+            "fall",
+            "loss",
+            "gains",
+            "death",
+            "deaths",
+            "change",
+            "changes",
+            "to"
+          ],
+          "ipa": "əˈtrɪbjuːt",
+          "example": "attribute it to luck"
+        }
+      ]
+    },
+    {
+      "word": "buffet",
+      "defaultIpa": "bəˈfeɪ",
+      "rules": [
+        {
+          "prevWords": [
+            "strong",
+            "high",
+            "winds",
+            "waves",
+            "storms",
+            "storm",
+            "heavy",
+            "turbulence",
+            "will",
+            "can",
+            "could",
+            "to"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "us",
+            "plane",
+            "ship",
+            "boat",
+            "coast",
+            "city",
+            "house",
+            "windows"
+          ],
+          "ipa": "ˈbʌfɪt",
+          "example": "waves buffet the coast"
+        },
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "free",
+            "hot",
+            "cold",
+            "breakfast",
+            "lunch",
+            "dinner",
+            "brunch",
+            "salad",
+            "all-you-can-eat",
+            "hotel",
+            "open"
+          ],
+          "ipa": "bəˈfeɪ",
+          "example": "breakfast buffet"
+        }
+      ]
+    },
+    {
+      "word": "combine",
+      "defaultIpa": "kəmˈbaɪn",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "giant",
+            "huge",
+            "red",
+            "green",
+            "new",
+            "modern",
+            "old",
+            "farm",
+            "harvester"
+          ],
+          "nextWords": [
+            "harvester",
+            "harvesters",
+            "moved",
+            "rolled",
+            "cut",
+            "cuts",
+            "across",
+            "in",
+            "to"
+          ],
+          "ipa": "ˈkɒmbaɪn",
+          "example": "a combine harvester"
+        }
+      ]
+    },
+    {
+      "word": "compact",
+      "defaultIpa": "ˈkɒmpækt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "help",
+            "helps",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "soil",
+            "earth",
+            "ground",
+            "trash",
+            "waste",
+            "snow",
+            "sand",
+            "gravel",
+            "it",
+            "them",
+            "into"
+          ],
+          "ipa": "kəmˈpækt",
+          "example": "compact the soil"
+        }
+      ]
+    },
+    {
+      "word": "compound",
+      "defaultIpa": "ˈkɒmpaʊnd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "may",
+            "might",
+            "only",
+            "further",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "this",
+            "that",
+            "problem",
+            "problems",
+            "issue",
+            "issues",
+            "error",
+            "errors",
+            "risk",
+            "risks",
+            "loss",
+            "losses",
+            "damage",
+            "effect",
+            "effects",
+            "it",
+            "interest",
+            "daily",
+            "monthly",
+            "annually"
+          ],
+          "ipa": "kəmˈpaʊnd",
+          "example": "compound the problem"
+        }
+      ]
+    },
+    {
+      "word": "compress",
+      "defaultIpa": "kəmˈprɛs",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "the",
+            "cold",
+            "hot",
+            "warm",
+            "wet",
+            "damp",
+            "clean",
+            "ice",
+            "apply",
+            "applied",
+            "sterile",
+            "gauze"
+          ],
+          "nextWords": [
+            "on",
+            "to",
+            "for",
+            "over",
+            "the",
+            "can",
+            "may",
+            "will",
+            "is",
+            "was",
+            "helps"
+          ],
+          "ipa": "ˈkɒmprɛs",
+          "example": "a cold compress"
+        }
+      ]
+    },
+    {
+      "word": "conflict",
+      "defaultIpa": "ˈkɒnflɪkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "may",
+            "might",
+            "does",
+            "doesn't",
+            "directly",
+            "often",
+            "sometimes"
+          ],
+          "nextWords": [
+            "with",
+            "over",
+            "against"
+          ],
+          "ipa": "kənˈflɪkt",
+          "example": "conflict with policy"
+        }
+      ]
+    },
+    {
+      "word": "contest",
+      "defaultIpa": "ˈkɒntɛst",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "may",
+            "might",
+            "decided",
+            "decide",
+            "plans",
+            "planned",
+            "refused"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "this",
+            "that",
+            "decision",
+            "verdict",
+            "ruling",
+            "result",
+            "results",
+            "election",
+            "seat",
+            "will",
+            "fine",
+            "charge",
+            "charges",
+            "ticket",
+            "claim",
+            "it"
+          ],
+          "ipa": "kənˈtɛst",
+          "example": "contest the ruling"
+        }
+      ]
+    },
+    {
+      "word": "contrast",
+      "defaultIpa": "ˈkɒntræst",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "sharply",
+            "starkly",
+            "strongly",
+            "clearly",
+            "directly"
+          ],
+          "nextWords": [
+            "with",
+            "this",
+            "that",
+            "it",
+            "them",
+            "the",
+            "a",
+            "an"
+          ],
+          "ipa": "kənˈtræst",
+          "example": "contrast with that"
+        }
+      ]
+    },
+    {
+      "word": "convert",
+      "defaultIpa": "kənˈvɜːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "new",
+            "recent",
+            "early",
+            "devout",
+            "zealous",
+            "recent",
+            "willing",
+            "christian",
+            "muslim",
+            "buddhist"
+          ],
+          "nextWords": [
+            "to",
+            "from",
+            "who",
+            "and",
+            "is",
+            "was"
+          ],
+          "ipa": "ˈkɒnvɜːrt",
+          "example": "a recent convert"
+        }
+      ]
+    },
+    {
+      "word": "convict",
+      "defaultIpa": "kənˈvɪkt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "escaped",
+            "former",
+            "violent",
+            "ex",
+            "convicted"
+          ],
+          "nextWords": [
+            "who",
+            "escaped",
+            "from",
+            "in",
+            "was",
+            "is",
+            "and"
+          ],
+          "ipa": "ˈkɒnvɪkt",
+          "example": "an escaped convict"
+        }
+      ]
+    },
+    {
+      "word": "decrease",
+      "defaultIpa": "dɪˈkriːs",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "sharp",
+            "slight",
+            "small",
+            "big",
+            "huge",
+            "steady",
+            "gradual",
+            "rapid",
+            "steep",
+            "significant",
+            "sudden",
+            "overall",
+            "net",
+            "percent"
+          ],
+          "nextWords": [
+            "in",
+            "of",
+            "from",
+            "to",
+            "by",
+            "is",
+            "was",
+            "and"
+          ],
+          "ipa": "ˈdiːkriːs",
+          "example": "a sharp decrease"
+        }
+      ]
+    },
+    {
+      "word": "defect",
+      "defaultIpa": "ˈdiːfɛkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "did",
+            "decided",
+            "threatened",
+            "tried",
+            "plan",
+            "planned"
+          ],
+          "nextWords": [
+            "to",
+            "from",
+            "to",
+            "and",
+            "during",
+            "in"
+          ],
+          "ipa": "dɪˈfɛkt",
+          "example": "defect to the rival"
+        }
+      ]
+    },
+    {
+      "word": "digest",
+      "defaultIpa": "daɪˈdʒɛst",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "weekly",
+            "daily",
+            "monthly",
+            "annual",
+            "reader's",
+            "readers",
+            "news",
+            "brief",
+            "short",
+            "quick",
+            "email",
+            "morning",
+            "evening"
+          ],
+          "nextWords": [
+            "of",
+            "is",
+            "was",
+            "with",
+            "in",
+            "from",
+            "for",
+            "and",
+            "."
+          ],
+          "ipa": "ˈdaɪdʒɛst",
+          "example": "a weekly digest"
+        }
+      ]
+    },
+    {
+      "word": "discount",
+      "defaultIpa": "ˈdɪskaʊnt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "never",
+            "don't",
+            "cannot",
+            "can't",
+            "not"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "this",
+            "that",
+            "it",
+            "them",
+            "his",
+            "her",
+            "their",
+            "possibility",
+            "idea",
+            "fact",
+            "risk",
+            "impact",
+            "importance",
+            "value",
+            "role",
+            "claims",
+            "claim",
+            "report",
+            "reports",
+            "evidence",
+            "price",
+            "prices",
+            "future",
+            "cash"
+          ],
+          "ipa": "dɪsˈkaʊnt",
+          "example": "discount the risk"
+        }
+      ]
+    },
+    {
+      "word": "elaborate",
+      "defaultIpa": "ɪˈlæbərɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "please",
+            "care",
+            "refused",
+            "declined",
+            "asked",
+            "further"
+          ],
+          "nextWords": [
+            "on",
+            "upon",
+            "further",
+            "more",
+            "this",
+            "that"
+          ],
+          "ipa": "ɪˈlæbəreɪt",
+          "example": "elaborate on that"
+        }
+      ]
+    },
+    {
+      "word": "escort",
+      "defaultIpa": "ˈɛskɔːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "please",
+            "police",
+            "guards",
+            "officers",
+            "soldiers"
+          ],
+          "nextWords": [
+            "him",
+            "her",
+            "them",
+            "me",
+            "us",
+            "you",
+            "the",
+            "a",
+            "an",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "out",
+            "inside",
+            "home",
+            "back",
+            "off",
+            "to"
+          ],
+          "ipa": "ɪˈskɔːrt",
+          "example": "escort them out"
+        }
+      ]
+    },
+    {
+      "word": "export",
+      "defaultIpa": "ˈɛkspɔːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "may",
+            "might",
+            "companies",
+            "countries",
+            "firms",
+            "farmers"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "goods",
+            "oil",
+            "gas",
+            "coal",
+            "rice",
+            "wheat",
+            "tea",
+            "cotton",
+            "steel",
+            "cars",
+            "software",
+            "services",
+            "products",
+            "data",
+            "files",
+            "pdf",
+            "csv",
+            "json",
+            "video",
+            "audio",
+            "image",
+            "images"
+          ],
+          "ipa": "ɪkˈspɔːrt",
+          "example": "export data"
+        }
+      ]
+    },
+    {
+      "word": "extract",
+      "defaultIpa": "ɪkˈstrækt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "vanilla",
+            "almond",
+            "lemon",
+            "peppermint",
+            "herbal",
+            "plant",
+            "green",
+            "tea",
+            "short",
+            "brief",
+            "small",
+            "long"
+          ],
+          "nextWords": [
+            "from",
+            "of",
+            "is",
+            "was",
+            "in",
+            "and",
+            "to",
+            "for"
+          ],
+          "ipa": "ˈɛkstrækt",
+          "example": "vanilla extract"
+        }
+      ]
+    },
+    {
+      "word": "finance",
+      "defaultIpa": "ˈfaɪnæns",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "agree",
+            "agreed",
+            "need",
+            "needs"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "this",
+            "that",
+            "his",
+            "her",
+            "my",
+            "your",
+            "our",
+            "their",
+            "new",
+            "major",
+            "war",
+            "wars",
+            "campaigns",
+            "campaign",
+            "project",
+            "projects",
+            "growth",
+            "expansion",
+            "purchase",
+            "education",
+            "college",
+            "home",
+            "house",
+            "car",
+            "debt",
+            "deficit"
+          ],
+          "ipa": "fəˈnæns",
+          "example": "finance the project"
+        }
+      ]
+    },
+    {
+      "word": "impact",
+      "defaultIpa": "ˈɪmpækt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "may",
+            "might",
+            "does",
+            "doesn't",
+            "directly",
+            "severely",
+            "negatively",
+            "positively",
+            "deeply",
+            "greatly",
+            "heavily"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "us",
+            "me",
+            "you",
+            "his",
+            "her",
+            "my",
+            "your",
+            "our",
+            "their",
+            "on",
+            "people",
+            "lives",
+            "health",
+            "sales",
+            "growth",
+            "business",
+            "market",
+            "markets",
+            "economy",
+            "climate",
+            "environment",
+            "prices",
+            "costs",
+            "quality",
+            "performance",
+            "scores"
+          ],
+          "ipa": "ɪmˈpækt",
+          "example": "will impact sales"
+        }
+      ]
+    },
+    {
+      "word": "import",
+      "defaultIpa": "ˈɪmpɔːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "may",
+            "might",
+            "companies",
+            "countries",
+            "firms"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "goods",
+            "oil",
+            "gas",
+            "coal",
+            "food",
+            "cars",
+            "parts",
+            "data",
+            "files",
+            "file",
+            "csv",
+            "json",
+            "pdf",
+            "text",
+            "photos",
+            "images",
+            "notes",
+            "contacts",
+            "settings"
+          ],
+          "ipa": "ɪmˈpɔːrt",
+          "example": "import the file"
+        }
+      ]
+    },
+    {
+      "word": "increase",
+      "defaultIpa": "ɪnˈkriːs",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "sharp",
+            "slight",
+            "small",
+            "big",
+            "huge",
+            "steady",
+            "gradual",
+            "rapid",
+            "steep",
+            "significant",
+            "sudden",
+            "overall",
+            "net",
+            "percent",
+            "price",
+            "tax",
+            "rate",
+            "salary",
+            "pay",
+            "wage"
+          ],
+          "nextWords": [
+            "in",
+            "of",
+            "from",
+            "to",
+            "by",
+            "is",
+            "was",
+            "and"
+          ],
+          "ipa": "ˈɪŋkriːs",
+          "example": "a sharp increase"
+        }
+      ]
+    },
+    {
+      "word": "insert",
+      "defaultIpa": "ɪnˈsɜːrt",
+      "rules": [
+        {
+          "prevWords": [
+            "a",
+            "an",
+            "the",
+            "small",
+            "plastic",
+            "metal",
+            "rubber",
+            "foam",
+            "removable",
+            "page",
+            "glossy",
+            "paid",
+            "newspaper"
+          ],
+          "nextWords": [
+            "into",
+            "in",
+            "is",
+            "was",
+            "and",
+            "for",
+            "card",
+            "cards",
+            "sheet",
+            "sheets"
+          ],
+          "ipa": "ˈɪnsɜːrt",
+          "example": "a glossy insert"
+        }
+      ]
+    },
+    {
+      "word": "insult",
+      "defaultIpa": "ˈɪnsʌlt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "never",
+            "didn't",
+            "don't",
+            "meant",
+            "mean"
+          ],
+          "nextWords": [
+            "him",
+            "her",
+            "them",
+            "me",
+            "us",
+            "you",
+            "the",
+            "a",
+            "an",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "people",
+            "intelligence",
+            "voters"
+          ],
+          "ipa": "ɪnˈsʌlt",
+          "example": "insult him"
+        }
+      ]
+    },
+    {
+      "word": "intimate",
+      "defaultIpa": "ˈɪntɪmɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "would",
+            "did",
+            "tried",
+            "try",
+            "seems",
+            "seemed"
+          ],
+          "nextWords": [
+            "that",
+            "to",
+            "this",
+            "something",
+            "nothing",
+            "his",
+            "her"
+          ],
+          "ipa": "ˈɪntɪmeɪt",
+          "example": "intimate that he knew"
+        }
+      ]
+    },
+    {
+      "word": "objection",
+      "defaultIpa": "əbˈdʒɛkʃən",
+      "rules": []
+    },
+    {
+      "word": "overflow",
+      "defaultIpa": "ˌoʊvərˈfloʊ",
+      "rules": [
+        {
+          "prevWords": [
+            "an",
+            "the",
+            "parking",
+            "memory",
+            "buffer",
+            "integer",
+            "stack",
+            "river",
+            "water",
+            "storm",
+            "crowd"
+          ],
+          "nextWords": [
+            "crowd",
+            "crowds",
+            "lot",
+            "lots",
+            "error",
+            "errors",
+            "exception",
+            "exceptions",
+            "pipe",
+            "pipes",
+            "drain",
+            "tank",
+            "room",
+            "parking",
+            "area",
+            "is",
+            "was",
+            "and"
+          ],
+          "ipa": "ˈoʊvərfloʊ",
+          "example": "stack overflow"
+        }
+      ]
+    },
+    {
+      "word": "perfect",
+      "defaultIpa": "ˈpɜːrfɪkt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must",
+            "help",
+            "helps",
+            "helped",
+            "worked",
+            "spent",
+            "years",
+            "trying"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "his",
+            "her",
+            "my",
+            "your",
+            "our",
+            "their",
+            "this",
+            "that",
+            "craft",
+            "skill",
+            "skills",
+            "art",
+            "technique",
+            "recipe",
+            "formula",
+            "game",
+            "pitch",
+            "design",
+            "swing",
+            "method",
+            "process",
+            "system"
+          ],
+          "ipa": "pərˈfɛkt",
+          "example": "perfect the craft"
+        }
+      ]
+    },
+    {
+      "word": "progress",
+      "defaultIpa": "ˈprɒɡrɛs",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "may",
+            "might",
+            "did",
+            "does",
+            "slowly",
+            "quickly",
+            "steadily"
+          ],
+          "nextWords": [
+            "to",
+            "into",
+            "through",
+            "from",
+            "beyond",
+            "past",
+            "further",
+            "toward",
+            "towards",
+            "slowly",
+            "quickly",
+            "steadily"
+          ],
+          "ipa": "prəˈɡrɛs",
+          "example": "progress to the next"
+        }
+      ]
+    },
+    {
+      "word": "protest",
+      "defaultIpa": "ˈproʊtɛst",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "did",
+            "began",
+            "begin",
+            "started",
+            "plan",
+            "planned"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "this",
+            "that",
+            "against",
+            "over",
+            "about",
+            "new",
+            "war",
+            "bill",
+            "law",
+            "policy",
+            "decision",
+            "cuts",
+            "taxes",
+            "prices",
+            "vote",
+            "election",
+            "rule",
+            "rules"
+          ],
+          "ipa": "prəˈtɛst",
+          "example": "protest against the bill"
+        }
+      ]
+    },
+    {
+      "word": "recess",
+      "defaultIpa": "ˈriːsɛs",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "court",
+            "senate",
+            "house",
+            "congress",
+            "parliament",
+            "judge"
+          ],
+          "nextWords": [
+            "until",
+            "for",
+            "now",
+            "at",
+            "the",
+            "session",
+            "hearing"
+          ],
+          "ipa": "rɪˈsɛs",
+          "example": "court will recess"
+        }
+      ]
+    },
+    {
+      "word": "segment",
+      "defaultIpa": "ˈsɛɡmənt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "must",
+            "we",
+            "they",
+            "marketers"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "customers",
+            "users",
+            "market",
+            "markets",
+            "audience",
+            "data",
+            "image",
+            "images",
+            "audio",
+            "video",
+            "text",
+            "network",
+            "traffic",
+            "into",
+            "by"
+          ],
+          "ipa": "sɛɡˈmɛnt",
+          "example": "segment the market"
+        }
+      ]
+    },
+    {
+      "word": "subordinate",
+      "defaultIpa": "səˈbɔːrdɪnɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "must"
+          ],
+          "nextWords": [
+            "his",
+            "her",
+            "their",
+            "my",
+            "your",
+            "our",
+            "personal",
+            "individual",
+            "all",
+            "everything",
+            "needs",
+            "interests",
+            "desires",
+            "to"
+          ],
+          "ipa": "səˈbɔːrdɪneɪt",
+          "example": "subordinate personal needs"
+        }
+      ]
+    },
+    {
+      "word": "supplement",
+      "defaultIpa": "ˈsʌplɪmənt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "should",
+            "helps",
+            "help",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "his",
+            "her",
+            "my",
+            "your",
+            "our",
+            "their",
+            "income",
+            "diet",
+            "diets",
+            "meals",
+            "revenue",
+            "funding",
+            "funds",
+            "data",
+            "it",
+            "them",
+            "with"
+          ],
+          "ipa": "ˈsʌplɪmɛnt",
+          "example": "supplement income"
+        }
+      ]
+    },
+    {
+      "word": "torment",
+      "defaultIpa": "ˈtɔːrmɛnt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "would",
+            "did",
+            "kept",
+            "keep",
+            "keeps",
+            "continue",
+            "continues"
+          ],
+          "nextWords": [
+            "him",
+            "her",
+            "them",
+            "me",
+            "us",
+            "you",
+            "the",
+            "a",
+            "an",
+            "my",
+            "his",
+            "her",
+            "our",
+            "their"
+          ],
+          "ipa": "tɔːrˈmɛnt",
+          "example": "torment him"
+        }
+      ]
+    },
+    {
+      "word": "update",
+      "defaultIpa": "ˈʌpdeɪt",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "please",
+            "need",
+            "needs",
+            "help",
+            "helps",
+            "helped"
+          ],
+          "nextWords": [
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "this",
+            "that",
+            "you",
+            "me",
+            "us",
+            "him",
+            "her",
+            "app",
+            "apps",
+            "software",
+            "system",
+            "phone",
+            "device",
+            "browser",
+            "driver",
+            "drivers",
+            "firmware",
+            "file",
+            "files",
+            "list",
+            "page",
+            "profile",
+            "password",
+            "address",
+            "info",
+            "status",
+            "settings",
+            "records",
+            "record",
+            "database"
+          ],
+          "ipa": "ʌpˈdeɪt",
+          "example": "update the app"
+        }
+      ]
+    },
+    {
+      "word": "upgrade",
+      "defaultIpa": "ˈʌpɡreɪd",
+      "rules": [
+        {
+          "prevWords": [
+            "to",
+            "will",
+            "can",
+            "could",
+            "should",
+            "would",
+            "must",
+            "please",
+            "need",
+            "needs",
+            "want",
+            "decided",
+            "decide",
+            "free"
+          ],
+          "nextWords": [
+            "to",
+            "the",
+            "a",
+            "an",
+            "it",
+            "them",
+            "my",
+            "your",
+            "his",
+            "her",
+            "our",
+            "their",
+            "plan",
+            "account",
+            "tier",
+            "version",
+            "app",
+            "software",
+            "system",
+            "phone",
+            "device",
+            "hardware",
+            "memory",
+            "ram",
+            "storage",
+            "seat",
+            "seats",
+            "room",
+            "flight",
+            "ticket",
+            "network"
+          ],
+          "ipa": "ʌpˈɡreɪd",
+          "example": "upgrade to Pro"
+        }
+      ]
+    }
+  ]
+}

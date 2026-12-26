@@ -295,6 +295,7 @@ class KokoroOrtEngine(
           speakerId = safeSpeakerId,
           speed = speed,
         )
+      val stats = audio?.let { computeFloatPeakStats(it) }
       logRtf(
         chars = text.length,
         startNs = startNs,
@@ -309,6 +310,8 @@ class KokoroOrtEngine(
         normalizedText = text,
         droppedChars = droppedChars,
         tokenCount = chunks.sumOf { it.size },
+        peak = stats?.peak,
+        clipped = stats?.clippedCount,
       )
       audio
     }
@@ -392,7 +395,8 @@ class KokoroOrtEngine(
           speakerId = safeSpeakerId,
           speed = speed,
         )
-      val pcm = audio?.let { floatSamplesToPcm(it) }
+      val conv = audio?.let { convertFloatSamplesToPcmWithStats(it) }
+      val pcm = conv?.pcm
       logRtf(
         chars = codepoints.size,
         startNs = startNs,
@@ -407,6 +411,8 @@ class KokoroOrtEngine(
         normalizedText = traceNormalizedText ?: traceRawText,
         droppedChars = droppedChars,
         tokenCount = chunks.sumOf { it.size },
+        peak = conv?.peak,
+        clipped = conv?.clippedCount,
       )
       pcm
     }
@@ -491,7 +497,8 @@ class KokoroOrtEngine(
         if (samples.isNotEmpty()) parts.add(samples)
       }
       val audio = if (parts.size == 1) parts[0] else stitchPhonemeAudioChunks(parts, cachedSampleRate)
-      val pcm = audio?.let { floatSamplesToPcm(it) }
+      val conv = audio?.let { convertFloatSamplesToPcmWithStats(it) }
+      val pcm = conv?.pcm
       val voiceLabel =
         if (blendEnabled && safeEnSid != null) "blend:$safeHiSid+$safeEnSid" else "sid:$safeHiSid"
       logRtf(
@@ -508,12 +515,150 @@ class KokoroOrtEngine(
         normalizedText = traceNormalizedText ?: traceRawText,
         droppedChars = droppedChars,
         tokenCount = chunks.sumOf { it.size },
+        peak = conv?.peak,
+        clipped = conv?.clippedCount,
       )
       pcm
     }
   }
 
-  private val blendedStyleCache = HashMap<String, FloatArray>()
+  /**
+   * Synthesizes a pre-phonemized or text utterance using an arbitrary weighted blend of Kokoro
+   * voice keys/speaker IDs (0 MB extra disk cost). Falls back cleanly to the first component if
+   * any secondary vector is missing or invalid.
+   *
+   * Output floats are DC-centered and linearly peak-limited to [MAX_PEAK] (`0.84f` ≈ `-1.5 dBFS`)
+   * with zero hard-clipping.
+   */
+  internal fun synthesizeWithBlend(
+    text: String,
+    languageHint: String,
+    components: List<Pair<Int, Float>>,
+    speed: Float = KOKORO_SPEED,
+  ): FloatArray? {
+    if (text.isBlank() || components.isEmpty()) return null
+    val isHindi =
+      languageHint.lowercase(Locale.ROOT).startsWith("hi") ||
+        HindiDevanagariG2p.containsDevanagari(text)
+
+    return nativeMutex.withLock {
+      val currentSession = session ?: return@withLock null
+      val env = envRef ?: return@withLock null
+      val currentBindings = bindings ?: return@withLock null
+      val raf = voicesRaf ?: return@withLock null
+      if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
+
+      val chunks =
+        if (isHindi) {
+          KokoroTokenizer.tokenizeHindiToChunks(
+            text = text,
+            tokenToId = tokenToId,
+            englishLexicon = cachedEnglishLexicon,
+            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          )
+        } else {
+          KokoroTokenizer.tokenizeEnglishToChunks(
+            text = text,
+            lexicon = cachedEnglishLexicon,
+            tokenToId = tokenToId,
+            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+          )
+        }
+      if (chunks.isEmpty()) return@withLock null
+
+      val primarySid = components[0].first.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+      val parts = ArrayList<FloatArray>(chunks.size)
+      for (chunkIds in chunks) {
+        val styleOverride =
+          if (components.size >= 2) {
+            val row = chunkIds.size.coerceIn(0, STYLE_ROWS - 1)
+            val cacheKey =
+              components.joinToString(",") { "${it.first}:${it.second}" } + "|$row"
+            blendedStyleCache[cacheKey]
+              ?: run {
+                val vectorsWithWeights =
+                  components.map { (sid, w) ->
+                    val safeSid = sid.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+                    readStyleVector(raf.channel, voicesFileLength, safeSid, chunkIds.size) to w
+                  }
+                val primaryVec = vectorsWithWeights.firstOrNull()?.first
+                val blended =
+                  com.example.engine.speech.kokoro.VoiceStyleBlender.blendOrFallback(
+                    components = vectorsWithWeights,
+                    primaryFallback = primaryVec,
+                  ) ?: return@withLock null
+                blendedStyleCache[cacheKey] = blended
+                blended
+              }
+          } else {
+            null
+          }
+        val samples =
+          runSingleChunkLocked(
+            env = env,
+            ortSession = currentSession,
+            binding = currentBindings,
+            raf = raf,
+            fileLength = voicesFileLength,
+            innerIds = chunkIds,
+            speakerId = primarySid,
+            styleOverride = styleOverride,
+            speed = speed,
+          ) ?: return@withLock null
+        if (samples.isNotEmpty()) parts.add(samples)
+      }
+      if (parts.size == 1) parts[0] else stitchPhonemeAudioChunks(parts, cachedSampleRate)
+    }
+  }
+
+  /**
+   * Synthesizes text with a Signature Blend into DC-centered, peak-safe (`-1.5 dBFS`, zero clipping)
+   * mono 16-bit PCM while logging `FolioRTF` / `[TTS]` trace metrics with `peak=` and `clipped=`.
+   */
+  fun synthesizePcmWithBlend(
+    text: String,
+    languageHint: String,
+    components: List<Pair<Int, Float>>,
+    speed: Float = KOKORO_SPEED,
+    traceBlendKey: String = "blend",
+    traceChunkIndex: Int = -1,
+    traceRawText: String? = null,
+    traceStyle: String? = null,
+    traceSpeed: Float? = null,
+  ): ShortArray? {
+    val startNs = System.nanoTime()
+    val samples =
+      synthesizeWithBlend(
+        text = text,
+        languageHint = languageHint,
+        components = components,
+        speed = speed,
+      ) ?: return null
+    val conv = convertFloatSamplesToPcmWithStats(samples) ?: return null
+    logRtf(
+      chars = text.length,
+      startNs = startNs,
+      sampleRate = sampleRateHz,
+      samples = conv.pcm.size,
+      chunkIndex = traceChunkIndex,
+      voiceId = traceBlendKey,
+      style = traceStyle,
+      speed = traceSpeed,
+      lang = if (languageHint.lowercase(Locale.ROOT).startsWith("hi")) "hi_blend" else "en_blend",
+      rawText = traceRawText ?: text,
+      normalizedText = text,
+      peak = conv.peak,
+      clipped = conv.clippedCount,
+    )
+    return conv.pcm
+  }
+
+  // Strictly bounded LRU cache: max 8 entries × 256 floats × 4 bytes = 8 KB (< 10 KB budget).
+  private val blendedStyleCache =
+    object : LinkedHashMap<String, FloatArray>(16, 0.75f, true) {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?): Boolean =
+        size > MAX_BLENDED_CACHE_ENTRIES
+    }
 
   fun release() {
     nativeMutex.withLock { releaseInternal() }
@@ -723,6 +868,8 @@ class KokoroOrtEngine(
     normalizedText: String? = null,
     droppedChars: String? = null,
     tokenCount: Int? = null,
+    peak: Float? = null,
+    clipped: Int? = null,
   ) {
     val synthMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
     val safeRate = sampleRate.takeIf { it > 0 } ?: DEFAULT_SAMPLE_RATE
@@ -757,32 +904,14 @@ class KokoroOrtEngine(
         audioMs = audioMs,
         rtf = rtfValue,
         cacheStatus = "miss",
+        peak = peak,
+        clipped = clipped,
       )
     }
   }
 
-  private fun floatSamplesToPcm(floatSamples: FloatArray): ShortArray? {
-    if (floatSamples.isEmpty()) return null
-    var badSampleCount = 0
-    var nonZeroCount = 0
-    val pcm = ShortArray(floatSamples.size)
-    for (i in floatSamples.indices) {
-      val raw = floatSamples[i]
-      if (raw.isNaN() || !raw.isFinite()) {
-        badSampleCount++
-        pcm[i] = 0
-      } else {
-        val clamped = raw.coerceIn(-1.0f, 1.0f)
-        val sampleShort = (clamped * SHORT_MAX_FLOAT).roundToInt().toShort()
-        if (sampleShort != 0.toShort()) nonZeroCount++
-        pcm[i] = sampleShort
-      }
-    }
-    if (nonZeroCount == 0 || badSampleCount > floatSamples.size / 20) {
-      return null
-    }
-    return pcm
-  }
+  private fun floatSamplesToPcm(floatSamples: FloatArray): ShortArray? =
+    convertFloatSamplesToPcmWithStats(floatSamples)?.pcm
 
   private fun releaseInternal() {
     val currentSession = session
@@ -820,6 +949,9 @@ class KokoroOrtEngine(
     const val STYLE_VECTOR_BYTES: Long = STYLE_DIM * FLOAT_BYTES
     const val BYTES_PER_SPEAKER: Long = STYLE_ROWS * STYLE_DIM * FLOAT_BYTES
     internal const val MAX_SAFE_THREADS = 4
+    internal const val MAX_BLENDED_CACHE_ENTRIES = 8
+    internal const val MAX_PEAK = AudioDspProcessor.MAX_PEAK
+    internal const val DC_OFFSET_THRESHOLD = AudioDspProcessor.DC_OFFSET_THRESHOLD
     private const val FOUR_GB_BYTES = 4L * 1024L * 1024L * 1024L
     private const val LOW_CORE_RAM_BYTES = 2_500_000_000L
     private const val SHORT_MAX_FLOAT = 32767.0f
@@ -827,6 +959,123 @@ class KokoroOrtEngine(
     private const val TAG = "KokoroOrtEngine"
     internal const val SUB_CHUNK_FADE_MS = 5
     internal const val SUB_CHUNK_GAP_MS = 25L
+
+    internal data class PcmConversionResult(
+      val pcm: ShortArray,
+      val peak: Float,
+      val clippedCount: Int,
+      val dcOffset: Float,
+    )
+
+    internal data class FloatPeakStats(
+      val peak: Float,
+      val clippedCount: Int,
+    )
+
+    internal fun computeFloatPeakStats(floatSamples: FloatArray, maxPeak: Float = MAX_PEAK): FloatPeakStats {
+      if (floatSamples.isEmpty()) return FloatPeakStats(peak = 0f, clippedCount = 0)
+      var sum = 0.0
+      var finiteCount = 0
+      for (raw in floatSamples) {
+        if (raw.isFinite()) {
+          sum += raw.toDouble()
+          finiteCount++
+        }
+      }
+      if (finiteCount == 0) return FloatPeakStats(peak = 0f, clippedCount = 0)
+      val mean = (sum / finiteCount).toFloat()
+      val removeDc = kotlin.math.abs(mean) >= DC_OFFSET_THRESHOLD
+      var peakAfterDc = 0f
+      for (raw in floatSamples) {
+        if (!raw.isFinite()) continue
+        val centered = if (removeDc) raw - mean else raw
+        val absVal = kotlin.math.abs(centered)
+        if (absVal > peakAfterDc) peakAfterDc = absVal
+      }
+      val gain = if (peakAfterDc > maxPeak && peakAfterDc > 0f) maxPeak / peakAfterDc else 1.0f
+      var postPeak = 0f
+      var clippedCount = 0
+      for (raw in floatSamples) {
+        if (!raw.isFinite()) continue
+        val centered = if (removeDc) raw - mean else raw
+        val scaled = centered * gain
+        val absScaled = kotlin.math.abs(scaled)
+        if (absScaled > 1.0f) clippedCount++
+        val clamped = scaled.coerceIn(-maxPeak, maxPeak)
+        val absClamped = kotlin.math.abs(clamped)
+        if (absClamped > postPeak) postPeak = absClamped
+      }
+      return FloatPeakStats(peak = postPeak, clippedCount = clippedCount)
+    }
+
+    /**
+     * Converts raw ONNX float audio samples into peak-safe mono 16-bit PCM:
+     * - Guards `NaN` / `±Infinity` safely (replaced with `0`; aborts if `> 5%` bad samples).
+     * - Subtracts DC offset if significant (`|mean| >= DC_OFFSET_THRESHOLD`).
+     * - Applies linear peak-safe gain limiting to [maxPeak] (`0.84f` ≈ `-1.5 dBFS`) with zero
+     *   hard-clipping and zero `Short` wraparound.
+     */
+    internal fun convertFloatSamplesToPcmWithStats(
+      floatSamples: FloatArray,
+      maxPeak: Float = MAX_PEAK,
+    ): PcmConversionResult? {
+      if (floatSamples.isEmpty()) return null
+      var badSampleCount = 0
+      var finiteCount = 0
+      var sum = 0.0
+      for (raw in floatSamples) {
+        if (!raw.isFinite()) {
+          badSampleCount++
+        } else {
+          sum += raw.toDouble()
+          finiteCount++
+        }
+      }
+      if (finiteCount == 0 || badSampleCount > floatSamples.size / 20) return null
+
+      val dcOffset = (sum / finiteCount).toFloat()
+      val removeDc = kotlin.math.abs(dcOffset) >= DC_OFFSET_THRESHOLD
+      var peakAfterDc = 0f
+      for (raw in floatSamples) {
+        if (!raw.isFinite()) continue
+        val centered = if (removeDc) raw - dcOffset else raw
+        val absVal = kotlin.math.abs(centered)
+        if (absVal > peakAfterDc) peakAfterDc = absVal
+      }
+      if (peakAfterDc <= 1e-6f) return null
+
+      val gain = if (peakAfterDc > maxPeak) maxPeak / peakAfterDc else 1.0f
+      val pcm = ShortArray(floatSamples.size)
+      var nonZeroCount = 0
+      var postPeak = 0f
+      var clippedCount = 0
+      val maxShortBound = (maxPeak * SHORT_MAX_FLOAT).roundToInt().coerceIn(1, Short.MAX_VALUE.toInt())
+
+      for (i in floatSamples.indices) {
+        val raw = floatSamples[i]
+        if (!raw.isFinite()) {
+          pcm[i] = 0
+          continue
+        }
+        val centered = if (removeDc) raw - dcOffset else raw
+        val scaled = centered * gain
+        if (kotlin.math.abs(scaled) > 1.0f) clippedCount++
+        val clamped = scaled.coerceIn(-maxPeak, maxPeak)
+        val absClamped = kotlin.math.abs(clamped)
+        if (absClamped > postPeak) postPeak = absClamped
+        val sampleShort =
+          (clamped * SHORT_MAX_FLOAT).roundToInt().coerceIn(-maxShortBound, maxShortBound).toShort()
+        if (sampleShort != 0.toShort()) nonZeroCount++
+        pcm[i] = sampleShort
+      }
+      if (nonZeroCount == 0) return null
+      return PcmConversionResult(
+        pcm = pcm,
+        peak = postPeak,
+        clippedCount = clippedCount,
+        dcOffset = if (removeDc) dcOffset else 0f,
+      )
+    }
 
     /**
      * Pure-Kotlin norm-matched linear blend of Hindi and English Kokoro style embedding vectors.
@@ -838,37 +1087,13 @@ class KokoroOrtEngine(
       enVec: FloatArray,
       hiWeight: Float = BLEND_HI_WEIGHT,
       enWeight: Float = BLEND_EN_WEIGHT,
-    ): FloatArray? {
-      if (hiVec.isEmpty() || hiVec.size != enVec.size) return null
-      var hiSq = 0.0
-      var enSq = 0.0
-      var blendSq = 0.0
-      val blended = FloatArray(hiVec.size)
-      for (i in hiVec.indices) {
-        val h = hiVec[i]
-        val e = enVec[i]
-        if (!h.isFinite() || !e.isFinite()) return null
-        val b = hiWeight * h + enWeight * e
-        if (!b.isFinite()) return null
-        blended[i] = b
-        hiSq += h.toDouble() * h.toDouble()
-        enSq += e.toDouble() * e.toDouble()
-        blendSq += b.toDouble() * b.toDouble()
-      }
-      val hiNorm = kotlin.math.sqrt(hiSq)
-      val enNorm = kotlin.math.sqrt(enSq)
-      val blendNorm = kotlin.math.sqrt(blendSq)
-      if (!blendNorm.isFinite() || blendNorm < 1e-6) return null
-      val targetNorm = hiWeight.toDouble() * hiNorm + enWeight.toDouble() * enNorm
-      val scale = (targetNorm / blendNorm).toFloat()
-      if (!scale.isFinite()) return null
-      for (i in blended.indices) {
-        val v = blended[i] * scale
-        if (!v.isFinite()) return null
-        blended[i] = v
-      }
-      return blended
-    }
+    ): FloatArray? =
+      com.example.engine.speech.kokoro.VoiceStyleBlender.blendTwo(
+        first = hiVec,
+        second = enVec,
+        firstWeight = hiWeight,
+        secondWeight = enWeight,
+      )
 
     /**
      * Joins normalized English and Hindi runs into a single `tokens.txt`-sanitized IPA string

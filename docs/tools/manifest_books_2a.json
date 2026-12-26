@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-core-en-hi-phase2a",
+  "packVersion": "1.0.0",
+  "phonemeAlphabet": "IPA-NFC-v1",
+  "sortOrder": "UTF-8 unsigned bytewise ascending",
+  "files": [
+    {
+      "name": "lexicon_en_core.fdict",
+      "bytes": 7537866,
+      "entries": 255463,
+      "skipped": 0,
+      "sha256": "1cc394298f2eeaf2a7181f3d2a6c8e93134d0bb3d48040ea41422ce331517ad6",
+      "licenseIds": [
+        "Apache-2.0",
+        "BSD-3-Clause"
+      ]
+    },
+    {
+      "name": "lexicon_en_gb_delta.fdict",
+      "bytes": 5014372,
+      "entries": 158548,
+      "skipped": 0,
+      "sha256": "3669aea91240249b49ac4d3e67876492a3677cd4faaaced2e97428ea2fb2012c",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "names_global_in.tsv",
+      "bytes": 3729,
+      "entries": 84,
+      "sha256": "392b3be1f5a74b366f8c795639dbafd7bdfc1584691aaa0c6fb01b74248a5930",
+      "licenseIds": [
+        "Folio-FirstParty"
+      ]
+    },
+    {
+      "name": "proper_noun_shield_en.txt.gz",
+      "bytes": 123639,
+      "entries": 32679,
+      "sha256": "713dfb553f72a88eb3ef9bc687bed994f8693a152b8407d23aca407f66028a55",
+      "licenseIds": [
+        "CC-BY-4.0"
+      ]
+    },
+    {
+      "name": "ocr_freq_en.txt.gz",
+      "bytes": 628012,
+      "entries": 82833,
+      "sha256": "bc02fb8063c7f320559ad6997ab96c10dde47f22fe4b74c1a0cb013ad799e4db",
+      "licenseIds": [
+        "MIT",
+        "CC-BY-3.0",
+        "SCOWL"
+      ]
+    },
+    {
+      "name": "misaki_heteronyms_report.json",
+      "bytes": 126676,
+      "entries": 1392,
+      "sha256": "f4853e9efd28fa2926e418ccc726b5ba61d8ee3b6417a81a0a5b898f230490ea",
+      "licenseIds": [
+        "Apache-2.0"
+      ],
+      "devOnly": true
+    }
+  ]
+}

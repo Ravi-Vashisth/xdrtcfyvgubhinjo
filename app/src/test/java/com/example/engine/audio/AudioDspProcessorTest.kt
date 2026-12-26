@@ -196,15 +196,19 @@ class AudioDspProcessorTest {
   }
 
   @Test
-  fun `soft limiter protects quiet speech from single loud transient without clipping above 1_0f`() {
+  fun `peak-safe limiter caps loud transient linearly at -1_5 dBFS headroom without clipping or distortion`() {
     val pcm = ShortArray(400) { idx -> if (idx == 10) 32000 else if (idx % 2 == 0) 1200 else -1200 }
     AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = 0.2f)
 
-    // Quiet speech should still be boosted ~3.3x (3934 vs 1200) rather than suppressed to 1x by the single spike.
-    assertTrue("Expected boosted quiet speech > 3500, got ${abs(pcm[100].toInt())}", abs(pcm[100].toInt()) > 3500)
-    // Transient spike is soft-limited below 0.98 * 32767 and strictly <= Short.MAX_VALUE (<= 1.0f).
+    // Linear peak-safe gain caps the 32000 spike to MAX_PEAK_SHORT (27524, ~0.84f) and scales body linearly.
     val maxSample = pcm.maxOf { abs(it.toInt()) }
-    assertTrue("Expected max peak <= 32767, got $maxSample", maxSample <= Short.MAX_VALUE.toInt())
-    assertTrue("Expected spike softly limited <= 32120, got ${pcm[10]}", pcm[10] <= 32120)
+    assertTrue(
+      "Expected max peak <= ${AudioDspProcessor.MAX_PEAK_SHORT} (0.84f), got $maxSample",
+      maxSample <= AudioDspProcessor.MAX_PEAK_SHORT,
+    )
+    assertTrue("Expected spike attenuated cleanly <= 27524, got ${pcm[10]}", pcm[10] in 27400..AudioDspProcessor.MAX_PEAK_SHORT)
+    // Ratio between spike and body is preserved linearly (32000 / 1200 = 26.67).
+    val ratio = pcm[10].toDouble() / abs(pcm[100].toInt()).toDouble()
+    assertTrue("Expected linear dynamic ratio ~26.7, got $ratio", ratio in 25.5..27.8)
   }
 }

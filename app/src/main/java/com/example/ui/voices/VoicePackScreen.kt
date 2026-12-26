@@ -90,8 +90,12 @@ fun VoicePackScreen(
   voicePackManager: VoicePackManager? = null,
   selectedSpeakerId: Int? = null,
   previewingSpeakerId: Int? = null,
+  selectedBlendKey: String? = null,
+  previewingBlendKey: String? = null,
   onSelectNarratorVoice: (Int) -> Unit = {},
   onPreviewVoice: (Int) -> Unit = {},
+  onSelectBlend: ((com.example.engine.speech.contract.VoiceProfile) -> Unit)? = null,
+  onPreviewBlend: ((com.example.engine.speech.contract.VoiceProfile) -> Unit)? = null,
   onStopPreview: () -> Unit = {},
   hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
   systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
@@ -189,6 +193,22 @@ fun VoicePackScreen(
         }
       },
       onPreviewVoice = onPreviewVoice,
+      selectedBlendKey = selectedBlendKey,
+      previewingBlendKey = previewingBlendKey,
+      onSelectBlend =
+        onSelectBlend?.let { callback ->
+          { blend ->
+            callback(blend)
+            onStopPreview()
+            showAllVoicesSheet = false
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar(
+                context.getString(R.string.voice_selected_feedback, blend.displayName),
+              )
+            }
+          }
+        },
+      onPreviewBlend = onPreviewBlend,
       onStopPreview = onStopPreview,
       onDismiss = { showAllVoicesSheet = false },
     )

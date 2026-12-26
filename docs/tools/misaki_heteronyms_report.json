@@ -1,0 +1,5601 @@
+{
+  "gb_gold:absent": {
+    "DEFAULT": "ˈabsənt",
+    "VERB": "absˈɛnt"
+  },
+  "gb_gold:abstract": {
+    "DEFAULT": "ˈabstɹakt",
+    "VERB": "əbstɹˈakt"
+  },
+  "gb_gold:abstracts": {
+    "DEFAULT": "ˈabstɹakts",
+    "VERB": "əbstɹˈakts"
+  },
+  "gb_gold:abuse": {
+    "DEFAULT": "əbjˈuːz",
+    "NOUN": "əbjˈuːs"
+  },
+  "gb_gold:abuses": {
+    "DEFAULT": "əbjˈuːzɪz",
+    "NOUN": "əbjˈuːsɪz"
+  },
+  "gb_gold:addict": {
+    "DEFAULT": "ˈadɪkt",
+    "VERB": "ədˈɪkt"
+  },
+  "gb_gold:addicts": {
+    "DEFAULT": "ˈadɪkts",
+    "VERB": "ədˈɪkts"
+  },
+  "gb_gold:adulterate": {
+    "ADJ": "ədˈʌltəɹət",
+    "DEFAULT": "ədˈʌltəɹeɪt"
+  },
+  "gb_gold:advocate": {
+    "DEFAULT": "ˈadvəkət",
+    "VERB": "ˈadvəkeɪt"
+  },
+  "gb_gold:advocates": {
+    "DEFAULT": "ˈadvəkəts",
+    "VERB": "ˈadvəkeɪts"
+  },
+  "gb_gold:affect": {
+    "DEFAULT": "ˈafɛkt",
+    "VERB": "əfˈɛkt"
+  },
+  "gb_gold:affects": {
+    "DEFAULT": "ˈafɛkts",
+    "VERB": "əfˈɛkts"
+  },
+  "gb_gold:affiliate": {
+    "DEFAULT": "əfˈɪlɪət",
+    "VERB": "əfˈɪlɪeɪt"
+  },
+  "gb_gold:affiliates": {
+    "DEFAULT": "əfˈɪlɪəts",
+    "VERB": "əfˈɪlɪeɪts"
+  },
+  "gb_gold:affix": {
+    "DEFAULT": "ˈafɪks",
+    "VERB": "əfˈɪks"
+  },
+  "gb_gold:affixes": {
+    "DEFAULT": "ˈafɪksɪz",
+    "VERB": "əfˈɪksɪz"
+  },
+  "gb_gold:agglomerate": {
+    "DEFAULT": "əɡlˈɒməɹət",
+    "VERB": "əɡlˈɒməɹeɪt"
+  },
+  "gb_gold:agglomerates": {
+    "DEFAULT": "əɡlˈɒməɹəts",
+    "VERB": "əɡlˈɒməɹeɪts"
+  },
+  "gb_gold:aggregate": {
+    "DEFAULT": "ˈaɡɹɪɡət",
+    "VERB": "ˈaɡɹɪɡeɪt"
+  },
+  "gb_gold:aggregates": {
+    "DEFAULT": "ˈaɡɹɪɡəts",
+    "VERB": "ˈaɡɹɪɡeɪts"
+  },
+  "gb_gold:allied": {
+    "DEFAULT": "ˈalaɪd",
+    "VERB": "əlˈaɪd"
+  },
+  "gb_gold:allies": {
+    "DEFAULT": "ˈalaɪz",
+    "VERB": "əlˈaɪz"
+  },
+  "gb_gold:alloy": {
+    "DEFAULT": "ˈalɔɪ",
+    "VERB": "əlˈɔɪ"
+  },
+  "gb_gold:alloyed": {
+    "DEFAULT": "ˈalɔɪd",
+    "VERB": "əlˈɔɪd"
+  },
+  "gb_gold:alloys": {
+    "DEFAULT": "ˈalɔɪz",
+    "VERB": "əlˈɔɪz"
+  },
+  "gb_gold:ally": {
+    "DEFAULT": "ˈalaɪ",
+    "VERB": "əlˈaɪ"
+  },
+  "gb_gold:alternate": {
+    "DEFAULT": "ɔːltˈɜːnɪt",
+    "VERB": "ˈɔːltəneɪt"
+  },
+  "gb_gold:alternates": {
+    "DEFAULT": "ɔːltˈɜːnɪts",
+    "VERB": "ˈɔːltəneɪts"
+  },
+  "gb_gold:analyses": {
+    "DEFAULT": "ənˈalɪsiːz",
+    "VERB": "ˈanəlaɪzɪz"
+  },
+  "gb_gold:animate": {
+    "ADJ": "ˈanɪmət",
+    "DEFAULT": "ˈanɪmeɪt"
+  },
+  "gb_gold:appropriate": {
+    "DEFAULT": "əpɹˈəʊpɹɪət",
+    "VERB": "əpɹˈəʊpɹɪeɪt"
+  },
+  "gb_gold:approximate": {
+    "DEFAULT": "əpɹˈɒksɪmət",
+    "VERB": "əpɹˈɒksɪmeɪt"
+  },
+  "gb_gold:approximates": {
+    "DEFAULT": "əpɹˈɒksɪməts",
+    "VERB": "əpɹˈɒksɪmeɪts"
+  },
+  "gb_gold:arithmetic": {
+    "ADJ": "ˌaɹɪθmˈɛtɪk",
+    "DEFAULT": "əɹˈɪθmətɪk"
+  },
+  "gb_gold:arsenic": {
+    "ADJ": "ɑːsˈɛnɪk",
+    "DEFAULT": "ˈɑːsənɪk"
+  },
+  "gb_gold:articulate": {
+    "DEFAULT": "ɑːtˈɪkjʊlət",
+    "VERB": "ɑːtˈɪkjʊleɪt"
+  },
+  "gb_gold:aspirate": {
+    "ADJ": "ˈaspəɹət",
+    "DEFAULT": "ˈaspɪɹeɪt",
+    "NOUN": "ˈaspəɹət"
+  },
+  "gb_gold:aspirates": {
+    "DEFAULT": "ˈaspɪɹeɪts",
+    "NOUN": "ˈaspəɹəts"
+  },
+  "gb_gold:associate": {
+    "DEFAULT": "əsˈəʊʃɪət",
+    "VERB": "əsˈəʊʃɪeɪt"
+  },
+  "gb_gold:associates": {
+    "DEFAULT": "əsˈəʊʃɪəts",
+    "VERB": "əsˈəʊʃɪeɪts"
+  },
+  "gb_gold:attenuate": {
+    "ADJ": "ətˈɛnjʊət",
+    "DEFAULT": "ətˈɛnjʊeɪt"
+  },
+  "gb_gold:attribute": {
+    "DEFAULT": "ˈatɹɪbjuːt",
+    "VERB": "ətɹˈɪbjuːt"
+  },
+  "gb_gold:attributes": {
+    "DEFAULT": "ˈatɹɪbjuːts",
+    "VERB": "ətɹˈɪbjuːts"
+  },
+  "gb_gold:augment": {
+    "DEFAULT": "ˈɔːɡmənt",
+    "VERB": "ɔːɡmˈɛnt"
+  },
+  "gb_gold:augmented": {
+    "DEFAULT": "ˈɔːɡməntɪd",
+    "VERB": "ɔːɡmˈɛntɪd"
+  },
+  "gb_gold:augments": {
+    "DEFAULT": "ˈɔːɡmənts",
+    "VERB": "ɔːɡmˈɛnts"
+  },
+  "gb_gold:axes": {
+    "DEFAULT": "ˈaksiːz",
+    "VERB": "ˈaksɪz"
+  },
+  "gb_gold:bass": {
+    "ADJ": "bˈeɪs",
+    "DEFAULT": "bˈas"
+  },
+  "gb_gold:be": {
+    "DEFAULT": "biː",
+    "None": "bˈiː"
+  },
+  "gb_gold:been": {
+    "DEFAULT": "biːn",
+    "None": "bˌiːn"
+  },
+  "gb_gold:bifurcate": {
+    "ADJ": "baɪfˈɜːkət",
+    "DEFAULT": "bˈaɪfəkeɪt"
+  },
+  "gb_gold:bombard": {
+    "DEFAULT": "bɒmbˈɑːd",
+    "NOUN": "bˈɒmbɑːd"
+  },
+  "gb_gold:bombards": {
+    "DEFAULT": "bɒmbˈɑːdz",
+    "NOUN": "bˈɒmbɑːdz"
+  },
+  "gb_gold:bow": {
+    "DEFAULT": "bˈəʊ",
+    "VERB": "bˈaʊ"
+  },
+  "gb_gold:bows": {
+    "DEFAULT": "bˈəʊz",
+    "VERB": "bˈaʊz"
+  },
+  "gb_gold:brachiate": {
+    "ADJ": "bɹˈakɪət",
+    "DEFAULT": "bɹˈakɪeɪt"
+  },
+  "gb_gold:buffet": {
+    "DEFAULT": "bˈʌfeɪ",
+    "VERB": "bˈʌfɪt"
+  },
+  "gb_gold:buffets": {
+    "DEFAULT": "bˈʌfeɪz",
+    "VERB": "bˈʌfɪts"
+  },
+  "gb_gold:by": {
+    "DEFAULT": "baɪ",
+    "None": "bˈaɪ"
+  },
+  "gb_gold:can": {
+    "DEFAULT": "kan",
+    "None": "kˈan"
+  },
+  "gb_gold:carbonate": {
+    "DEFAULT": "kˈɑːbənət",
+    "VERB": "kˈɑːbəneɪt"
+  },
+  "gb_gold:carbonates": {
+    "DEFAULT": "kˈɑːbənəts",
+    "VERB": "kˈɑːbəneɪts"
+  },
+  "gb_gold:certificate": {
+    "DEFAULT": "sətˈɪfɪkət",
+    "VERB": "sətˈɪfɪkeɪt"
+  },
+  "gb_gold:certificates": {
+    "DEFAULT": "sətˈɪfɪkəts",
+    "VERB": "sətˈɪfɪkeɪts"
+  },
+  "gb_gold:cleanly": {
+    "ADJ": "klˈɛnli",
+    "DEFAULT": "klˈiːnli"
+  },
+  "gb_gold:close": {
+    "DEFAULT": "klˈəʊs",
+    "NOUN": "klˈəʊz",
+    "VERB": "klˈəʊz"
+  },
+  "gb_gold:closer": {
+    "DEFAULT": "klˈəʊsə",
+    "NOUN": "klˈəʊzə"
+  },
+  "gb_gold:collocate": {
+    "DEFAULT": "kˈɒləkeɪt",
+    "NOUN": "kˈɒləkət"
+  },
+  "gb_gold:collocates": {
+    "DEFAULT": "kˈɒləkeɪts",
+    "NOUN": "kˈɒləkəts"
+  },
+  "gb_gold:combine": {
+    "DEFAULT": "kəmbˈaɪn",
+    "NOUN": "kˈɒmbaɪn"
+  },
+  "gb_gold:combines": {
+    "DEFAULT": "kəmbˈaɪnz",
+    "NOUN": "kˈɒmbaɪnz"
+  },
+  "gb_gold:commune": {
+    "DEFAULT": "kˈɒmjuːn",
+    "VERB": "kəmjˈuːn"
+  },
+  "gb_gold:communes": {
+    "DEFAULT": "kˈɒmjuːnz",
+    "VERB": "kəmjˈuːnz"
+  },
+  "gb_gold:compact": {
+    "ADJ": "kəmpˈakt",
+    "DEFAULT": "kˈɒmpakt",
+    "VERB": "kəmpˈakt"
+  },
+  "gb_gold:compacts": {
+    "DEFAULT": "kˈɒmpakts",
+    "VERB": "kəmpˈakts"
+  },
+  "gb_gold:complement": {
+    "DEFAULT": "kˈɒmplɪmənt",
+    "VERB": "kˈɒmplɪmɛnt"
+  },
+  "gb_gold:complements": {
+    "DEFAULT": "kˈɒmplɪmənts",
+    "VERB": "kˈɒmplɪmɛnts"
+  },
+  "gb_gold:compliment": {
+    "DEFAULT": "kˈɒmplɪmənt",
+    "VERB": "kˈɒmplɪmɛnt"
+  },
+  "gb_gold:compliments": {
+    "DEFAULT": "kˈɒmplɪmənts",
+    "VERB": "kˈɒmplɪmɛnts"
+  },
+  "gb_gold:compound": {
+    "DEFAULT": "kˈɒmpaʊnd",
+    "VERB": "kəmpˈaʊnd"
+  },
+  "gb_gold:compounds": {
+    "DEFAULT": "kˈɒmpaʊndz",
+    "VERB": "kəmpˈaʊndz"
+  },
+  "gb_gold:compress": {
+    "DEFAULT": "kəmpɹˈɛs",
+    "NOUN": "kˈɒmpɹɛs"
+  },
+  "gb_gold:compresses": {
+    "DEFAULT": "kəmpɹˈɛsɪz",
+    "NOUN": "kˈɒmpɹɛsɪz"
+  },
+  "gb_gold:concert": {
+    "DEFAULT": "kˈɒnsət",
+    "VERB": "kənsˈɜːt"
+  },
+  "gb_gold:concerts": {
+    "DEFAULT": "kˈɒnsəts",
+    "VERB": "kənsˈɜːts"
+  },
+  "gb_gold:conduct": {
+    "DEFAULT": "kˈɒndʌkt",
+    "VERB": "kəndˈʌkt"
+  },
+  "gb_gold:conducts": {
+    "DEFAULT": "kˈɒndʌkts",
+    "VERB": "kəndˈʌkts"
+  },
+  "gb_gold:confederate": {
+    "DEFAULT": "kənfˈɛdəɹət",
+    "VERB": "kənfˈɛdəɹeɪt"
+  },
+  "gb_gold:confederates": {
+    "DEFAULT": "kənfˈɛdəɹəts",
+    "VERB": "kənfˈɛdəɹeɪts"
+  },
+  "gb_gold:confine": {
+    "DEFAULT": "kənfˈaɪn",
+    "NOUN": "kˈɒnfaɪn"
+  },
+  "gb_gold:confines": {
+    "DEFAULT": "kənfˈaɪnz",
+    "NOUN": "kˈɒnfaɪnz"
+  },
+  "gb_gold:conflict": {
+    "DEFAULT": "kˈɒnflɪkt",
+    "VERB": "kənflˈɪkt"
+  },
+  "gb_gold:conflicts": {
+    "DEFAULT": "kˈɒnflɪkts",
+    "VERB": "kənflˈɪkts"
+  },
+  "gb_gold:conglomerate": {
+    "DEFAULT": "kənɡlˈɒməɹət",
+    "VERB": "kənɡlˈɒməɹeɪt"
+  },
+  "gb_gold:conglomerates": {
+    "DEFAULT": "kənɡlˈɒməɹəts",
+    "VERB": "kənɡlˈɒməɹeɪts"
+  },
+  "gb_gold:conjugate": {
+    "DEFAULT": "kˈɒndʒʊɡət",
+    "VERB": "kˈɒndʒʊɡeɪt"
+  },
+  "gb_gold:conjugates": {
+    "DEFAULT": "kˈɒndʒʊɡəts",
+    "VERB": "kˈɒndʒʊɡeɪts"
+  },
+  "gb_gold:conjunct": {
+    "DEFAULT": "kəndʒˈʌŋkt",
+    "NOUN": "kˈɒndʒʌŋkt"
+  },
+  "gb_gold:conscript": {
+    "DEFAULT": "kˈɒnskɹɪpt",
+    "VERB": "kənskɹˈɪpt"
+  },
+  "gb_gold:conscripts": {
+    "DEFAULT": "kˈɒnskɹɪpts",
+    "VERB": "kənskɹˈɪpts"
+  },
+  "gb_gold:conserve": {
+    "DEFAULT": "kənsˈɜːv",
+    "NOUN": "kˈɒnsəːv"
+  },
+  "gb_gold:conserves": {
+    "DEFAULT": "kənsˈɜːvz",
+    "NOUN": "kˈɒnsəːvz"
+  },
+  "gb_gold:consist": {
+    "DEFAULT": "kənsˈɪst",
+    "NOUN": "kˈɒnsɪst"
+  },
+  "gb_gold:consists": {
+    "DEFAULT": "kənsˈɪsts",
+    "NOUN": "kˈɒnsɪsts"
+  },
+  "gb_gold:console": {
+    "DEFAULT": "kˈɒnsəʊl",
+    "VERB": "kənsˈəʊl"
+  },
+  "gb_gold:consoles": {
+    "DEFAULT": "kˈɒnsəʊlz",
+    "VERB": "kənsˈəʊlz"
+  },
+  "gb_gold:consort": {
+    "DEFAULT": "kˈɒnsɔːt",
+    "VERB": "kənsˈɔːt"
+  },
+  "gb_gold:consorts": {
+    "DEFAULT": "kˈɒnsɔːts",
+    "VERB": "kənsˈɔːts"
+  },
+  "gb_gold:construct": {
+    "DEFAULT": "kənstɹˈʌkt",
+    "NOUN": "kˈɒnstɹʌkt"
+  },
+  "gb_gold:constructs": {
+    "DEFAULT": "kənstɹˈʌkts",
+    "NOUN": "kˈɒnstɹʌkts"
+  },
+  "gb_gold:consummate": {
+    "ADJ": "kˈɒnsjʊmət",
+    "DEFAULT": "kˈɒnsjʊmeɪt"
+  },
+  "gb_gold:content": {
+    "DEFAULT": "kəntˈɛnt",
+    "NOUN": "kˈɒntɛnt"
+  },
+  "gb_gold:contents": {
+    "DEFAULT": "kəntˈɛnts",
+    "NOUN": "kˈɒntɛnts"
+  },
+  "gb_gold:contest": {
+    "DEFAULT": "kˈɒntɛst",
+    "VERB": "kəntˈɛst"
+  },
+  "gb_gold:contests": {
+    "DEFAULT": "kˈɒntɛsts",
+    "VERB": "kəntˈɛsts"
+  },
+  "gb_gold:contract": {
+    "DEFAULT": "kˈɒntɹakt",
+    "VERB": "kəntɹˈakt"
+  },
+  "gb_gold:contracts": {
+    "DEFAULT": "kˈɒntɹakts",
+    "VERB": "kəntɹˈakts"
+  },
+  "gb_gold:contrast": {
+    "DEFAULT": "kˈɒntɹɑːst",
+    "VERB": "kəntɹˈɑːst"
+  },
+  "gb_gold:contrasts": {
+    "DEFAULT": "kˈɒntɹɑːsts",
+    "VERB": "kəntɹˈɑːsts"
+  },
+  "gb_gold:converse": {
+    "ADJ": "kˈɒnvəːs",
+    "DEFAULT": "kənvˈɜːs",
+    "NOUN": "kˈɒnvəːs"
+  },
+  "gb_gold:converses": {
+    "DEFAULT": "kənvˈɜːsɪz",
+    "NOUN": "kˈɒnvəːsɪz"
+  },
+  "gb_gold:convert": {
+    "DEFAULT": "kənvˈɜːt",
+    "NOUN": "kˈɒnvəːt"
+  },
+  "gb_gold:converts": {
+    "DEFAULT": "kənvˈɜːts",
+    "NOUN": "kˈɒnvəːts"
+  },
+  "gb_gold:convict": {
+    "DEFAULT": "kənvˈɪkt",
+    "NOUN": "kˈɒnvɪkt"
+  },
+  "gb_gold:convicts": {
+    "DEFAULT": "kənvˈɪkts",
+    "NOUN": "kˈɒnvɪkts"
+  },
+  "gb_gold:coordinate": {
+    "DEFAULT": "kəʊˈɔːdɪnət",
+    "VERB": "kəʊˈɔːdɪneɪt"
+  },
+  "gb_gold:coordinates": {
+    "DEFAULT": "kəʊˈɔːdɪnəts",
+    "VERB": "kəʊˈɔːdɪneɪts"
+  },
+  "gb_gold:correlate": {
+    "DEFAULT": "kˈɒɹəleɪt",
+    "NOUN": "kˈɒɹələt"
+  },
+  "gb_gold:correlates": {
+    "DEFAULT": "kˈɒɹəleɪts",
+    "NOUN": "kˈɒɹələts"
+  },
+  "gb_gold:could": {
+    "DEFAULT": "kʊd",
+    "None": "kˈʊd"
+  },
+  "gb_gold:could've": {
+    "DEFAULT": "kʊdəv",
+    "None": "kˈʊdəv"
+  },
+  "gb_gold:couldn't": {
+    "DEFAULT": "kˌʊdənt",
+    "None": "kˈʊdənt"
+  },
+  "gb_gold:counterbalance": {
+    "DEFAULT": "kˈaʊntəbˌaləns",
+    "VERB": "kˌaʊntəbˈaləns"
+  },
+  "gb_gold:counterbalances": {
+    "DEFAULT": "kˈaʊntəbˌalənsɪz",
+    "VERB": "kˌaʊntəbˈalənsɪz"
+  },
+  "gb_gold:covert": {
+    "DEFAULT": "kˈəʊvəːt",
+    "NOUN": "kˈʌvət"
+  },
+  "gb_gold:crooked": {
+    "DEFAULT": "kɹˈʊkɪd",
+    "VERB": "kɹˈʊkt"
+  },
+  "gb_gold:cumulate": {
+    "DEFAULT": "kjˈuːmjʊleɪt",
+    "NOUN": "kjˈuːmjʊlət"
+  },
+  "gb_gold:cumulates": {
+    "DEFAULT": "kjˈuːmjʊleɪts",
+    "NOUN": "kjˈuːmjʊləts"
+  },
+  "gb_gold:curate": {
+    "DEFAULT": "kjʊəɹˈeɪt",
+    "NOUN": "kjˈʊəɹət"
+  },
+  "gb_gold:curates": {
+    "DEFAULT": "kjʊəɹˈeɪts",
+    "NOUN": "kjˈʊəɹəts"
+  },
+  "gb_gold:decrease": {
+    "DEFAULT": "dˈiːkɹiːs",
+    "VERB": "dɪkɹˈiːs"
+  },
+  "gb_gold:decreases": {
+    "DEFAULT": "dˈiːkɹiːsɪz",
+    "VERB": "dɪkɹˈiːsɪz"
+  },
+  "gb_gold:defect": {
+    "DEFAULT": "dˈiːfɛkt",
+    "VERB": "dɪfˈɛkt"
+  },
+  "gb_gold:defects": {
+    "DEFAULT": "dˈiːfɛkts",
+    "VERB": "dɪfˈɛkts"
+  },
+  "gb_gold:degenerate": {
+    "DEFAULT": "dɪdʒˈɛnəɹət",
+    "VERB": "dɪdʒˈɛnəɹeɪt"
+  },
+  "gb_gold:degenerates": {
+    "DEFAULT": "dɪdʒˈɛnəɹəts",
+    "VERB": "dɪdʒˈɛnəɹeɪts"
+  },
+  "gb_gold:delegate": {
+    "DEFAULT": "dˈɛlɪɡət",
+    "VERB": "dˈɛlɪɡeɪt"
+  },
+  "gb_gold:delegates": {
+    "DEFAULT": "dˈɛlɪɡəts",
+    "VERB": "dˈɛlɪɡeɪts"
+  },
+  "gb_gold:deliberate": {
+    "ADJ": "dɪlˈɪbəɹət",
+    "DEFAULT": "dɪlˈɪbəɹeɪt"
+  },
+  "gb_gold:depute": {
+    "DEFAULT": "dɪpjˈuːt",
+    "NOUN": "dˈɛpjuːt"
+  },
+  "gb_gold:deputes": {
+    "DEFAULT": "dɪpjˈuːts",
+    "NOUN": "dˈɛpjuːts"
+  },
+  "gb_gold:descant": {
+    "DEFAULT": "dˈɛskant",
+    "VERB": "dɛskˈant"
+  },
+  "gb_gold:descants": {
+    "DEFAULT": "dˈɛskants",
+    "VERB": "dɛskˈants"
+  },
+  "gb_gold:desert": {
+    "DEFAULT": "dˈɛzət",
+    "VERB": "dɪzˈɜːt"
+  },
+  "gb_gold:deserts": {
+    "DEFAULT": "dˈɛzəts",
+    "VERB": "dɪzˈɜːts"
+  },
+  "gb_gold:designate": {
+    "ADJ": "dˈɛzɪɡnət",
+    "DEFAULT": "dˈɛzɪɡneɪt"
+  },
+  "gb_gold:desolate": {
+    "DEFAULT": "dˈɛsələt",
+    "VERB": "dˈɛsəleɪt"
+  },
+  "gb_gold:deviate": {
+    "ADJ": "dˈiːvɪət",
+    "DEFAULT": "dˈiːvɪeɪt",
+    "NOUN": "dˈiːvɪət"
+  },
+  "gb_gold:deviates": {
+    "DEFAULT": "dˈiːvɪeɪts",
+    "NOUN": "dˈiːvɪəts"
+  },
+  "gb_gold:diagnoses": {
+    "DEFAULT": "dˌaɪəɡnˈəʊzɪz",
+    "NOUN": "dˌaɪəɡnˈəʊsiːz"
+  },
+  "gb_gold:dictate": {
+    "DEFAULT": "dɪktˈeɪt",
+    "NOUN": "dˈɪkteɪt"
+  },
+  "gb_gold:dictates": {
+    "DEFAULT": "dɪktˈeɪts",
+    "NOUN": "dˈɪkteɪts"
+  },
+  "gb_gold:diffuse": {
+    "ADJ": "dɪfjˈuːs",
+    "DEFAULT": "dɪfjˈuːz"
+  },
+  "gb_gold:digest": {
+    "DEFAULT": "daɪdʒˈɛst",
+    "NOUN": "dˈaɪdʒɛst"
+  },
+  "gb_gold:digests": {
+    "DEFAULT": "daɪdʒˈɛsts",
+    "NOUN": "dˈaɪdʒɛsts"
+  },
+  "gb_gold:discard": {
+    "DEFAULT": "dɪskˈɑːd",
+    "NOUN": "dˈɪskɑːd"
+  },
+  "gb_gold:discards": {
+    "DEFAULT": "dɪskˈɑːdz",
+    "NOUN": "dˈɪskɑːdz"
+  },
+  "gb_gold:discharge": {
+    "DEFAULT": "dɪstʃˈɑːdʒ",
+    "NOUN": "dˈɪstʃɑːdʒ"
+  },
+  "gb_gold:discharges": {
+    "DEFAULT": "dɪstʃˈɑːdʒɪz",
+    "NOUN": "dˈɪstʃɑːdʒɪz"
+  },
+  "gb_gold:discount": {
+    "DEFAULT": "dˈɪskaʊnt",
+    "VERB": "dɪskˈaʊnt"
+  },
+  "gb_gold:discounts": {
+    "DEFAULT": "dˈɪskaʊnts",
+    "VERB": "dɪskˈaʊnts"
+  },
+  "gb_gold:discourse": {
+    "DEFAULT": "dˈɪskɔːs",
+    "VERB": "dɪskˈɔːs"
+  },
+  "gb_gold:discourses": {
+    "DEFAULT": "dˈɪskɔːsɪz",
+    "VERB": "dɪskˈɔːsɪz"
+  },
+  "gb_gold:document": {
+    "DEFAULT": "dˈɒkjʊmənt",
+    "VERB": "dˈɒkjʊmɛnt"
+  },
+  "gb_gold:documents": {
+    "DEFAULT": "dˈɒkjʊmənts",
+    "VERB": "dˈɒkjʊmɛnts"
+  },
+  "gb_gold:dogged": {
+    "DEFAULT": "dˈɒɡɪd",
+    "VERB": "dˈɒɡd"
+  },
+  "gb_gold:domesticate": {
+    "DEFAULT": "dəmˈɛstɪkeɪt",
+    "NOUN": "dəmˈɛstɪkət"
+  },
+  "gb_gold:domesticates": {
+    "DEFAULT": "dəmˈɛstɪkeɪts",
+    "NOUN": "dəmˈɛstɪkəts"
+  },
+  "gb_gold:doth": {
+    "DEFAULT": "dʌθ",
+    "None": "dˈʌθ"
+  },
+  "gb_gold:dove": {
+    "DEFAULT": "dˈʌv",
+    "VERB": "dˈəʊv"
+  },
+  "gb_gold:downhill": {
+    "ADJ": "dˈaʊnhɪl",
+    "DEFAULT": "dˌaʊnhˈɪl",
+    "NOUN": "dˈaʊnhɪl"
+  },
+  "gb_gold:downstairs": {
+    "ADJ": "dˈaʊnstɛːz",
+    "DEFAULT": "dˌaʊnstˈɛːz"
+  },
+  "gb_gold:duplicate": {
+    "DEFAULT": "djˈuːplɪkət",
+    "VERB": "djˈuːplɪkeɪt"
+  },
+  "gb_gold:duplicates": {
+    "DEFAULT": "djˈuːplɪkəts",
+    "VERB": "djˈuːplɪkeɪts"
+  },
+  "gb_gold:ejaculate": {
+    "DEFAULT": "ɪdʒˈakjʊleɪt",
+    "NOUN": "ɪdʒˈakjʊlət"
+  },
+  "gb_gold:ejaculates": {
+    "DEFAULT": "ɪdʒˈakjʊleɪts",
+    "NOUN": "ɪdʒˈakjʊləts"
+  },
+  "gb_gold:elaborate": {
+    "ADJ": "ɪlˈabəɹət",
+    "DEFAULT": "ɪlˈabəɹeɪt"
+  },
+  "gb_gold:enervate": {
+    "ADJ": "ˈɛnəːvət",
+    "DEFAULT": "ˈɛnəveɪt"
+  },
+  "gb_gold:entail": {
+    "DEFAULT": "ɪntˈeɪl",
+    "NOUN": "ˈɛnteɪl"
+  },
+  "gb_gold:entails": {
+    "DEFAULT": "ɪntˈeɪlz",
+    "NOUN": "ˈɛnteɪlz"
+  },
+  "gb_gold:entrance": {
+    "DEFAULT": "ˈɛntɹəns",
+    "VERB": "ɪntɹˈɑːns"
+  },
+  "gb_gold:entrances": {
+    "DEFAULT": "ˈɛntɹənsɪz",
+    "VERB": "ɪntɹˈɑːnsɪz"
+  },
+  "gb_gold:escort": {
+    "DEFAULT": "ˈɛskɔːt",
+    "VERB": "ɪskˈɔːt"
+  },
+  "gb_gold:escorts": {
+    "DEFAULT": "ˈɛskɔːts",
+    "VERB": "ɪskˈɔːts"
+  },
+  "gb_gold:essay": {
+    "DEFAULT": "ˈɛseɪ",
+    "VERB": "ɛsˈeɪ"
+  },
+  "gb_gold:essays": {
+    "DEFAULT": "ˈɛseɪz",
+    "VERB": "ɛsˈeɪz"
+  },
+  "gb_gold:estimate": {
+    "DEFAULT": "ˈɛstɪmeɪt",
+    "NOUN": "ˈɛstɪmət"
+  },
+  "gb_gold:estimates": {
+    "DEFAULT": "ˈɛstɪmeɪts",
+    "NOUN": "ˈɛstɪməts"
+  },
+  "gb_gold:excise": {
+    "DEFAULT": "ˈɛksaɪz",
+    "VERB": "ɪksˈaɪz"
+  },
+  "gb_gold:excises": {
+    "DEFAULT": "ˈɛksaɪzɪz",
+    "VERB": "ɪksˈaɪzɪz"
+  },
+  "gb_gold:excommunicate": {
+    "ADJ": "ˌɛkskəmjˈuːnɪkət",
+    "DEFAULT": "ˌɛkskəmjˈuːnɪkeɪt",
+    "NOUN": "ˌɛkskəmjˈuːnɪkət"
+  },
+  "gb_gold:excommunicates": {
+    "DEFAULT": "ˌɛkskəmjˈuːnɪkeɪts",
+    "NOUN": "ˌɛkskəmjˈuːnɪkəts"
+  },
+  "gb_gold:excuse": {
+    "DEFAULT": "ɪkskjˈuːz",
+    "NOUN": "ɪkskjˈuːs"
+  },
+  "gb_gold:excuses": {
+    "DEFAULT": "ɪkskjˈuːzɪz",
+    "NOUN": "ɪkskjˈuːsɪz"
+  },
+  "gb_gold:expatriate": {
+    "DEFAULT": "ɛkspˈatɹɪət",
+    "VERB": "ɛkspˈatɹɪeɪt"
+  },
+  "gb_gold:expatriates": {
+    "DEFAULT": "ɛkspˈatɹɪəts",
+    "VERB": "ɛkspˈatɹɪeɪts"
+  },
+  "gb_gold:explant": {
+    "DEFAULT": "ɛksplˈɑːnt",
+    "NOUN": "ˈɛksplɑːnt"
+  },
+  "gb_gold:explants": {
+    "DEFAULT": "ɛksplˈɑːnts",
+    "NOUN": "ˈɛksplɑːnts"
+  },
+  "gb_gold:exploit": {
+    "DEFAULT": "ɪksplˈɔɪt",
+    "NOUN": "ˈɛksplɔɪt"
+  },
+  "gb_gold:exploits": {
+    "DEFAULT": "ɪksplˈɔɪts",
+    "NOUN": "ˈɛksplɔɪts"
+  },
+  "gb_gold:extract": {
+    "DEFAULT": "ɪkstɹˈakt",
+    "NOUN": "ˈɛkstɹakt"
+  },
+  "gb_gold:extracts": {
+    "DEFAULT": "ɪkstɹˈakts",
+    "NOUN": "ˈɛkstɹakts"
+  },
+  "gb_gold:federate": {
+    "ADJ": "fˈɛdəɹət",
+    "DEFAULT": "fˈɛdəɹeɪt"
+  },
+  "gb_gold:ferment": {
+    "DEFAULT": "fəmˈɛnt",
+    "NOUN": "fˈɜːmɛnt"
+  },
+  "gb_gold:ferments": {
+    "DEFAULT": "fəmˈɛnts",
+    "NOUN": "fˈɜːmɛnts"
+  },
+  "gb_gold:foliate": {
+    "ADJ": "fˈəʊlɪət",
+    "DEFAULT": "fˈəʊlɪeɪt"
+  },
+  "gb_gold:foretoken": {
+    "DEFAULT": "fɔːtˈəʊkən",
+    "NOUN": "fˈɔːtˌəʊkən"
+  },
+  "gb_gold:foretokens": {
+    "DEFAULT": "fɔːtˈəʊkənz",
+    "NOUN": "fˈɔːtˌəʊkənz"
+  },
+  "gb_gold:fragment": {
+    "DEFAULT": "fɹˈaɡmənt",
+    "VERB": "fɹaɡmˈɛnt"
+  },
+  "gb_gold:fragments": {
+    "DEFAULT": "fɹˈaɡmənts",
+    "VERB": "fɹaɡmˈɛnts"
+  },
+  "gb_gold:frequent": {
+    "DEFAULT": "fɹˈiːkwənt",
+    "VERB": "fɹɪkwˈɛnt"
+  },
+  "gb_gold:geminate": {
+    "ADJ": "dʒˈɛmɪnət",
+    "DEFAULT": "dʒˈɛmɪneɪt"
+  },
+  "gb_gold:get": {
+    "DEFAULT": "ɡɛt",
+    "None": "ɡˈɛt"
+  },
+  "gb_gold:gone": {
+    "DEFAULT": "ɡɒn",
+    "None": "ɡˈɒn"
+  },
+  "gb_gold:got": {
+    "DEFAULT": "ɡɒt",
+    "None": "ɡˈɒt"
+  },
+  "gb_gold:graduate": {
+    "DEFAULT": "ɡɹˈadʒʊət",
+    "VERB": "ɡɹˈadʒʊeɪt"
+  },
+  "gb_gold:graduates": {
+    "DEFAULT": "ɡɹˈadʒʊəts",
+    "VERB": "ɡɹˈadʒʊeɪts"
+  },
+  "gb_gold:grown-up": {
+    "ADJ": "ɡɹˌəʊnˈʌp",
+    "DEFAULT": "ɡɹˈəʊnʌp"
+  },
+  "gb_gold:guesstimate": {
+    "DEFAULT": "ɡˈɛstɪmət",
+    "VERB": "ɡˈɛstɪmeɪt"
+  },
+  "gb_gold:guesstimates": {
+    "DEFAULT": "ɡˈɛstɪməts",
+    "VERB": "ɡˈɛstɪmeɪts"
+  },
+  "gb_gold:had": {
+    "DEFAULT": "had",
+    "None": "hˌad"
+  },
+  "gb_gold:has": {
+    "DEFAULT": "haz",
+    "None": "hˈaz"
+  },
+  "gb_gold:have": {
+    "DEFAULT": "hav",
+    "None": "hˈav"
+  },
+  "gb_gold:her": {
+    "DEFAULT": "hɜː",
+    "None": "hˌɜː"
+  },
+  "gb_gold:hers": {
+    "DEFAULT": "hɜːz",
+    "None": "hˈɜːz"
+  },
+  "gb_gold:his": {
+    "DEFAULT": "hɪz",
+    "None": "hˌɪz"
+  },
+  "gb_gold:house": {
+    "DEFAULT": "hˈaʊs",
+    "VERB": "hˈaʊz"
+  },
+  "gb_gold:houses": {
+    "DEFAULT": "hˈaʊsɪz",
+    "VERB": "hˈaʊzɪz"
+  },
+  "gb_gold:illegitimate": {
+    "DEFAULT": "ˌɪlɪdʒˈɪtɪmət",
+    "VERB": "ɪlɪdʒˈɪtɪmˌeɪt"
+  },
+  "gb_gold:illegitimates": {
+    "DEFAULT": "ˌɪlɪdʒˈɪtɪməts",
+    "VERB": "ɪlɪdʒˈɪtɪmˌeɪts"
+  },
+  "gb_gold:imbricate": {
+    "ADJ": "ˈɪmbɹɪkət",
+    "DEFAULT": "ˈɪmbɹɪkeɪt"
+  },
+  "gb_gold:implant": {
+    "DEFAULT": "ɪmplˈɑːnt",
+    "NOUN": "ˈɪmplɑːnt"
+  },
+  "gb_gold:implants": {
+    "DEFAULT": "ɪmplˈɑːnts",
+    "NOUN": "ˈɪmplɑːnts"
+  },
+  "gb_gold:implement": {
+    "DEFAULT": "ˈɪmplɪmənt",
+    "VERB": "ˈɪmplɪmɛnt"
+  },
+  "gb_gold:implements": {
+    "DEFAULT": "ˈɪmplɪmənts",
+    "VERB": "ˈɪmplɪmɛnts"
+  },
+  "gb_gold:implicate": {
+    "DEFAULT": "ˈɪmplɪkeɪt",
+    "NOUN": "ˈɪmplɪkət"
+  },
+  "gb_gold:implicates": {
+    "DEFAULT": "ˈɪmplɪkeɪts",
+    "NOUN": "ˈɪmplɪkəts"
+  },
+  "gb_gold:import": {
+    "DEFAULT": "ɪmpˈɔːt",
+    "NOUN": "ˈɪmpɔːt"
+  },
+  "gb_gold:imports": {
+    "DEFAULT": "ɪmpˈɔːts",
+    "NOUN": "ˈɪmpɔːts"
+  },
+  "gb_gold:impress": {
+    "DEFAULT": "ɪmpɹˈɛs",
+    "NOUN": "ˈɪmpɹɛs"
+  },
+  "gb_gold:impresses": {
+    "DEFAULT": "ɪmpɹˈɛsɪz",
+    "NOUN": "ˈɪmpɹɛsɪz"
+  },
+  "gb_gold:imprint": {
+    "DEFAULT": "ɪmpɹˈɪnt",
+    "NOUN": "ˈɪmpɹɪnt"
+  },
+  "gb_gold:imprints": {
+    "DEFAULT": "ɪmpɹˈɪnts",
+    "NOUN": "ˈɪmpɹɪnts"
+  },
+  "gb_gold:incarnate": {
+    "ADJ": "ɪnkˈɑːnət",
+    "DEFAULT": "ɪnkˈɑːneɪt"
+  },
+  "gb_gold:incense": {
+    "DEFAULT": "ˈɪnsɛns",
+    "VERB": "ɪnsˈɛns"
+  },
+  "gb_gold:incenses": {
+    "DEFAULT": "ˈɪnsɛnsɪz",
+    "VERB": "ɪnsˈɛnsɪz"
+  },
+  "gb_gold:incline": {
+    "DEFAULT": "ɪnklˈaɪn",
+    "NOUN": "ˈɪnklaɪn"
+  },
+  "gb_gold:inclines": {
+    "DEFAULT": "ɪnklˈaɪnz",
+    "NOUN": "ˈɪnklaɪnz"
+  },
+  "gb_gold:incorporate": {
+    "ADJ": "ɪnkˈɔːpəɹət",
+    "DEFAULT": "ɪnkˈɔːpəɹeɪt"
+  },
+  "gb_gold:increase": {
+    "DEFAULT": "ɪnkɹˈiːs",
+    "NOUN": "ˈɪnkɹiːs"
+  },
+  "gb_gold:increases": {
+    "DEFAULT": "ɪnkɹˈiːsɪz",
+    "NOUN": "ˈɪnkɹiːsɪz"
+  },
+  "gb_gold:incurvate": {
+    "ADJ": "ɪnkˈɜːvət",
+    "DEFAULT": "ɪnkˈɜːveɪt"
+  },
+  "gb_gold:indent": {
+    "DEFAULT": "ɪndˈɛnt",
+    "NOUN": "ˈɪndɛnt"
+  },
+  "gb_gold:indents": {
+    "DEFAULT": "ɪndˈɛnts",
+    "NOUN": "ˈɪndɛnts"
+  },
+  "gb_gold:inebriate": {
+    "ADJ": "ɪnˈiːbɹɪət",
+    "DEFAULT": "ɪnˈiːbɹɪeɪt",
+    "NOUN": "ɪnˈiːbɹɪət"
+  },
+  "gb_gold:inebriates": {
+    "DEFAULT": "ɪnˈiːbɹɪeɪts",
+    "NOUN": "ɪnˈiːbɹɪəts"
+  },
+  "gb_gold:infill": {
+    "DEFAULT": "ˈɪnfɪl",
+    "VERB": "ɪnfˈɪl"
+  },
+  "gb_gold:infills": {
+    "DEFAULT": "ˈɪnfɪlz",
+    "VERB": "ɪnfˈɪlz"
+  },
+  "gb_gold:infix": {
+    "DEFAULT": "ɪnfˈɪks",
+    "NOUN": "ˈɪnfɪks"
+  },
+  "gb_gold:infixes": {
+    "DEFAULT": "ɪnfˈɪksɪz",
+    "NOUN": "ˈɪnfɪksɪz"
+  },
+  "gb_gold:initiate": {
+    "DEFAULT": "ɪnˈɪʃɪət",
+    "VERB": "ɪnˈɪʃɪeɪt"
+  },
+  "gb_gold:initiates": {
+    "DEFAULT": "ɪnˈɪʃɪəts",
+    "VERB": "ɪnˈɪʃɪeɪts"
+  },
+  "gb_gold:inlay": {
+    "DEFAULT": "ɪnlˈeɪ",
+    "NOUN": "ˈɪnleɪ"
+  },
+  "gb_gold:inlays": {
+    "DEFAULT": "ɪnlˈeɪz",
+    "NOUN": "ˈɪnleɪz"
+  },
+  "gb_gold:insert": {
+    "DEFAULT": "ɪnsˈɜːt",
+    "NOUN": "ˈɪnsəːt"
+  },
+  "gb_gold:inserts": {
+    "DEFAULT": "ɪnsˈɜːts",
+    "NOUN": "ˈɪnsəːts"
+  },
+  "gb_gold:insult": {
+    "DEFAULT": "ˈɪnsʌlt",
+    "VERB": "ɪnsˈʌlt"
+  },
+  "gb_gold:insults": {
+    "DEFAULT": "ˈɪnsʌlts",
+    "VERB": "ɪnsˈʌlts"
+  },
+  "gb_gold:intercept": {
+    "DEFAULT": "ˈɪntəsɛpt",
+    "VERB": "ˌɪntəsˈɛpt"
+  },
+  "gb_gold:intercepts": {
+    "DEFAULT": "ˈɪntəsɛpts",
+    "VERB": "ˌɪntəsˈɛpts"
+  },
+  "gb_gold:interchange": {
+    "DEFAULT": "ˌɪntətʃˈeɪndʒ",
+    "NOUN": "ˈɪntətʃeɪndʒ"
+  },
+  "gb_gold:interchanges": {
+    "DEFAULT": "ˌɪntətʃˈeɪndʒɪz",
+    "NOUN": "ˈɪntətʃeɪndʒɪz"
+  },
+  "gb_gold:interdict": {
+    "DEFAULT": "ˈɪntədɪkt",
+    "VERB": "ˌɪntədˈɪkt"
+  },
+  "gb_gold:interdicts": {
+    "DEFAULT": "ˈɪntədɪkts",
+    "VERB": "ˌɪntədˈɪkts"
+  },
+  "gb_gold:intergrade": {
+    "DEFAULT": "ˌɪntəɡɹˈeɪd",
+    "NOUN": "ˈɪntəɡɹeɪd"
+  },
+  "gb_gold:intergrades": {
+    "DEFAULT": "ˌɪntəɡɹˈeɪdz",
+    "NOUN": "ˈɪntəɡɹeɪdz"
+  },
+  "gb_gold:interlay": {
+    "DEFAULT": "ɪntəlˈeɪ",
+    "NOUN": "ˈɪntəleɪ"
+  },
+  "gb_gold:interlays": {
+    "DEFAULT": "ɪntəlˈeɪz",
+    "NOUN": "ˈɪntəleɪz"
+  },
+  "gb_gold:interlock": {
+    "DEFAULT": "ˌɪntəlˈɒk",
+    "NOUN": "ˈɪntəlɒk"
+  },
+  "gb_gold:interlocks": {
+    "DEFAULT": "ˌɪntəlˈɒks",
+    "NOUN": "ˈɪntəlɒks"
+  },
+  "gb_gold:interspace": {
+    "DEFAULT": "ˈɪntəspeɪs",
+    "VERB": "ɪntəspˈeɪs"
+  },
+  "gb_gold:interspaces": {
+    "DEFAULT": "ˈɪntəspeɪsɪz",
+    "VERB": "ɪntəspˈeɪsɪz"
+  },
+  "gb_gold:intimate": {
+    "DEFAULT": "ˈɪntɪmət",
+    "VERB": "ˈɪntɪmeɪt"
+  },
+  "gb_gold:intimates": {
+    "DEFAULT": "ˈɪntɪməts",
+    "VERB": "ˈɪntɪmeɪts"
+  },
+  "gb_gold:intrigue": {
+    "DEFAULT": "ɪntɹˈiːɡ",
+    "NOUN": "ˈɪntɹiːɡ"
+  },
+  "gb_gold:intrigues": {
+    "DEFAULT": "ɪntɹˈiːɡz",
+    "NOUN": "ˈɪntɹiːɡz"
+  },
+  "gb_gold:invalid": {
+    "DEFAULT": "ɪnvˈalɪd",
+    "NOUN": "ˈɪnvəlɪd"
+  },
+  "gb_gold:invalids": {
+    "DEFAULT": "ɪnvˈalɪdz",
+    "NOUN": "ˈɪnvəlɪdz"
+  },
+  "gb_gold:invert": {
+    "DEFAULT": "ɪnvˈɜːt",
+    "NOUN": "ˈɪnvəːt"
+  },
+  "gb_gold:inverts": {
+    "DEFAULT": "ɪnvˈɜːts",
+    "NOUN": "ˈɪnvəːts"
+  },
+  "gb_gold:invite": {
+    "DEFAULT": "ɪnvˈaɪt",
+    "NOUN": "ˈɪnvaɪt"
+  },
+  "gb_gold:invites": {
+    "DEFAULT": "ɪnvˈaɪts",
+    "NOUN": "ˈɪnvaɪts"
+  },
+  "gb_gold:isolate": {
+    "DEFAULT": "ˈaɪsəleɪt",
+    "NOUN": "ˈaɪsələt"
+  },
+  "gb_gold:isolates": {
+    "DEFAULT": "ˈaɪsəleɪts",
+    "NOUN": "ˈaɪsələts"
+  },
+  "gb_gold:jagged": {
+    "DEFAULT": "dʒˈaɡɪd",
+    "VERB": "dʒˈaɡd"
+  },
+  "gb_gold:laminate": {
+    "DEFAULT": "lˈamɪneɪt",
+    "NOUN": "lˈamɪnət"
+  },
+  "gb_gold:laminates": {
+    "DEFAULT": "lˈamɪneɪts",
+    "NOUN": "lˈamɪnəts"
+  },
+  "gb_gold:learned": {
+    "ADJ": "lˈɜːnɪd",
+    "DEFAULT": "lˈɜːnd"
+  },
+  "gb_gold:legitimate": {
+    "DEFAULT": "lɪdʒˈɪtɪmət",
+    "VERB": "lɪdʒˈɪtɪmˌeɪt"
+  },
+  "gb_gold:legitimates": {
+    "DEFAULT": "lɪdʒˈɪtɪməts",
+    "VERB": "lɪdʒˈɪtɪmˌeɪts"
+  },
+  "gb_gold:live": {
+    "DEFAULT": "lˈaɪv",
+    "VERB": "lˈɪv"
+  },
+  "gb_gold:lives": {
+    "DEFAULT": "lˈaɪvz",
+    "VERB": "lˈɪvz"
+  },
+  "gb_gold:lunged": {
+    "ADJ": "lˈʌŋd",
+    "DEFAULT": "lˈʌndʒd"
+  },
+  "gb_gold:mandate": {
+    "DEFAULT": "mˈandeɪt",
+    "VERB": "mˌandˈeɪt"
+  },
+  "gb_gold:mandates": {
+    "DEFAULT": "mˈandeɪts",
+    "VERB": "mˌandˈeɪts"
+  },
+  "gb_gold:marginate": {
+    "ADJ": "mˈɑːdʒɪnət",
+    "DEFAULT": "mˈɑːdʒɪneɪt"
+  },
+  "gb_gold:mediate": {
+    "ADJ": "mˈiːdɪət",
+    "DEFAULT": "mˈiːdɪeɪt"
+  },
+  "gb_gold:merchandise": {
+    "DEFAULT": "mˈɜːtʃəndaɪs",
+    "VERB": "mˈɜːtʃəndaɪz"
+  },
+  "gb_gold:merchandises": {
+    "DEFAULT": "mˈɜːtʃəndaɪsɪz",
+    "VERB": "mˈɜːtʃəndaɪzɪz"
+  },
+  "gb_gold:minute": {
+    "ADJ": "maɪnjˈuːt",
+    "DEFAULT": "mˈɪnɪt"
+  },
+  "gb_gold:misconduct": {
+    "DEFAULT": "mˌɪskˈɒndʌkt",
+    "VERB": "mˌɪskəndˈʌkt"
+  },
+  "gb_gold:misconducts": {
+    "DEFAULT": "mˌɪskˈɒndʌkts",
+    "VERB": "mˌɪskəndˈʌkts"
+  },
+  "gb_gold:miscount": {
+    "DEFAULT": "mˌɪskˈaʊnt",
+    "NOUN": "mˈɪskaʊnt"
+  },
+  "gb_gold:miscounts": {
+    "DEFAULT": "mˌɪskˈaʊnts",
+    "NOUN": "mˈɪskaʊnts"
+  },
+  "gb_gold:misfire": {
+    "DEFAULT": "mˌɪsfˈaɪə",
+    "NOUN": "mˈɪsfaɪə"
+  },
+  "gb_gold:misfires": {
+    "DEFAULT": "mˌɪsfˈaɪəz",
+    "NOUN": "mˈɪsfaɪəz"
+  },
+  "gb_gold:mishit": {
+    "DEFAULT": "mˌɪshˈɪt",
+    "NOUN": "mˈɪshˌɪt"
+  },
+  "gb_gold:mishits": {
+    "DEFAULT": "mˌɪshˈɪts",
+    "NOUN": "mˈɪshˌɪts"
+  },
+  "gb_gold:mismatch": {
+    "DEFAULT": "mˈɪsmatʃ",
+    "VERB": "mˌɪsmˈatʃ"
+  },
+  "gb_gold:mismatches": {
+    "DEFAULT": "mˈɪsmatʃɪz",
+    "VERB": "mˌɪsmˈatʃɪz"
+  },
+  "gb_gold:misplay": {
+    "DEFAULT": "mˌɪsplˈeɪ",
+    "NOUN": "mˈɪsplˌeɪ"
+  },
+  "gb_gold:misplays": {
+    "DEFAULT": "mˌɪsplˈeɪz",
+    "NOUN": "mˈɪsplˌeɪz"
+  },
+  "gb_gold:misprint": {
+    "DEFAULT": "mˈɪspɹɪnt",
+    "VERB": "mˌɪspɹˈɪnt"
+  },
+  "gb_gold:misprints": {
+    "DEFAULT": "mˈɪspɹɪnts",
+    "VERB": "mˌɪspɹˈɪnts"
+  },
+  "gb_gold:misuse": {
+    "DEFAULT": "mˌɪsjˈuːz",
+    "NOUN": "mˌɪsjˈuːs"
+  },
+  "gb_gold:misuses": {
+    "DEFAULT": "mˌɪsjˈuːzɪz",
+    "NOUN": "mˌɪsjˈuːsɪz"
+  },
+  "gb_gold:moderate": {
+    "DEFAULT": "mˈɒdəɹət",
+    "VERB": "mˈɒdəɹeɪt"
+  },
+  "gb_gold:moderates": {
+    "DEFAULT": "mˈɒdəɹəts",
+    "VERB": "mˈɒdəɹeɪts"
+  },
+  "gb_gold:moped": {
+    "DEFAULT": "mˈəʊpɛd",
+    "VERB": "mˈəʊpt"
+  },
+  "gb_gold:mouth": {
+    "DEFAULT": "mˈaʊθ",
+    "VERB": "mˈaʊð"
+  },
+  "gb_gold:mouths": {
+    "DEFAULT": "mˈaʊθs",
+    "VERB": "mˈaʊðz"
+  },
+  "gb_gold:my": {
+    "DEFAULT": "maɪ",
+    "None": "mˈaɪ"
+  },
+  "gb_gold:nearby": {
+    "ADJ": "nˈɪəbaɪ",
+    "DEFAULT": "nˌɪəbˈaɪ"
+  },
+  "gb_gold:nitrate": {
+    "DEFAULT": "nˈaɪtɹeɪt",
+    "VERB": "naɪtɹˈeɪt"
+  },
+  "gb_gold:nitrates": {
+    "DEFAULT": "nˈaɪtɹeɪts",
+    "VERB": "naɪtɹˈeɪts"
+  },
+  "gb_gold:nominate": {
+    "ADJ": "nˈɒmɪnət",
+    "DEFAULT": "nˈɒmɪneɪt"
+  },
+  "gb_gold:nucleate": {
+    "ADJ": "njˈuːklɪət",
+    "DEFAULT": "njˈuːklɪeɪt"
+  },
+  "gb_gold:object": {
+    "DEFAULT": "ˈɒbdʒɛkt",
+    "VERB": "əbdʒˈɛkt"
+  },
+  "gb_gold:objects": {
+    "DEFAULT": "ˈɒbdʒɛkts",
+    "VERB": "əbdʒˈɛkts"
+  },
+  "gb_gold:obligate": {
+    "ADJ": "ˈɒblɪɡət",
+    "DEFAULT": "ˈɒblɪɡeɪt"
+  },
+  "gb_gold:offset": {
+    "DEFAULT": "ˈɒfsɛt",
+    "VERB": "ˌɒfsˈɛt"
+  },
+  "gb_gold:offsets": {
+    "DEFAULT": "ˈɒfsɛts",
+    "VERB": "ˌɒfsˈɛts"
+  },
+  "gb_gold:opiate": {
+    "DEFAULT": "ˈəʊpɪət",
+    "VERB": "ˈəʊpɪeɪt"
+  },
+  "gb_gold:opiates": {
+    "DEFAULT": "ˈəʊpɪəts",
+    "VERB": "ˈəʊpɪeɪts"
+  },
+  "gb_gold:orient": {
+    "DEFAULT": "ˈɔːɹɪənt",
+    "VERB": "ˈɔːɹɪɛnt"
+  },
+  "gb_gold:orients": {
+    "DEFAULT": "ˈɔːɹɪənts",
+    "VERB": "ˈɔːɹɪɛnts"
+  },
+  "gb_gold:ornament": {
+    "DEFAULT": "ˈɔːnəmənt",
+    "VERB": "ˈɔːnəmɛnt"
+  },
+  "gb_gold:ornaments": {
+    "DEFAULT": "ˈɔːnəmənts",
+    "VERB": "ˈɔːnəmɛnts"
+  },
+  "gb_gold:outcaste": {
+    "DEFAULT": "ˈaʊtkɑːst",
+    "VERB": "ˌaʊtkˈɑːst"
+  },
+  "gb_gold:outcastes": {
+    "DEFAULT": "ˈaʊtkɑːsts",
+    "VERB": "ˌaʊtkˈɑːsts"
+  },
+  "gb_gold:outgo": {
+    "DEFAULT": "ˈaʊtɡəʊ",
+    "VERB": "ˌaʊtɡˈəʊ"
+  },
+  "gb_gold:outgoes": {
+    "DEFAULT": "ˈaʊtɡəʊz",
+    "VERB": "ˌaʊtɡˈəʊz"
+  },
+  "gb_gold:outreach": {
+    "DEFAULT": "ˈaʊtɹiːtʃ",
+    "VERB": "ˌaʊtɹˈiːtʃ"
+  },
+  "gb_gold:outreaches": {
+    "DEFAULT": "ˈaʊtɹiːtʃɪz",
+    "VERB": "ˌaʊtɹˈiːtʃɪz"
+  },
+  "gb_gold:outright": {
+    "ADJ": "ˈaʊtɹaɪt",
+    "DEFAULT": "aʊtɹˈaɪt"
+  },
+  "gb_gold:overall": {
+    "ADV": "ˌəʊvəɹˈɔːl",
+    "DEFAULT": "ˈəʊvəɹɔːl"
+  },
+  "gb_gold:overbid": {
+    "DEFAULT": "ˌəʊvəbˈɪd",
+    "NOUN": "ˈəʊvəbɪd"
+  },
+  "gb_gold:overbids": {
+    "DEFAULT": "ˌəʊvəbˈɪdz",
+    "NOUN": "ˈəʊvəbɪdz"
+  },
+  "gb_gold:overburden": {
+    "DEFAULT": "ˌəʊvəbˈɜːdən",
+    "NOUN": "ˈəʊvəbˌɜːdən"
+  },
+  "gb_gold:overburdens": {
+    "DEFAULT": "ˌəʊvəbˈɜːdənz",
+    "NOUN": "ˈəʊvəbˌɜːdənz"
+  },
+  "gb_gold:overcall": {
+    "DEFAULT": "ˌəʊvəkˈɔːl",
+    "NOUN": "ˈəʊvəkɔːl"
+  },
+  "gb_gold:overcalls": {
+    "DEFAULT": "ˌəʊvəkˈɔːlz",
+    "NOUN": "ˈəʊvəkɔːlz"
+  },
+  "gb_gold:overcast": {
+    "DEFAULT": "ˈəʊvəkɑːst",
+    "VERB": "ˌəʊvəkˈɑːst"
+  },
+  "gb_gold:overcasts": {
+    "DEFAULT": "ˈəʊvəkɑːsts",
+    "VERB": "ˌəʊvəkˈɑːsts"
+  },
+  "gb_gold:overcharge": {
+    "DEFAULT": "ˌəʊvətʃˈɑːdʒ",
+    "NOUN": "ˈəʊvətʃɑːdʒ"
+  },
+  "gb_gold:overcharges": {
+    "DEFAULT": "ˌəʊvətʃˈɑːdʒɪz",
+    "NOUN": "ˈəʊvətʃɑːdʒɪz"
+  },
+  "gb_gold:overdose": {
+    "DEFAULT": "ˈəʊvədˌəʊs",
+    "VERB": "ˌəʊvədˈəʊs"
+  },
+  "gb_gold:overdoses": {
+    "DEFAULT": "ˈəʊvədˌəʊsɪz",
+    "VERB": "ˌəʊvədˈəʊsɪz"
+  },
+  "gb_gold:overdress": {
+    "DEFAULT": "ˌəʊvədɹˈɛs",
+    "NOUN": "ˈəʊvədɹɛs"
+  },
+  "gb_gold:overdresses": {
+    "DEFAULT": "ˌəʊvədɹˈɛsɪz",
+    "NOUN": "ˈəʊvədɹɛsɪz"
+  },
+  "gb_gold:overdub": {
+    "DEFAULT": "əʊvədˈʌb",
+    "NOUN": "ˈəʊvədʌb"
+  },
+  "gb_gold:overdubs": {
+    "DEFAULT": "əʊvədˈʌbz",
+    "NOUN": "ˈəʊvədʌbz"
+  },
+  "gb_gold:overestimate": {
+    "DEFAULT": "ˌəʊvəɹˈɛstɪmeɪt",
+    "NOUN": "ˌəʊvəɹˈɛstɪmət"
+  },
+  "gb_gold:overestimates": {
+    "DEFAULT": "ˌəʊvəɹˈɛstɪmeɪts",
+    "NOUN": "ˌəʊvəɹˈɛstɪməts"
+  },
+  "gb_gold:overflow": {
+    "DEFAULT": "ˌəʊvəflˈəʊ",
+    "NOUN": "ˈəʊvəfləʊ"
+  },
+  "gb_gold:overflows": {
+    "DEFAULT": "ˌəʊvəflˈəʊz",
+    "NOUN": "ˈəʊvəfləʊz"
+  },
+  "gb_gold:overhang": {
+    "DEFAULT": "ˌəʊvəhˈaŋ",
+    "NOUN": "ˈəʊvəhaŋ"
+  },
+  "gb_gold:overhangs": {
+    "DEFAULT": "ˌəʊvəhˈaŋz",
+    "NOUN": "ˈəʊvəhaŋz"
+  },
+  "gb_gold:overhaul": {
+    "DEFAULT": "ˌəʊvəhˈɔːl",
+    "NOUN": "ˈəʊvəhɔːl"
+  },
+  "gb_gold:overhauls": {
+    "DEFAULT": "ˌəʊvəhˈɔːlz",
+    "NOUN": "ˈəʊvəhɔːlz"
+  },
+  "gb_gold:overhead": {
+    "DEFAULT": "ˌəʊvəhˈɛd",
+    "NOUN": "ˈəʊvəhɛd"
+  },
+  "gb_gold:overlap": {
+    "DEFAULT": "ˌəʊvəlˈap",
+    "NOUN": "ˈəʊvəlap"
+  },
+  "gb_gold:overlaps": {
+    "DEFAULT": "ˌəʊvəlˈaps",
+    "NOUN": "ˈəʊvəlaps"
+  },
+  "gb_gold:overlay": {
+    "DEFAULT": "ˌəʊvəlˈeɪ",
+    "NOUN": "ˈəʊvəleɪ"
+  },
+  "gb_gold:overlays": {
+    "DEFAULT": "ˌəʊvəlˈeɪz",
+    "NOUN": "ˈəʊvəleɪz"
+  },
+  "gb_gold:overload": {
+    "DEFAULT": "ˌəʊvəlˈəʊd",
+    "NOUN": "ˈəʊvələʊd"
+  },
+  "gb_gold:overloads": {
+    "DEFAULT": "ˌəʊvəlˈəʊdz",
+    "NOUN": "ˈəʊvələʊdz"
+  },
+  "gb_gold:overlook": {
+    "DEFAULT": "ˌəʊvəlˈʊk",
+    "NOUN": "ˈəʊvəlʊk"
+  },
+  "gb_gold:overlooks": {
+    "DEFAULT": "ˌəʊvəlˈʊks",
+    "NOUN": "ˈəʊvəlʊks"
+  },
+  "gb_gold:overman": {
+    "DEFAULT": "ˌəʊvəmˈan",
+    "NOUN": "ˈəʊvəmˌan"
+  },
+  "gb_gold:overpass": {
+    "DEFAULT": "ˈəʊvəpɑːs",
+    "VERB": "ˌəʊvəpˈɑːs"
+  },
+  "gb_gold:overpasses": {
+    "DEFAULT": "ˈəʊvəpɑːsɪz",
+    "VERB": "ˌəʊvəpˈɑːsɪz"
+  },
+  "gb_gold:overprint": {
+    "DEFAULT": "ˌəʊvəpɹˈɪnt",
+    "NOUN": "ˈəʊvəpɹɪnt"
+  },
+  "gb_gold:overprints": {
+    "DEFAULT": "ˌəʊvəpɹˈɪnts",
+    "NOUN": "ˈəʊvəpɹɪnts"
+  },
+  "gb_gold:override": {
+    "DEFAULT": "ˌəʊvəɹˈaɪd",
+    "NOUN": "ˈəʊvəɹaɪd"
+  },
+  "gb_gold:overrides": {
+    "DEFAULT": "ˌəʊvəɹˈaɪdz",
+    "NOUN": "ˈəʊvəɹaɪdz"
+  },
+  "gb_gold:overrun": {
+    "DEFAULT": "ˌəʊvəɹˈʌn",
+    "NOUN": "ˈəʊvəɹʌn"
+  },
+  "gb_gold:overruns": {
+    "DEFAULT": "ˌəʊvəɹˈʌnz",
+    "NOUN": "ˈəʊvəɹʌnz"
+  },
+  "gb_gold:overshoot": {
+    "DEFAULT": "ˌəʊvəʃˈuːt",
+    "NOUN": "ˈəʊvəʃuːt"
+  },
+  "gb_gold:overshoots": {
+    "DEFAULT": "ˌəʊvəʃˈuːts",
+    "NOUN": "ˈəʊvəʃuːts"
+  },
+  "gb_gold:overspend": {
+    "DEFAULT": "ˌəʊvəspˈɛnd",
+    "NOUN": "ˈəʊvəspɛnd"
+  },
+  "gb_gold:overspends": {
+    "DEFAULT": "ˌəʊvəspˈɛndz",
+    "NOUN": "ˈəʊvəspɛndz"
+  },
+  "gb_gold:oversteer": {
+    "DEFAULT": "ˌəʊvəstˈɪə",
+    "NOUN": "ˈəʊvəstɪə"
+  },
+  "gb_gold:oversteers": {
+    "DEFAULT": "ˌəʊvəstˈɪəz",
+    "NOUN": "ˈəʊvəstɪəz"
+  },
+  "gb_gold:overstock": {
+    "DEFAULT": "ˌəʊvəstˈɒk",
+    "NOUN": "ˈəʊvəstɒk"
+  },
+  "gb_gold:overstocks": {
+    "DEFAULT": "ˌəʊvəstˈɒks",
+    "NOUN": "ˈəʊvəstɒks"
+  },
+  "gb_gold:overstudies": {
+    "DEFAULT": "ˌəʊvəstˈʌdiz",
+    "NOUN": "ˈəʊvəstʌdiz"
+  },
+  "gb_gold:overstudy": {
+    "DEFAULT": "ˌəʊvəstˈʌdi",
+    "NOUN": "ˈəʊvəstʌdi"
+  },
+  "gb_gold:overthrow": {
+    "DEFAULT": "ˌəʊvəθɹˈəʊ",
+    "NOUN": "ˈəʊvəθɹəʊ"
+  },
+  "gb_gold:overthrows": {
+    "DEFAULT": "ˌəʊvəθɹˈəʊz",
+    "NOUN": "ˈəʊvəθɹəʊz"
+  },
+  "gb_gold:overturn": {
+    "DEFAULT": "ˌəʊvətˈɜːn",
+    "NOUN": "ˈəʊvətəːn"
+  },
+  "gb_gold:overturns": {
+    "DEFAULT": "ˌəʊvətˈɜːnz",
+    "NOUN": "ˈəʊvətəːnz"
+  },
+  "gb_gold:overuse": {
+    "DEFAULT": "ˌəʊvəjˈuːz",
+    "NOUN": "ˌəʊvəjˈuːs"
+  },
+  "gb_gold:overuses": {
+    "DEFAULT": "ˌəʊvəjˈuːzɪz",
+    "NOUN": "ˌəʊvəjˈuːsɪz"
+  },
+  "gb_gold:overwater": {
+    "ADJ": "ˈəʊvəwɔːtə",
+    "DEFAULT": "əʊvəwˈɔːtə"
+  },
+  "gb_gold:overweight": {
+    "DEFAULT": "ˌəʊvəwˈeɪt",
+    "NOUN": "ˈəʊvəweɪt"
+  },
+  "gb_gold:overweights": {
+    "DEFAULT": "ˌəʊvəwˈeɪts",
+    "NOUN": "ˈəʊvəweɪts"
+  },
+  "gb_gold:overwork": {
+    "DEFAULT": "ˌəʊvəwˈɜːk",
+    "NOUN": "ˈəʊvəwˌɜːk"
+  },
+  "gb_gold:overworks": {
+    "DEFAULT": "ˌəʊvəwˈɜːks",
+    "NOUN": "ˈəʊvəwˌɜːks"
+  },
+  "gb_gold:pasty": {
+    "ADJ": "pˈeɪsti",
+    "DEFAULT": "pˈasti"
+  },
+  "gb_gold:perfect": {
+    "DEFAULT": "pˈɜːfɪkt",
+    "VERB": "pəfˈɛkt"
+  },
+  "gb_gold:perfects": {
+    "DEFAULT": "pˈɜːfɪkts",
+    "VERB": "pəfˈɛkts"
+  },
+  "gb_gold:perforate": {
+    "ADJ": "pˈɜːfəɹət",
+    "DEFAULT": "pˈɜːfəɹeɪt"
+  },
+  "gb_gold:permit": {
+    "DEFAULT": "pˈɜːmɪt",
+    "VERB": "pəmˈɪt"
+  },
+  "gb_gold:permits": {
+    "DEFAULT": "pˈɜːmɪts",
+    "VERB": "pəmˈɪts"
+  },
+  "gb_gold:pervert": {
+    "DEFAULT": "pəvˈɜːt",
+    "NOUN": "pˈɜːvəːt"
+  },
+  "gb_gold:perverts": {
+    "DEFAULT": "pəvˈɜːts",
+    "NOUN": "pˈɜːvəːts"
+  },
+  "gb_gold:pigment": {
+    "DEFAULT": "pˈɪɡmənt",
+    "VERB": "pɪɡmˈɛnt"
+  },
+  "gb_gold:pigments": {
+    "DEFAULT": "pˈɪɡmənts",
+    "VERB": "pɪɡmˈɛnts"
+  },
+  "gb_gold:pontificate": {
+    "DEFAULT": "pɒntˈɪfɪkeɪt",
+    "NOUN": "pɒntˈɪfɪkət"
+  },
+  "gb_gold:pontificates": {
+    "DEFAULT": "pɒntˈɪfɪkeɪts",
+    "NOUN": "pɒntˈɪfɪkəts"
+  },
+  "gb_gold:postfix": {
+    "DEFAULT": "pəʊstfˈɪks",
+    "NOUN": "pˈəʊstfɪks"
+  },
+  "gb_gold:postfixes": {
+    "DEFAULT": "pəʊstfˈɪksɪz",
+    "NOUN": "pˈəʊstfɪksɪz"
+  },
+  "gb_gold:postulate": {
+    "DEFAULT": "pˈɒstjʊleɪt",
+    "NOUN": "pˈɒstjʊlət"
+  },
+  "gb_gold:postulates": {
+    "DEFAULT": "pˈɒstjʊleɪts",
+    "NOUN": "pˈɒstjʊləts"
+  },
+  "gb_gold:precipitate": {
+    "DEFAULT": "pɹɪsˈɪpɪtət",
+    "VERB": "pɹɪsˈɪpɪteɪt"
+  },
+  "gb_gold:precipitates": {
+    "DEFAULT": "pɹɪsˈɪpɪtəts",
+    "VERB": "pɹɪsˈɪpɪteɪts"
+  },
+  "gb_gold:predestinate": {
+    "ADJ": "pɹiːdˈɛstɪnət",
+    "DEFAULT": "pɹˌiːdˈɛstɪneɪt"
+  },
+  "gb_gold:predicate": {
+    "DEFAULT": "pɹˈɛdɪkət",
+    "VERB": "pɹˈɛdɪkeɪt"
+  },
+  "gb_gold:predicates": {
+    "DEFAULT": "pɹˈɛdɪkəts",
+    "VERB": "pɹˈɛdɪkeɪts"
+  },
+  "gb_gold:prefetch": {
+    "DEFAULT": "pɹiːfˈɛtʃ",
+    "NOUN": "pɹˈiːfɛtʃ"
+  },
+  "gb_gold:prefetches": {
+    "DEFAULT": "pɹiːfˈɛtʃɪz",
+    "NOUN": "pɹˈiːfɛtʃɪz"
+  },
+  "gb_gold:preload": {
+    "DEFAULT": "pɹˌiːlˈəʊd",
+    "NOUN": "pɹˈiːləʊd"
+  },
+  "gb_gold:preloads": {
+    "DEFAULT": "pɹˌiːlˈəʊdz",
+    "NOUN": "pɹˈiːləʊdz"
+  },
+  "gb_gold:premise": {
+    "DEFAULT": "pɹˈɛmɪs",
+    "VERB": "pɹɪmˈaɪz"
+  },
+  "gb_gold:premises": {
+    "DEFAULT": "pɹˈɛmɪsɪz",
+    "VERB": "pɹɪmˈaɪzɪz"
+  },
+  "gb_gold:premix": {
+    "DEFAULT": "pɹiːmˈɪks",
+    "NOUN": "pɹˈiːmɪks"
+  },
+  "gb_gold:premixes": {
+    "DEFAULT": "pɹiːmˈɪksɪz",
+    "NOUN": "pɹˈiːmɪksɪz"
+  },
+  "gb_gold:present": {
+    "DEFAULT": "pɹˈɛzənt",
+    "VERB": "pɹɪzˈɛnt"
+  },
+  "gb_gold:presents": {
+    "DEFAULT": "pɹˈɛzənts",
+    "VERB": "pɹɪzˈɛnts"
+  },
+  "gb_gold:proceeds": {
+    "DEFAULT": "pɹˈəʊsiːdz",
+    "VERB": "pɹəsˈiːdz"
+  },
+  "gb_gold:produce": {
+    "DEFAULT": "pɹədjˈuːs",
+    "NOUN": "pɹˈɒdjuːs"
+  },
+  "gb_gold:progress": {
+    "DEFAULT": "pɹˈəʊɡɹɛs",
+    "VERB": "pɹəʊɡɹˈɛs"
+  },
+  "gb_gold:progresses": {
+    "DEFAULT": "pɹˈəʊɡɹɛsɪz",
+    "VERB": "pɹəʊɡɹˈɛsɪz"
+  },
+  "gb_gold:project": {
+    "DEFAULT": "pɹˈɒdʒɛkt",
+    "VERB": "pɹədʒˈɛkt"
+  },
+  "gb_gold:projects": {
+    "DEFAULT": "pɹˈɒdʒɛkts",
+    "VERB": "pɹədʒˈɛkts"
+  },
+  "gb_gold:prospect": {
+    "DEFAULT": "pɹˈɒspɛkt",
+    "VERB": "pɹəspˈɛkt"
+  },
+  "gb_gold:prospects": {
+    "DEFAULT": "pɹˈɒspɛkts",
+    "VERB": "pɹəspˈɛkts"
+  },
+  "gb_gold:prostrate": {
+    "ADJ": "pɹˈɒstɹeɪt",
+    "DEFAULT": "pɹɒstɹˈeɪt"
+  },
+  "gb_gold:purport": {
+    "DEFAULT": "pəpˈɔːt",
+    "NOUN": "pˈɜːpɔːt"
+  },
+  "gb_gold:purports": {
+    "DEFAULT": "pəpˈɔːts",
+    "NOUN": "pˈɜːpɔːts"
+  },
+  "gb_gold:pustulate": {
+    "ADJ": "pˈʌstjʊlət",
+    "DEFAULT": "pˈʌstjʊleɪt"
+  },
+  "gb_gold:quadrate": {
+    "DEFAULT": "kwˈɒdɹət",
+    "VERB": "kwɒdɹˈeɪt"
+  },
+  "gb_gold:quadrates": {
+    "DEFAULT": "kwˈɒdɹəts",
+    "VERB": "kwɒdɹˈeɪts"
+  },
+  "gb_gold:quadruplicate": {
+    "ADJ": "kwɒdɹˈuːplɪkət",
+    "DEFAULT": "kwɒdɹˈuːplɪkeɪt"
+  },
+  "gb_gold:quintuplicate": {
+    "ADJ": "kwɪntjˈuːplɪkət",
+    "DEFAULT": "kwɪntjˈuːplɪkeɪt"
+  },
+  "gb_gold:radiate": {
+    "ADJ": "ɹˈeɪdɪət",
+    "DEFAULT": "ɹˈeɪdɪeɪt"
+  },
+  "gb_gold:ragged": {
+    "DEFAULT": "ɹˈaɡɪd",
+    "VERB": "ɹˈaɡd"
+  },
+  "gb_gold:rampage": {
+    "DEFAULT": "ɹˈampeɪdʒ",
+    "VERB": "ɹampˈeɪdʒ"
+  },
+  "gb_gold:rampages": {
+    "DEFAULT": "ɹˈampeɪdʒɪz",
+    "VERB": "ɹampˈeɪdʒɪz"
+  },
+  "gb_gold:re-count": {
+    "DEFAULT": "ɹˌiːkˈaʊnt",
+    "NOUN": "ɹˈiːkaʊnt"
+  },
+  "gb_gold:re-counts": {
+    "DEFAULT": "ɹˌiːkˈaʊnts",
+    "NOUN": "ɹˈiːkaʊnts"
+  },
+  "gb_gold:read": {
+    "ADJ": "ɹˈɛd",
+    "DEFAULT": "ɹˈiːd",
+    "VBD": "ɹˈɛd",
+    "VBN": "ɹˈɛd",
+    "VBP": "ɹˈɛd"
+  },
+  "gb_gold:rebel": {
+    "DEFAULT": "ɹˈɛbəl",
+    "VERB": "ɹɪbˈɛl"
+  },
+  "gb_gold:rebels": {
+    "DEFAULT": "ɹˈɛbəlz",
+    "VERB": "ɹɪbˈɛlz"
+  },
+  "gb_gold:rebid": {
+    "DEFAULT": "ɹˌiːbˈɪd",
+    "NOUN": "ɹˈiːbɪd"
+  },
+  "gb_gold:rebids": {
+    "DEFAULT": "ɹˌiːbˈɪdz",
+    "NOUN": "ɹˈiːbɪdz"
+  },
+  "gb_gold:reboot": {
+    "DEFAULT": "ɹˌiːbˈuːt",
+    "NOUN": "ɹˈiːbuːt"
+  },
+  "gb_gold:reboots": {
+    "DEFAULT": "ɹˌiːbˈuːts",
+    "NOUN": "ɹˈiːbuːts"
+  },
+  "gb_gold:rebore": {
+    "DEFAULT": "ɹˌiːbˈɔː",
+    "NOUN": "ɹˈiːbˌɔː"
+  },
+  "gb_gold:rebores": {
+    "DEFAULT": "ɹˌiːbˈɔːz",
+    "NOUN": "ɹˈiːbˌɔːz"
+  },
+  "gb_gold:rebound": {
+    "DEFAULT": "ɹˈiːbaʊnd",
+    "VERB": "ɹiːbˈaʊnd"
+  },
+  "gb_gold:rebounds": {
+    "DEFAULT": "ɹˈiːbaʊndz",
+    "VERB": "ɹiːbˈaʊndz"
+  },
+  "gb_gold:recall": {
+    "DEFAULT": "ɹɪkˈɔːl",
+    "NOUN": "ɹˈiːkɔːl"
+  },
+  "gb_gold:recalls": {
+    "DEFAULT": "ɹɪkˈɔːlz",
+    "NOUN": "ɹˈiːkɔːlz"
+  },
+  "gb_gold:recharge": {
+    "DEFAULT": "ɹˌiːtʃˈɑːdʒ",
+    "NOUN": "ɹˈiːtʃˌɑːdʒ"
+  },
+  "gb_gold:recharges": {
+    "DEFAULT": "ɹˌiːtʃˈɑːdʒɪz",
+    "NOUN": "ɹˈiːtʃˌɑːdʒɪz"
+  },
+  "gb_gold:recoil": {
+    "DEFAULT": "ɹɪkˈɔɪl",
+    "NOUN": "ɹˈiːkɔɪl"
+  },
+  "gb_gold:recoils": {
+    "DEFAULT": "ɹɪkˈɔɪlz",
+    "NOUN": "ɹˈiːkɔɪlz"
+  },
+  "gb_gold:record": {
+    "DEFAULT": "ɹˈɛkɔːd",
+    "VERB": "ɹɪkˈɔːd"
+  },
+  "gb_gold:records": {
+    "DEFAULT": "ɹˈɛkɔːdz",
+    "VERB": "ɹɪkˈɔːdz"
+  },
+  "gb_gold:redial": {
+    "DEFAULT": "ɹˌiːdˈaɪəl",
+    "NOUN": "ɹˈiːdˌaɪəl"
+  },
+  "gb_gold:redials": {
+    "DEFAULT": "ɹˌiːdˈaɪəlz",
+    "NOUN": "ɹˈiːdˌaɪəlz"
+  },
+  "gb_gold:redirect": {
+    "DEFAULT": "ɹˌiːdɪɹˈɛkt",
+    "NOUN": "ɹˈiːdɪɹɛkt"
+  },
+  "gb_gold:redirects": {
+    "DEFAULT": "ɹˌiːdɪɹˈɛkts",
+    "NOUN": "ɹˈiːdɪɹɛkts"
+  },
+  "gb_gold:redo": {
+    "DEFAULT": "ɹˌiːdˈuː",
+    "NOUN": "ɹˈiːdˌuː"
+  },
+  "gb_gold:redraft": {
+    "DEFAULT": "ɹˌiːdɹˈɑːft",
+    "NOUN": "ɹˈiːdɹɑːft"
+  },
+  "gb_gold:redrafts": {
+    "DEFAULT": "ɹˌiːdɹˈɑːfts",
+    "NOUN": "ɹˈiːdɹɑːfts"
+  },
+  "gb_gold:refill": {
+    "DEFAULT": "ɹˌiːfˈɪl",
+    "NOUN": "ɹˈiːfɪl"
+  },
+  "gb_gold:refills": {
+    "DEFAULT": "ɹˌiːfˈɪlz",
+    "NOUN": "ɹˈiːfɪlz"
+  },
+  "gb_gold:refit": {
+    "DEFAULT": "ɹˌiːfˈɪt",
+    "NOUN": "ɹˈiːfɪt"
+  },
+  "gb_gold:refits": {
+    "DEFAULT": "ɹˌiːfˈɪts",
+    "NOUN": "ɹˈiːfɪts"
+  },
+  "gb_gold:refresh": {
+    "DEFAULT": "ɹɪfɹˈɛʃ",
+    "NOUN": "ɹˈiːfɹɛʃ"
+  },
+  "gb_gold:refreshes": {
+    "DEFAULT": "ɹɪfɹˈɛʃɪz",
+    "NOUN": "ɹˈiːfɹɛʃɪz"
+  },
+  "gb_gold:refund": {
+    "DEFAULT": "ɹiːfˈʌnd",
+    "NOUN": "ɹˈiːfʌnd"
+  },
+  "gb_gold:refunds": {
+    "DEFAULT": "ɹiːfˈʌndz",
+    "NOUN": "ɹˈiːfʌndz"
+  },
+  "gb_gold:refuse": {
+    "DEFAULT": "ɹɪfjˈuːz",
+    "NOUN": "ɹˈɛfjuːs"
+  },
+  "gb_gold:regenerate": {
+    "ADJ": "ɹɪdʒˈɛnəɹət",
+    "DEFAULT": "ɹɪdʒˈɛnəɹeɪt"
+  },
+  "gb_gold:regift": {
+    "DEFAULT": "ɹiːɡˈɪft",
+    "NOUN": "ɹˈiːɡɪft"
+  },
+  "gb_gold:regifts": {
+    "DEFAULT": "ɹiːɡˈɪfts",
+    "NOUN": "ɹˈiːɡɪfts"
+  },
+  "gb_gold:regiment": {
+    "DEFAULT": "ɹˈɛdʒɪmənt",
+    "VERB": "ɹˈɛdʒɪmɛnt"
+  },
+  "gb_gold:regiments": {
+    "DEFAULT": "ɹˈɛdʒɪmənts",
+    "VERB": "ɹˈɛdʒɪmɛnts"
+  },
+  "gb_gold:regress": {
+    "DEFAULT": "ɹɪɡɹˈɛs",
+    "NOUN": "ɹˈiːɡɹɛs"
+  },
+  "gb_gold:regresses": {
+    "DEFAULT": "ɹɪɡɹˈɛsɪz",
+    "NOUN": "ɹˈiːɡɹɛsɪz"
+  },
+  "gb_gold:rehang": {
+    "DEFAULT": "ɹiːhˈaŋ",
+    "NOUN": "ɹˈiːhaŋ"
+  },
+  "gb_gold:rehangs": {
+    "DEFAULT": "ɹiːhˈaŋz",
+    "NOUN": "ɹˈiːhaŋz"
+  },
+  "gb_gold:rehash": {
+    "DEFAULT": "ɹiːhˈaʃ",
+    "NOUN": "ɹˈiːhaʃ"
+  },
+  "gb_gold:rehashes": {
+    "DEFAULT": "ɹiːhˈaʃɪz",
+    "NOUN": "ɹˈiːhaʃɪz"
+  },
+  "gb_gold:reheat": {
+    "DEFAULT": "ɹˌiːhˈiːt",
+    "NOUN": "ɹˈiːhiːt"
+  },
+  "gb_gold:reheats": {
+    "DEFAULT": "ɹˌiːhˈiːts",
+    "NOUN": "ɹˈiːhiːts"
+  },
+  "gb_gold:reincarnate": {
+    "ADJ": "ɹˌiːɪnkˈɑːnət",
+    "DEFAULT": "ɹˌiːɪnkɑːnˈeɪt"
+  },
+  "gb_gold:reject": {
+    "DEFAULT": "ɹɪdʒˈɛkt",
+    "NOUN": "ɹˈiːdʒɛkt"
+  },
+  "gb_gold:rejects": {
+    "DEFAULT": "ɹɪdʒˈɛkts",
+    "NOUN": "ɹˈiːdʒɛkts"
+  },
+  "gb_gold:relapse": {
+    "DEFAULT": "ɹɪlˈaps",
+    "NOUN": "ɹˈiːlaps"
+  },
+  "gb_gold:relapses": {
+    "DEFAULT": "ɹɪlˈapsɪz",
+    "NOUN": "ɹˈiːlapsɪz"
+  },
+  "gb_gold:relaunch": {
+    "DEFAULT": "ɹˌiːlˈɔːntʃ",
+    "NOUN": "ɹˈiːlɔːntʃ"
+  },
+  "gb_gold:relaunches": {
+    "DEFAULT": "ɹˌiːlˈɔːntʃɪz",
+    "NOUN": "ɹˈiːlɔːntʃɪz"
+  },
+  "gb_gold:relay": {
+    "DEFAULT": "ɹˈiːleɪ",
+    "VERB": "ɹɪlˈeɪ"
+  },
+  "gb_gold:relays": {
+    "DEFAULT": "ɹˈiːleɪz",
+    "VERB": "ɹɪlˈeɪz"
+  },
+  "gb_gold:relet": {
+    "DEFAULT": "ɹˌiːlˈɛt",
+    "NOUN": "ɹˈiːlˌɛt"
+  },
+  "gb_gold:relets": {
+    "DEFAULT": "ɹˌiːlˈɛts",
+    "NOUN": "ɹˈiːlˌɛts"
+  },
+  "gb_gold:remake": {
+    "DEFAULT": "ɹˌiːmˈeɪk",
+    "NOUN": "ɹˈiːmeɪk"
+  },
+  "gb_gold:remakes": {
+    "DEFAULT": "ɹˌiːmˈeɪks",
+    "NOUN": "ɹˈiːmeɪks"
+  },
+  "gb_gold:remit": {
+    "DEFAULT": "ɹɪmˈɪt",
+    "NOUN": "ɹˈiːmɪt"
+  },
+  "gb_gold:remits": {
+    "DEFAULT": "ɹɪmˈɪts",
+    "NOUN": "ɹˈiːmɪts"
+  },
+  "gb_gold:remold": {
+    "DEFAULT": "ɹəmˈəʊld",
+    "NOUN": "ɹˈiːmˌəʊld"
+  },
+  "gb_gold:remolds": {
+    "DEFAULT": "ɹəmˈəʊldz",
+    "NOUN": "ɹˈiːmˌəʊldz"
+  },
+  "gb_gold:remould": {
+    "DEFAULT": "ɹəmˈəʊld",
+    "NOUN": "ɹˈiːmˌəʊld"
+  },
+  "gb_gold:remoulds": {
+    "DEFAULT": "ɹəmˈəʊldz",
+    "NOUN": "ɹˈiːmˌəʊldz"
+  },
+  "gb_gold:remount": {
+    "DEFAULT": "ɹˌiːmˈaʊnt",
+    "NOUN": "ɹˈiːmaʊnt"
+  },
+  "gb_gold:remounts": {
+    "DEFAULT": "ɹˌiːmˈaʊnts",
+    "NOUN": "ɹˈiːmaʊnts"
+  },
+  "gb_gold:renunciate": {
+    "DEFAULT": "ɹɪnˈʌnsɪeɪt",
+    "NOUN": "ɹɪnˈʌnsɪət"
+  },
+  "gb_gold:renunciates": {
+    "DEFAULT": "ɹɪnˈʌnsɪeɪts",
+    "NOUN": "ɹɪnˈʌnsɪəts"
+  },
+  "gb_gold:replay": {
+    "DEFAULT": "ɹˌiːplˈeɪ",
+    "NOUN": "ɹˈiːpleɪ"
+  },
+  "gb_gold:replays": {
+    "DEFAULT": "ɹˌiːplˈeɪz",
+    "NOUN": "ɹˈiːpleɪz"
+  },
+  "gb_gold:replicate": {
+    "DEFAULT": "ɹˈɛplɪkət",
+    "VERB": "ɹˈɛplɪkeɪt"
+  },
+  "gb_gold:replicates": {
+    "DEFAULT": "ɹˈɛplɪkəts",
+    "VERB": "ɹˈɛplɪkeɪts"
+  },
+  "gb_gold:repost": {
+    "DEFAULT": "ɹˌiːpˈəʊst",
+    "NOUN": "ɹˈiːpəʊst"
+  },
+  "gb_gold:reposts": {
+    "DEFAULT": "ɹˌiːpˈəʊsts",
+    "NOUN": "ɹˈiːpəʊsts"
+  },
+  "gb_gold:reprint": {
+    "DEFAULT": "ɹˌiːpɹˈɪnt",
+    "NOUN": "ɹˈiːpɹɪnt"
+  },
+  "gb_gold:reprints": {
+    "DEFAULT": "ɹˌiːpɹˈɪnts",
+    "NOUN": "ɹˈiːpɹɪnts"
+  },
+  "gb_gold:reread": {
+    "DEFAULT": "ɹiːɹˈiːd",
+    "NOUN": "ɹˈiːɹiːd",
+    "VBD": "ɹiːɹˈɛd",
+    "VBN": "ɹiːɹˈɛd",
+    "VBP": "ɹiːɹˈɛd"
+  },
+  "gb_gold:rereads": {
+    "DEFAULT": "ɹiːɹˈiːdz",
+    "NOUN": "ɹˈiːɹiːdz"
+  },
+  "gb_gold:rerelease": {
+    "DEFAULT": "ɹiːɹɪlˈiːs",
+    "NOUN": "ɹˈiːɹɪliːs"
+  },
+  "gb_gold:rereleases": {
+    "DEFAULT": "ɹiːɹɪlˈiːsɪz",
+    "NOUN": "ɹˈiːɹɪliːsɪz"
+  },
+  "gb_gold:rerun": {
+    "DEFAULT": "ɹiːɹˈʌn",
+    "NOUN": "ɹˈiːɹʌn"
+  },
+  "gb_gold:reruns": {
+    "DEFAULT": "ɹiːɹˈʌnz",
+    "NOUN": "ɹˈiːɹʌnz"
+  },
+  "gb_gold:reshuffle": {
+    "DEFAULT": "ɹˌiːʃˈʌfəl",
+    "NOUN": "ɹˈiːʃʌfəl"
+  },
+  "gb_gold:reshuffles": {
+    "DEFAULT": "ɹˌiːʃˈʌfəlz",
+    "NOUN": "ɹˈiːʃʌfəlz"
+  },
+  "gb_gold:resit": {
+    "DEFAULT": "ɹˌiːsˈɪt",
+    "NOUN": "ɹˈiːsɪt"
+  },
+  "gb_gold:resits": {
+    "DEFAULT": "ɹˌiːsˈɪts",
+    "NOUN": "ɹˈiːsɪts"
+  },
+  "gb_gold:respawn": {
+    "DEFAULT": "ɹiːspˈɔːn",
+    "NOUN": "ɹˈiːspɔːn"
+  },
+  "gb_gold:respawns": {
+    "DEFAULT": "ɹiːspˈɔːnz",
+    "NOUN": "ɹˈiːspɔːnz"
+  },
+  "gb_gold:respray": {
+    "DEFAULT": "ɹˌiːspɹˈeɪ",
+    "NOUN": "ɹˈiːspɹeɪ"
+  },
+  "gb_gold:resprays": {
+    "DEFAULT": "ɹˌiːspɹˈeɪz",
+    "NOUN": "ɹˈiːspɹeɪz"
+  },
+  "gb_gold:restart": {
+    "DEFAULT": "ɹˌiːstˈɑːt",
+    "NOUN": "ɹˈiːstɑːt"
+  },
+  "gb_gold:restarts": {
+    "DEFAULT": "ɹˌiːstˈɑːts",
+    "NOUN": "ɹˈiːstɑːts"
+  },
+  "gb_gold:restyle": {
+    "DEFAULT": "ɹˌiːstˈaɪl",
+    "NOUN": "ɹˈiːstaɪl"
+  },
+  "gb_gold:restyles": {
+    "DEFAULT": "ɹˌiːstˈaɪlz",
+    "NOUN": "ɹˈiːstaɪlz"
+  },
+  "gb_gold:retake": {
+    "DEFAULT": "ɹiːtˈeɪk",
+    "NOUN": "ɹˈiːteɪk"
+  },
+  "gb_gold:retakes": {
+    "DEFAULT": "ɹiːtˈeɪks",
+    "NOUN": "ɹˈiːteɪks"
+  },
+  "gb_gold:retard": {
+    "DEFAULT": "ɹɪtˈɑːd",
+    "NOUN": "ɹˈiːtɑːd"
+  },
+  "gb_gold:retards": {
+    "DEFAULT": "ɹɪtˈɑːdz",
+    "NOUN": "ɹˈiːtɑːdz"
+  },
+  "gb_gold:retest": {
+    "DEFAULT": "ɹiːtˈɛst",
+    "NOUN": "ɹˈiːtɛst"
+  },
+  "gb_gold:retests": {
+    "DEFAULT": "ɹiːtˈɛsts",
+    "NOUN": "ɹˈiːtɛsts"
+  },
+  "gb_gold:rethink": {
+    "DEFAULT": "ɹˌiːθˈɪŋk",
+    "NOUN": "ɹˈiːθɪŋk"
+  },
+  "gb_gold:rethinks": {
+    "DEFAULT": "ɹˌiːθˈɪŋks",
+    "NOUN": "ɹˈiːθɪŋks"
+  },
+  "gb_gold:reticulate": {
+    "ADJ": "ɹɪtˈɪkjʊlət",
+    "DEFAULT": "ɹɪtˈɪkjʊleɪt"
+  },
+  "gb_gold:retread": {
+    "DEFAULT": "ɹˌiːtɹˈɛd",
+    "NOUN": "ɹˈiːtɹɛd"
+  },
+  "gb_gold:retreads": {
+    "DEFAULT": "ɹˌiːtɹˈɛdz",
+    "NOUN": "ɹˈiːtɹɛdz"
+  },
+  "gb_gold:reuse": {
+    "DEFAULT": "ɹˌiːjˈuːz",
+    "NOUN": "ɹˌiːjˈuːs"
+  },
+  "gb_gold:reuses": {
+    "DEFAULT": "ɹˌiːjˈuːzɪz",
+    "NOUN": "ɹˌiːjˈuːsɪz"
+  },
+  "gb_gold:revamp": {
+    "DEFAULT": "ɹˌiːvˈamp",
+    "NOUN": "ɹˈiːvamp"
+  },
+  "gb_gold:revamps": {
+    "DEFAULT": "ɹˌiːvˈamps",
+    "NOUN": "ɹˈiːvamps"
+  },
+  "gb_gold:revert": {
+    "DEFAULT": "ɹɪvˈɜːt",
+    "NOUN": "ɹˈiːvəːt"
+  },
+  "gb_gold:reverts": {
+    "DEFAULT": "ɹɪvˈɜːts",
+    "NOUN": "ɹˈiːvəːts"
+  },
+  "gb_gold:rewatch": {
+    "DEFAULT": "ɹiːwˈɒtʃ",
+    "NOUN": "ɹˈiːwɒtʃ"
+  },
+  "gb_gold:rewatches": {
+    "DEFAULT": "ɹiːwˈɒtʃɪz",
+    "NOUN": "ɹˈiːwɒtʃɪz"
+  },
+  "gb_gold:rewind": {
+    "DEFAULT": "ɹˌiːwˈaɪnd",
+    "NOUN": "ɹˈiːwaɪnd"
+  },
+  "gb_gold:rewinds": {
+    "DEFAULT": "ɹˌiːwˈaɪndz",
+    "NOUN": "ɹˈiːwaɪndz"
+  },
+  "gb_gold:rewrite": {
+    "DEFAULT": "ɹˌiːɹˈaɪt",
+    "NOUN": "ɹˈiːɹaɪt"
+  },
+  "gb_gold:rewrites": {
+    "DEFAULT": "ɹˌiːɹˈaɪts",
+    "NOUN": "ɹˈiːɹaɪts"
+  },
+  "gb_gold:saturate": {
+    "DEFAULT": "sˈatʃəɹət",
+    "VERB": "sˈatʃʊɹeɪt"
+  },
+  "gb_gold:saturates": {
+    "DEFAULT": "sˈatʃəɹəts",
+    "VERB": "sˈatʃʊɹeɪts"
+  },
+  "gb_gold:segment": {
+    "DEFAULT": "sˈɛɡmənt",
+    "VERB": "sɛɡmˈɛnt"
+  },
+  "gb_gold:segments": {
+    "DEFAULT": "sˈɛɡmənts",
+    "VERB": "sɛɡmˈɛnts"
+  },
+  "gb_gold:segregate": {
+    "DEFAULT": "sˈɛɡɹɪɡeɪt",
+    "NOUN": "sˈɛɡɹɪɡət"
+  },
+  "gb_gold:segregates": {
+    "DEFAULT": "sˈɛɡɹɪɡeɪts",
+    "NOUN": "sˈɛɡɹɪɡəts"
+  },
+  "gb_gold:separate": {
+    "DEFAULT": "sˈɛpəɹət",
+    "VERB": "sˈɛpəɹeɪt"
+  },
+  "gb_gold:separates": {
+    "DEFAULT": "sˈɛpəɹəts",
+    "VERB": "sˈɛpəɹeɪts"
+  },
+  "gb_gold:seriate": {
+    "ADJ": "sˈɪəɹɪət",
+    "DEFAULT": "sˈɪəɹɪeɪt"
+  },
+  "gb_gold:situate": {
+    "ADJ": "sˈɪtjʊət",
+    "DEFAULT": "sˈɪtjʊeɪt"
+  },
+  "gb_gold:sophisticate": {
+    "DEFAULT": "səfˈɪstɪkət",
+    "VERB": "səfˈɪstɪkeɪt"
+  },
+  "gb_gold:sophisticates": {
+    "DEFAULT": "səfˈɪstɪkəts",
+    "VERB": "səfˈɪstɪkeɪts"
+  },
+  "gb_gold:sow": {
+    "DEFAULT": "sˈəʊ",
+    "NOUN": "sˈaʊ"
+  },
+  "gb_gold:sows": {
+    "DEFAULT": "sˈəʊz",
+    "NOUN": "sˈaʊz"
+  },
+  "gb_gold:subcontract": {
+    "DEFAULT": "sˌʌbkəntɹˈakt",
+    "NOUN": "sˌʌbkˈɒntɹakt"
+  },
+  "gb_gold:subcontracts": {
+    "DEFAULT": "sˌʌbkəntɹˈakts",
+    "NOUN": "sˌʌbkˈɒntɹakts"
+  },
+  "gb_gold:subject": {
+    "DEFAULT": "sˈʌbdʒɛkt",
+    "VERB": "səbdʒˈɛkt"
+  },
+  "gb_gold:subjects": {
+    "DEFAULT": "sˈʌbdʒɛkts",
+    "VERB": "səbdʒˈɛkts"
+  },
+  "gb_gold:sublease": {
+    "DEFAULT": "sˈʌbliːs",
+    "VERB": "sˌʌblˈiːs"
+  },
+  "gb_gold:subleases": {
+    "DEFAULT": "sˈʌbliːsɪz",
+    "VERB": "sˌʌblˈiːsɪz"
+  },
+  "gb_gold:sublet": {
+    "DEFAULT": "sˌʌblˈɛt",
+    "NOUN": "sˈʌblɛt"
+  },
+  "gb_gold:sublets": {
+    "DEFAULT": "sˌʌblˈɛts",
+    "NOUN": "sˈʌblɛts"
+  },
+  "gb_gold:subordinate": {
+    "DEFAULT": "səbˈɔːdɪnət",
+    "VERB": "səbˈɔːdɪneɪt"
+  },
+  "gb_gold:subordinates": {
+    "DEFAULT": "səbˈɔːdɪnəts",
+    "VERB": "səbˈɔːdɪneɪts"
+  },
+  "gb_gold:supplement": {
+    "DEFAULT": "sˈʌplɪmənt",
+    "VERB": "sˈʌplɪmɛnt"
+  },
+  "gb_gold:supplements": {
+    "DEFAULT": "sˈʌplɪmənts",
+    "VERB": "sˈʌplɪmɛnts"
+  },
+  "gb_gold:survey": {
+    "DEFAULT": "sˈɜːveɪ",
+    "VERB": "səvˈeɪ"
+  },
+  "gb_gold:surveys": {
+    "DEFAULT": "sˈɜːveɪz",
+    "VERB": "səvˈeɪz"
+  },
+  "gb_gold:suspect": {
+    "DEFAULT": "sˈʌspɛkt",
+    "VERB": "səspˈɛkt"
+  },
+  "gb_gold:suspects": {
+    "DEFAULT": "sˈʌspɛkts",
+    "VERB": "səspˈɛkts"
+  },
+  "gb_gold:syndicate": {
+    "DEFAULT": "sˈɪndɪkeɪt",
+    "NOUN": "sˈɪndɪkət"
+  },
+  "gb_gold:syndicates": {
+    "DEFAULT": "sˈɪndɪkeɪts",
+    "NOUN": "sˈɪndɪkəts"
+  },
+  "gb_gold:tear": {
+    "DEFAULT": "tˈɪə",
+    "VERB": "tˈɛː"
+  },
+  "gb_gold:tears": {
+    "DEFAULT": "tˈɪəz",
+    "VERB": "tˈɛːz"
+  },
+  "gb_gold:that": {
+    "DEFAULT": "ðat",
+    "DT": "ðˈat"
+  },
+  "gb_gold:thee": {
+    "DEFAULT": "ðiː",
+    "None": "ðˈiː"
+  },
+  "gb_gold:there": {
+    "DEFAULT": "ðɛː",
+    "None": "ðˈɛː"
+  },
+  "gb_gold:there's": {
+    "DEFAULT": "ðɛːz",
+    "None": "ðˈɛːz"
+  },
+  "gb_gold:these": {
+    "DEFAULT": "ðiːz",
+    "None": "ðˈiːz"
+  },
+  "gb_gold:thine": {
+    "DEFAULT": "ðaɪn",
+    "None": "ðˈaɪn"
+  },
+  "gb_gold:this": {
+    "DEFAULT": "ðɪs",
+    "None": "ðˈɪs"
+  },
+  "gb_gold:those": {
+    "DEFAULT": "ðəʊz",
+    "None": "ðˈəʊz"
+  },
+  "gb_gold:through": {
+    "DEFAULT": "θɹuː",
+    "None": "θɹˈuː"
+  },
+  "gb_gold:torment": {
+    "DEFAULT": "tˈɔːmɛnt",
+    "VERB": "tɔːmˈɛnt"
+  },
+  "gb_gold:torments": {
+    "DEFAULT": "tˈɔːmɛnts",
+    "VERB": "tɔːmˈɛnts"
+  },
+  "gb_gold:transfer": {
+    "DEFAULT": "tɹˈɑːnsfəː",
+    "VERB": "tɹɑːnsfˈɜː"
+  },
+  "gb_gold:transfers": {
+    "DEFAULT": "tɹˈɑːnsfəːz",
+    "VERB": "tɹɑːnsfˈɜːz"
+  },
+  "gb_gold:transform": {
+    "DEFAULT": "tɹɑːnsfˈɔːm",
+    "NOUN": "tɹˈɑːnsfɔːm"
+  },
+  "gb_gold:transforms": {
+    "DEFAULT": "tɹɑːnsfˈɔːmz",
+    "NOUN": "tɹˈɑːnsfɔːmz"
+  },
+  "gb_gold:transplant": {
+    "DEFAULT": "tɹɑːnsplˈɑːnt",
+    "NOUN": "tɹˈɑːnsplɑːnt"
+  },
+  "gb_gold:transplants": {
+    "DEFAULT": "tɹɑːnsplˈɑːnts",
+    "NOUN": "tɹˈɑːnsplɑːnts"
+  },
+  "gb_gold:transport": {
+    "DEFAULT": "tɹˈɑːnspɔːt",
+    "VERB": "tɹɑːnspˈɔːt"
+  },
+  "gb_gold:transports": {
+    "DEFAULT": "tɹˈɑːnspɔːts",
+    "VERB": "tɹɑːnspˈɔːts"
+  },
+  "gb_gold:trifurcate": {
+    "ADJ": "tɹaɪfˈɜːkət",
+    "DEFAULT": "tɹˈaɪfəkeɪt"
+  },
+  "gb_gold:triplicate": {
+    "DEFAULT": "tɹˈɪplɪkət",
+    "VERB": "tɹˈɪplɪkeɪt"
+  },
+  "gb_gold:triplicates": {
+    "DEFAULT": "tɹˈɪplɪkəts",
+    "VERB": "tɹˈɪplɪkeɪts"
+  },
+  "gb_gold:truncate": {
+    "ADJ": "tɹʌŋkˈeɪt",
+    "DEFAULT": "tɹˈʌŋkeɪt"
+  },
+  "gb_gold:ultralight": {
+    "ADJ": "ʌltɹəlˈaɪt",
+    "DEFAULT": "ˈʌltɹəlaɪt"
+  },
+  "gb_gold:underbid": {
+    "DEFAULT": "ˌʌndəbˈɪd",
+    "NOUN": "ˈʌndəbɪd"
+  },
+  "gb_gold:underbids": {
+    "DEFAULT": "ˌʌndəbˈɪdz",
+    "NOUN": "ˈʌndəbɪdz"
+  },
+  "gb_gold:undercharge": {
+    "DEFAULT": "ˌʌndətʃˈɑːdʒ",
+    "NOUN": "ˈʌndətʃɑːdʒ"
+  },
+  "gb_gold:undercharges": {
+    "DEFAULT": "ˌʌndətʃˈɑːdʒɪz",
+    "NOUN": "ˈʌndətʃɑːdʒɪz"
+  },
+  "gb_gold:undercount": {
+    "DEFAULT": "ʌndəkˈaʊnt",
+    "NOUN": "ˈʌndəkʌʊnt"
+  },
+  "gb_gold:undercounts": {
+    "DEFAULT": "ʌndəkˈaʊnts",
+    "NOUN": "ˈʌndəkʌʊnts"
+  },
+  "gb_gold:undercut": {
+    "DEFAULT": "ˌʌndəkˈʌt",
+    "NOUN": "ˈʌndəkʌt"
+  },
+  "gb_gold:undercuts": {
+    "DEFAULT": "ˌʌndəkˈʌts",
+    "NOUN": "ˈʌndəkʌts"
+  },
+  "gb_gold:underestimate": {
+    "DEFAULT": "ʌndəɹˈɛstɪmeɪt",
+    "NOUN": "ʌndəɹˈɛstɪmət"
+  },
+  "gb_gold:underestimates": {
+    "DEFAULT": "ʌndəɹˈɛstɪmeɪts",
+    "NOUN": "ʌndəɹˈɛstɪməts"
+  },
+  "gb_gold:underground": {
+    "ADV": "ˌʌndəɡɹˈaʊnd",
+    "DEFAULT": "ˈʌndəɡɹaʊnd"
+  },
+  "gb_gold:underlay": {
+    "DEFAULT": "ˌʌndəlˈeɪ",
+    "NOUN": "ˈʌndəleɪ"
+  },
+  "gb_gold:underlays": {
+    "DEFAULT": "ˌʌndəlˈeɪz",
+    "NOUN": "ˈʌndəleɪz"
+  },
+  "gb_gold:underline": {
+    "DEFAULT": "ˌʌndəlˈaɪn",
+    "NOUN": "ˈʌndəlaɪn"
+  },
+  "gb_gold:underlines": {
+    "DEFAULT": "ˌʌndəlˈaɪnz",
+    "NOUN": "ˈʌndəlaɪnz"
+  },
+  "gb_gold:underscore": {
+    "DEFAULT": "ˈʌndəskɔː",
+    "VERB": "ˌʌndəskˈɔː"
+  },
+  "gb_gold:underscores": {
+    "DEFAULT": "ˈʌndəskɔːz",
+    "VERB": "ˌʌndəskˈɔːz"
+  },
+  "gb_gold:underset": {
+    "DEFAULT": "ˌʌndəsˈɛt",
+    "NOUN": "ˈʌndəsɛt"
+  },
+  "gb_gold:undersets": {
+    "DEFAULT": "ˌʌndəsˈɛts",
+    "NOUN": "ˈʌndəsɛts"
+  },
+  "gb_gold:undershoot": {
+    "DEFAULT": "ˌʌndəʃˈuːt",
+    "NOUN": "ˈʌndəʃuːt"
+  },
+  "gb_gold:undershoots": {
+    "DEFAULT": "ˌʌndəʃˈuːts",
+    "NOUN": "ˈʌndəʃuːts"
+  },
+  "gb_gold:underspend": {
+    "DEFAULT": "ˌʌndəspˈɛnd",
+    "NOUN": "ˈʌndəspɛnd"
+  },
+  "gb_gold:underspends": {
+    "DEFAULT": "ˌʌndəspˈɛndz",
+    "NOUN": "ˈʌndəspɛndz"
+  },
+  "gb_gold:undertaking": {
+    "DEFAULT": "ˈʌndəteɪkɪŋ",
+    "VERB": "ˌʌndətˈeɪkɪŋ"
+  },
+  "gb_gold:underuse": {
+    "DEFAULT": "ʌndəjˈuːz",
+    "NOUN": "ʌndəjˈuːs"
+  },
+  "gb_gold:underuses": {
+    "DEFAULT": "ʌndəjˈuːzɪz",
+    "NOUN": "ʌndəjˈuːsɪz"
+  },
+  "gb_gold:undulate": {
+    "ADJ": "ˈʌndjʊlət",
+    "DEFAULT": "ˈʌndjʊleɪt"
+  },
+  "gb_gold:unlearned": {
+    "ADJ": "ʌnlˈɜːnɪd",
+    "DEFAULT": "ʌnlˈɜːnd"
+  },
+  "gb_gold:unpeople": {
+    "DEFAULT": "ʌnpˈiːpəl",
+    "NOUN": "ˈʌnpiːpəl"
+  },
+  "gb_gold:unpeoples": {
+    "DEFAULT": "ʌnpˈiːpəlz",
+    "NOUN": "ˈʌnpiːpəlz"
+  },
+  "gb_gold:unstick": {
+    "DEFAULT": "ʌnstˈɪk",
+    "NOUN": "ˈʌnstɪk"
+  },
+  "gb_gold:unsticks": {
+    "DEFAULT": "ʌnstˈɪks",
+    "NOUN": "ˈʌnstɪks"
+  },
+  "gb_gold:update": {
+    "DEFAULT": "ˈʌpdeɪt",
+    "VERB": "ˌʌpdˈeɪt"
+  },
+  "gb_gold:updates": {
+    "DEFAULT": "ˈʌpdeɪts",
+    "VERB": "ˌʌpdˈeɪts"
+  },
+  "gb_gold:upgrade": {
+    "DEFAULT": "ˌʌpɡɹˈeɪd",
+    "NOUN": "ˈʌpɡɹeɪd"
+  },
+  "gb_gold:upgrades": {
+    "DEFAULT": "ˌʌpɡɹˈeɪdz",
+    "NOUN": "ˈʌpɡɹeɪdz"
+  },
+  "gb_gold:uphill": {
+    "ADV": "ˌʌphˈɪl",
+    "DEFAULT": "ˈʌphɪl"
+  },
+  "gb_gold:uplift": {
+    "DEFAULT": "ˌʌplˈɪft",
+    "NOUN": "ˈʌplɪft"
+  },
+  "gb_gold:uplifts": {
+    "DEFAULT": "ˌʌplˈɪfts",
+    "NOUN": "ˈʌplɪfts"
+  },
+  "gb_gold:upload": {
+    "DEFAULT": "ˌʌplˈəʊd",
+    "NOUN": "ˈʌpləʊd"
+  },
+  "gb_gold:uploads": {
+    "DEFAULT": "ˌʌplˈəʊdz",
+    "NOUN": "ˈʌpləʊdz"
+  },
+  "gb_gold:upset": {
+    "DEFAULT": "ˌʌpsˈɛt",
+    "NOUN": "ˈʌpsɛt"
+  },
+  "gb_gold:upsets": {
+    "DEFAULT": "ˌʌpsˈɛts",
+    "NOUN": "ˈʌpsɛts"
+  },
+  "gb_gold:upsetting": {
+    "DEFAULT": "ʌpsˈɛtɪŋ",
+    "VERB": "ˈʌpsɛtɪŋ"
+  },
+  "gb_gold:uptown": {
+    "DEFAULT": "ʌptˈaʊn",
+    "NOUN": "ˈʌptaʊn"
+  },
+  "gb_gold:upturn": {
+    "DEFAULT": "ˈʌptəːn",
+    "VERB": "ˌʌptˈɜːn"
+  },
+  "gb_gold:upturns": {
+    "DEFAULT": "ˈʌptəːnz",
+    "VERB": "ˌʌptˈɜːnz"
+  },
+  "gb_gold:use": {
+    "DEFAULT": "jˈuːz",
+    "NOUN": "jˈuːs"
+  },
+  "gb_gold:used": {
+    "DEFAULT": "jˈuːzd",
+    "VBD": "jˈuːst"
+  },
+  "gb_gold:uses": {
+    "DEFAULT": "jˈuːzɪz",
+    "NOUN": "jˈuːsɪz"
+  },
+  "gb_gold:warehouse": {
+    "DEFAULT": "wˈɛːhaʊs",
+    "VERB": "wˈɛːhaʊz"
+  },
+  "gb_gold:warehouses": {
+    "DEFAULT": "wˈɛːhaʊsɪz",
+    "VERB": "wˈɛːhaʊzɪz"
+  },
+  "gb_gold:will": {
+    "DEFAULT": "wɪl",
+    "None": "wˈɪl"
+  },
+  "gb_gold:wind": {
+    "DEFAULT": "wˈɪnd",
+    "VERB": "wˈaɪnd"
+  },
+  "gb_gold:winds": {
+    "DEFAULT": "wˈɪndz",
+    "VERB": "wˈaɪndz"
+  },
+  "gb_gold:won't": {
+    "DEFAULT": "wəʊnt",
+    "None": "wˈəʊnt"
+  },
+  "gb_gold:would": {
+    "DEFAULT": "wʊd",
+    "None": "wˈʊd"
+  },
+  "gb_gold:wouldst": {
+    "DEFAULT": "wʊdst",
+    "None": "wˈʊdst"
+  },
+  "gb_gold:wound": {
+    "DEFAULT": "wˈuːnd",
+    "VBD": "wˈaʊnd",
+    "VBN": "wˈaʊnd",
+    "VBP": "wˈaʊnd"
+  },
+  "gb_gold:ye": {
+    "DEFAULT": "jiː",
+    "None": "jˈiː"
+  },
+  "gb_gold:yer": {
+    "DEFAULT": "jɜː",
+    "None": "jˈɜː"
+  },
+  "us_gold:absent": {
+    "DEFAULT": "ˈæbsənt",
+    "VERB": "æbsˈɛnt"
+  },
+  "us_gold:abstract": {
+    "DEFAULT": "ˈæbstɹˌækt",
+    "VERB": "əbstɹˈækt"
+  },
+  "us_gold:abstracts": {
+    "DEFAULT": "ˈæbstɹˌækts",
+    "VERB": "əbstɹˈækts"
+  },
+  "us_gold:abuse": {
+    "DEFAULT": "əbjˈuz",
+    "NOUN": "əbjˈus"
+  },
+  "us_gold:abuses": {
+    "DEFAULT": "əbjˈuzɪz",
+    "NOUN": "əbjˈusɪz"
+  },
+  "us_gold:addict": {
+    "DEFAULT": "ˈædɪkt",
+    "VERB": "ədˈɪkt"
+  },
+  "us_gold:addicts": {
+    "DEFAULT": "ˈædɪkts",
+    "VERB": "ədˈɪkts"
+  },
+  "us_gold:adulterate": {
+    "ADJ": "ədˈʌltəɹət",
+    "DEFAULT": "ədˈʌltəɹˌeɪt"
+  },
+  "us_gold:advocate": {
+    "DEFAULT": "ˈædvəkət",
+    "VERB": "ˈædvəkˌeɪt"
+  },
+  "us_gold:advocates": {
+    "DEFAULT": "ˈædvəkəts",
+    "VERB": "ˈædvəkˌeɪts"
+  },
+  "us_gold:affect": {
+    "DEFAULT": "ˈæfˌɛkt",
+    "VERB": "əfˈɛkt"
+  },
+  "us_gold:affects": {
+    "DEFAULT": "ˈæfˌɛkts",
+    "VERB": "əfˈɛkts"
+  },
+  "us_gold:affiliate": {
+    "DEFAULT": "əfˈɪliət",
+    "VERB": "əfˈɪliˌeɪt"
+  },
+  "us_gold:affiliates": {
+    "DEFAULT": "əfˈɪliəts",
+    "VERB": "əfˈɪliˌeɪts"
+  },
+  "us_gold:affix": {
+    "DEFAULT": "ˈæfˌɪks",
+    "VERB": "əfˈɪks"
+  },
+  "us_gold:affixes": {
+    "DEFAULT": "ˈæfˌɪksɪz",
+    "VERB": "əfˈɪksɪz"
+  },
+  "us_gold:agglomerate": {
+    "DEFAULT": "əɡlˈɑməɹət",
+    "VERB": "əɡlˈɑməɹˌeɪt"
+  },
+  "us_gold:agglomerates": {
+    "DEFAULT": "əɡlˈɑməɹəts",
+    "VERB": "əɡlˈɑməɹˌeɪts"
+  },
+  "us_gold:aggregate": {
+    "DEFAULT": "ˈæɡɹəɡət",
+    "VERB": "ˈæɡɹəɡˌeɪt"
+  },
+  "us_gold:aggregates": {
+    "DEFAULT": "ˈæɡɹəɡəts",
+    "VERB": "ˈæɡɹəɡˌeɪts"
+  },
+  "us_gold:alternate": {
+    "DEFAULT": "ˈɔltəɹnət",
+    "VERB": "ˈɔltəɹnˌeɪt"
+  },
+  "us_gold:alternates": {
+    "DEFAULT": "ˈɔltəɹnəts",
+    "VERB": "ˈɔltəɹnˌeɪts"
+  },
+  "us_gold:analyses": {
+    "DEFAULT": "ənˈæləsˌiz",
+    "VERB": "ˈænəlˌaɪzɪz"
+  },
+  "us_gold:animate": {
+    "ADJ": "ˈænəmət",
+    "DEFAULT": "ˈænəmˌeɪt"
+  },
+  "us_gold:appropriate": {
+    "DEFAULT": "əpɹˈoʊpɹiət",
+    "VERB": "əpɹˈoʊpɹiˌeɪt"
+  },
+  "us_gold:approximate": {
+    "DEFAULT": "əpɹˈɑksəmət",
+    "VERB": "əpɹˈɑksəmˌeɪt"
+  },
+  "us_gold:approximates": {
+    "DEFAULT": "əpɹˈɑksəməts",
+    "VERB": "əpɹˈɑksəmˌeɪts"
+  },
+  "us_gold:arithmetic": {
+    "ADJ": "ˌɛɹɪθmˈɛɾɪk",
+    "DEFAULT": "əɹˈɪθmətˌɪk"
+  },
+  "us_gold:arsenic": {
+    "ADJ": "ɑɹsˈɛnɪk",
+    "DEFAULT": "ˈɑɹsənɪk"
+  },
+  "us_gold:articulate": {
+    "DEFAULT": "ɑɹtˈɪkjələt",
+    "VERB": "ɑɹtˈɪkjəlˌeɪt"
+  },
+  "us_gold:aspirate": {
+    "ADJ": "ˈæspəɹət",
+    "DEFAULT": "ˈæspəɹˌeɪt",
+    "NOUN": "ˈæspəɹət"
+  },
+  "us_gold:aspirates": {
+    "DEFAULT": "ˈæspəɹˌeɪs",
+    "NOUN": "ˈæspəɹəts"
+  },
+  "us_gold:associate": {
+    "DEFAULT": "əsˈoʊsiət",
+    "VERB": "əsˈoʊsiˌeɪt"
+  },
+  "us_gold:associates": {
+    "DEFAULT": "əsˈoʊsiəts",
+    "VERB": "əsˈoʊsiˌeɪts"
+  },
+  "us_gold:attenuate": {
+    "ADJ": "ətˈɛnjuət",
+    "DEFAULT": "ətˈɛnjəwˌeɪt"
+  },
+  "us_gold:attribute": {
+    "DEFAULT": "ˈætɹəbjˌut",
+    "VERB": "ətɹˈɪbjˌut"
+  },
+  "us_gold:attributes": {
+    "DEFAULT": "ˈætɹəbjˌuts",
+    "VERB": "ətɹˈɪbjˌuts"
+  },
+  "us_gold:augment": {
+    "DEFAULT": "ˈɔɡmənt",
+    "VERB": "ɔɡmˈɛnt"
+  },
+  "us_gold:augmented": {
+    "DEFAULT": "ˈɔɡməntɪd",
+    "VERB": "ɔɡmˈɛntɪd"
+  },
+  "us_gold:augments": {
+    "DEFAULT": "ˈɔɡmənts",
+    "VERB": "ɔɡmˈɛnts"
+  },
+  "us_gold:axes": {
+    "DEFAULT": "ˈæksˌiz",
+    "VERB": "ˈæksɪz"
+  },
+  "us_gold:bass": {
+    "ADJ": "bˈeɪs",
+    "DEFAULT": "bˈæs"
+  },
+  "us_gold:be": {
+    "DEFAULT": "bi",
+    "None": "bˈi"
+  },
+  "us_gold:been": {
+    "DEFAULT": "bɪn",
+    "None": "bˌɪn"
+  },
+  "us_gold:bifurcate": {
+    "ADJ": "baɪfˈɜɹkət",
+    "DEFAULT": "bˈaɪfəɹkˌeɪt"
+  },
+  "us_gold:bombard": {
+    "DEFAULT": "bɑmbˈɑɹd",
+    "NOUN": "bˈɑmbˌɑɹd"
+  },
+  "us_gold:bombards": {
+    "DEFAULT": "bɑmbˈɑɹdz",
+    "NOUN": "bˈɑmbˌɑɹdz"
+  },
+  "us_gold:bow": {
+    "DEFAULT": "bˈoʊ",
+    "VERB": "bˈaʊ"
+  },
+  "us_gold:bows": {
+    "DEFAULT": "bˈoʊz",
+    "VERB": "bˈaʊz"
+  },
+  "us_gold:buffet": {
+    "DEFAULT": "bʊfˈeɪ",
+    "VERB": "bˈʌfət"
+  },
+  "us_gold:buffets": {
+    "DEFAULT": "bʊfˈeɪz",
+    "VERB": "bˈʌfəts"
+  },
+  "us_gold:by": {
+    "DEFAULT": "baɪ",
+    "None": "bˈaɪ"
+  },
+  "us_gold:can": {
+    "DEFAULT": "kæn",
+    "None": "kˈæn"
+  },
+  "us_gold:carbonate": {
+    "DEFAULT": "kˈɑɹbənət",
+    "VERB": "kˈɑɹbənˌeɪt"
+  },
+  "us_gold:carbonates": {
+    "DEFAULT": "kˈɑɹbənəts",
+    "VERB": "kˈɑɹbənˌeɪts"
+  },
+  "us_gold:certificate": {
+    "DEFAULT": "səɹtˈɪfəkət",
+    "VERB": "sˌɜɹtˈɪfəkeɪt"
+  },
+  "us_gold:certificates": {
+    "DEFAULT": "səɹtˈɪfəkəts",
+    "VERB": "sˌɜɹtˈɪfəkeɪts"
+  },
+  "us_gold:cleanly": {
+    "ADJ": "klˈɛnli",
+    "DEFAULT": "klˈinli"
+  },
+  "us_gold:close": {
+    "DEFAULT": "klˈoʊs",
+    "NOUN": "klˈoʊz",
+    "VERB": "klˈoʊz"
+  },
+  "us_gold:closer": {
+    "DEFAULT": "klˈoʊsəɹ",
+    "NOUN": "klˈoʊzəɹ"
+  },
+  "us_gold:collocate": {
+    "DEFAULT": "kˈɑləkˌeɪt",
+    "NOUN": "kˈɑləkət"
+  },
+  "us_gold:collocates": {
+    "DEFAULT": "kˈɑləkˌeɪts",
+    "NOUN": "kˈɑləkəts"
+  },
+  "us_gold:combine": {
+    "DEFAULT": "kəmbˈaɪn",
+    "NOUN": "kˈɑmbˌaɪn"
+  },
+  "us_gold:combines": {
+    "DEFAULT": "kəmbˈaɪnz",
+    "NOUN": "kˈɑmbˌaɪnz"
+  },
+  "us_gold:commune": {
+    "DEFAULT": "kˈɑmjˌun",
+    "VERB": "kəmjˈun"
+  },
+  "us_gold:communes": {
+    "DEFAULT": "kˈɑmjˌunz",
+    "VERB": "kəmjˈunz"
+  },
+  "us_gold:compact": {
+    "ADJ": "kˈɑmpˌækt",
+    "DEFAULT": "kˈɑmpˌækt",
+    "VERB": "kəmpˈækt"
+  },
+  "us_gold:compacts": {
+    "DEFAULT": "kˈɑmpˌækts",
+    "VERB": "kəmpˈækts"
+  },
+  "us_gold:complement": {
+    "DEFAULT": "kˈɑmpləmənt",
+    "VERB": "kˈɑmpləmˌɛnt"
+  },
+  "us_gold:complements": {
+    "DEFAULT": "kˈɑmpləmənts",
+    "VERB": "kˈɑmpləmˌɛnts"
+  },
+  "us_gold:compliment": {
+    "DEFAULT": "kˈɑmpləmənt",
+    "VERB": "kˈɑmpləmˌɛnt"
+  },
+  "us_gold:compliments": {
+    "DEFAULT": "kˈɑmpləmənts",
+    "VERB": "kˈɑmpləmˌɛnts"
+  },
+  "us_gold:compound": {
+    "DEFAULT": "kˈɑmpˌaʊnd",
+    "VERB": "kəmpˈaʊnd"
+  },
+  "us_gold:compounds": {
+    "DEFAULT": "kˈɑmpˌaʊndz",
+    "VERB": "kəmpˈaʊndz"
+  },
+  "us_gold:compress": {
+    "DEFAULT": "kəmpɹˈɛs",
+    "NOUN": "kˈɑmpɹˌɛs"
+  },
+  "us_gold:compresses": {
+    "DEFAULT": "kəmpɹˈɛsɪz",
+    "NOUN": "kˈɑmpɹˌɛsɪz"
+  },
+  "us_gold:concert": {
+    "DEFAULT": "kˈɑnsəɹt",
+    "VERB": "kənsˈɜɹt"
+  },
+  "us_gold:concerts": {
+    "DEFAULT": "kˈɑnsəɹts",
+    "VERB": "kənsˈɜɹts"
+  },
+  "us_gold:conduct": {
+    "DEFAULT": "kˈɑndˌʌkt",
+    "VERB": "kəndˈʌkt"
+  },
+  "us_gold:conducts": {
+    "DEFAULT": "kˈɑndˌʌkts",
+    "VERB": "kəndˈʌkts"
+  },
+  "us_gold:confederate": {
+    "DEFAULT": "kənfˈɛdəɹət",
+    "VERB": "kənfˈɛdəɹˌeɪt"
+  },
+  "us_gold:confederates": {
+    "DEFAULT": "kənfˈɛdəɹəts",
+    "VERB": "kənfˈɛdəɹˌeɪts"
+  },
+  "us_gold:confine": {
+    "DEFAULT": "kənfˈaɪn",
+    "NOUN": "kˈɑnfaɪn"
+  },
+  "us_gold:confines": {
+    "DEFAULT": "kənfˈaɪnz",
+    "NOUN": "kˈɑnfaɪnz"
+  },
+  "us_gold:conflict": {
+    "DEFAULT": "kˈɑnflˌɪkt",
+    "VERB": "kənflˈɪkt"
+  },
+  "us_gold:conflicts": {
+    "DEFAULT": "kˈɑnflˌɪkts",
+    "VERB": "kənflˈɪkts"
+  },
+  "us_gold:conglomerate": {
+    "DEFAULT": "kənɡlˈɑməɹət",
+    "VERB": "kənɡlˈɑməɹˌeɪt"
+  },
+  "us_gold:conglomerates": {
+    "DEFAULT": "kənɡlˈɑməɹəts",
+    "VERB": "kənɡlˈɑməɹˌeɪts"
+  },
+  "us_gold:conjugate": {
+    "DEFAULT": "kˈɑndʒəɡət",
+    "VERB": "kˈɑndʒəɡˌeɪt"
+  },
+  "us_gold:conjugates": {
+    "DEFAULT": "kˈɑndʒəɡəts",
+    "VERB": "kˈɑndʒəɡˌeɪts"
+  },
+  "us_gold:conjunct": {
+    "DEFAULT": "kəndʒˈʌŋkt",
+    "NOUN": "kˈɑndʒəŋkt"
+  },
+  "us_gold:conscript": {
+    "DEFAULT": "kˈɑnskɹˌɪpt",
+    "VERB": "kənskɹˈɪpt"
+  },
+  "us_gold:conscripts": {
+    "DEFAULT": "kˈɑnskɹˌɪpts",
+    "VERB": "kənskɹˈɪpts"
+  },
+  "us_gold:conserve": {
+    "DEFAULT": "kənsˈɜɹv",
+    "NOUN": "kˈɑnsəɹv"
+  },
+  "us_gold:conserves": {
+    "DEFAULT": "kənsˈɜɹvz",
+    "NOUN": "kˈɑnsəɹvz"
+  },
+  "us_gold:consist": {
+    "DEFAULT": "kənsˈɪst",
+    "NOUN": "kˈɑnsˌɪst"
+  },
+  "us_gold:consists": {
+    "DEFAULT": "kənsˈɪsts",
+    "NOUN": "kˈɑnsˌɪsts"
+  },
+  "us_gold:console": {
+    "DEFAULT": "kˈɑnsˌoʊl",
+    "VERB": "kənsˈoʊl"
+  },
+  "us_gold:consoles": {
+    "DEFAULT": "kˈɑnsˌoʊlz",
+    "VERB": "kənsˈoʊlz"
+  },
+  "us_gold:consort": {
+    "DEFAULT": "kˈɑnsɔɹt",
+    "VERB": "kənsˈɔɹt"
+  },
+  "us_gold:consorts": {
+    "DEFAULT": "kˈɑnsɔɹts",
+    "VERB": "kənsˈɔɹts"
+  },
+  "us_gold:construct": {
+    "DEFAULT": "kənstɹˈʌkt",
+    "NOUN": "kˈɑnstɹˌʌkt"
+  },
+  "us_gold:constructs": {
+    "DEFAULT": "kənstɹˈʌkts",
+    "NOUN": "kˈɑnstɹˌʌkts"
+  },
+  "us_gold:consummate": {
+    "ADJ": "kˈɑnsəmət",
+    "DEFAULT": "kˈɑnsəmˌeɪt"
+  },
+  "us_gold:content": {
+    "DEFAULT": "kəntˈɛnt",
+    "NOUN": "kˈɑntɛnt"
+  },
+  "us_gold:contents": {
+    "DEFAULT": "kəntˈɛnts",
+    "NOUN": "kˈɑntɛnts"
+  },
+  "us_gold:contest": {
+    "DEFAULT": "kˈɑntˌɛst",
+    "VERB": "kəntˈɛst"
+  },
+  "us_gold:contests": {
+    "DEFAULT": "kˈɑntˌɛsts",
+    "VERB": "kəntˈɛsts"
+  },
+  "us_gold:contract": {
+    "DEFAULT": "kˈɑntɹˌækt",
+    "VERB": "kəntɹˈækt"
+  },
+  "us_gold:contracts": {
+    "DEFAULT": "kˈɑntɹˌækts",
+    "VERB": "kəntɹˈækts"
+  },
+  "us_gold:contrast": {
+    "DEFAULT": "kˈɑntɹˌæst",
+    "VERB": "kəntɹˈæst"
+  },
+  "us_gold:contrasts": {
+    "DEFAULT": "kˈɑntɹˌæsts",
+    "VERB": "kəntɹˈæsts"
+  },
+  "us_gold:converse": {
+    "ADJ": "kˈɑnvˌɜɹs",
+    "DEFAULT": "kənvˈɜɹs",
+    "NOUN": "kˈɑnvˌɜɹs"
+  },
+  "us_gold:converses": {
+    "DEFAULT": "kənvˈɜɹsɪz",
+    "NOUN": "kˈɑnvˌɜɹsɪz"
+  },
+  "us_gold:convert": {
+    "DEFAULT": "kənvˈɜɹt",
+    "NOUN": "kˈɑnvˌɜɹt"
+  },
+  "us_gold:converts": {
+    "DEFAULT": "kənvˈɜɹts",
+    "NOUN": "kˈɑnvˌɜɹts"
+  },
+  "us_gold:convict": {
+    "DEFAULT": "kənvˈɪkt",
+    "NOUN": "kˈɑnvˌɪkt"
+  },
+  "us_gold:convicts": {
+    "DEFAULT": "kənvˈɪkts",
+    "NOUN": "kˈɑnvˌɪkts"
+  },
+  "us_gold:coordinate": {
+    "DEFAULT": "koʊˈɔɹdənət",
+    "VERB": "koʊˈɔɹdənˌeɪt"
+  },
+  "us_gold:coordinates": {
+    "DEFAULT": "koʊˈɔɹdənəts",
+    "VERB": "koʊˈɔɹdənˌeɪts"
+  },
+  "us_gold:correlate": {
+    "DEFAULT": "kˈɔɹəlˌeɪt",
+    "NOUN": "kˈɔɹələt"
+  },
+  "us_gold:correlates": {
+    "DEFAULT": "kˈɔɹəlˌeɪts",
+    "NOUN": "kˈɔɹələts"
+  },
+  "us_gold:could": {
+    "DEFAULT": "kʊd",
+    "None": "kˈʊd"
+  },
+  "us_gold:could've": {
+    "DEFAULT": "kʊdəv",
+    "None": "kˈʊdəv"
+  },
+  "us_gold:couldn't": {
+    "DEFAULT": "kˌʊdənt",
+    "None": "kˈʊdənt"
+  },
+  "us_gold:counterbalance": {
+    "DEFAULT": "kˈaʊntəɹbˌæləns",
+    "VERB": "kˌaʊntəɹbˈæləns"
+  },
+  "us_gold:counterbalances": {
+    "DEFAULT": "kˈaʊntəɹbˌælənsɪz",
+    "VERB": "kˌaʊntəɹbˈælənsɪz"
+  },
+  "us_gold:crooked": {
+    "DEFAULT": "kɹˈʊkɪd",
+    "VERB": "kɹˈʊkt"
+  },
+  "us_gold:cumulate": {
+    "DEFAULT": "kjˈumjəlˌeɪt",
+    "NOUN": "kjˈumjələt"
+  },
+  "us_gold:cumulates": {
+    "DEFAULT": "kjˈumjəlˌeɪts",
+    "NOUN": "kjˈumjələts"
+  },
+  "us_gold:curate": {
+    "DEFAULT": "kjˈʊɹˌeɪt",
+    "NOUN": "kjˈʊɹət"
+  },
+  "us_gold:curates": {
+    "DEFAULT": "kjˈʊɹˌeɪts",
+    "NOUN": "kjˈʊɹəts"
+  },
+  "us_gold:decrease": {
+    "DEFAULT": "dˈikɹˌis",
+    "VERB": "dəkɹˈis"
+  },
+  "us_gold:decreases": {
+    "DEFAULT": "dˈikɹˌisɪz",
+    "VERB": "dəkɹˈisɪz"
+  },
+  "us_gold:defect": {
+    "DEFAULT": "dˈifɛkt",
+    "VERB": "dəfˈɛkt"
+  },
+  "us_gold:defects": {
+    "DEFAULT": "dˈifɛkts",
+    "VERB": "dəfˈɛkts"
+  },
+  "us_gold:degenerate": {
+    "DEFAULT": "dədʒˈɛnəɹət",
+    "VERB": "dədʒˈɛnəɹˌeɪt"
+  },
+  "us_gold:degenerates": {
+    "DEFAULT": "dədʒˈɛnəɹəts",
+    "VERB": "dədʒˈɛnəɹˌeɪts"
+  },
+  "us_gold:delegate": {
+    "DEFAULT": "dˈɛləɡət",
+    "VERB": "dˈɛləɡˌeɪt"
+  },
+  "us_gold:delegates": {
+    "DEFAULT": "dˈɛləɡəts",
+    "VERB": "dˈɛləɡˌeɪts"
+  },
+  "us_gold:deliberate": {
+    "ADJ": "dəlˈɪbəɹət",
+    "DEFAULT": "dəlˈɪbəɹˌeɪt"
+  },
+  "us_gold:depute": {
+    "DEFAULT": "dəpjˈut",
+    "NOUN": "dˈɛpjut"
+  },
+  "us_gold:deputes": {
+    "DEFAULT": "dəpjˈuts",
+    "NOUN": "dˈɛpjuts"
+  },
+  "us_gold:desert": {
+    "DEFAULT": "dˈɛzəɹt",
+    "VERB": "dəzˈɜɹt"
+  },
+  "us_gold:deserts": {
+    "DEFAULT": "dˈɛzəɹts",
+    "VERB": "dəzˈɜɹts"
+  },
+  "us_gold:desolate": {
+    "DEFAULT": "dˈɛsələt",
+    "VERB": "dˈɛsəlˌeɪt"
+  },
+  "us_gold:deviate": {
+    "ADJ": "dˈiviət",
+    "DEFAULT": "dˈiviˌeɪt",
+    "NOUN": "dˈiviət"
+  },
+  "us_gold:deviates": {
+    "DEFAULT": "dˈiviˌeɪts",
+    "NOUN": "dˈiviəts"
+  },
+  "us_gold:diagnoses": {
+    "DEFAULT": "dˌaɪəɡnˈoʊsɪz",
+    "NOUN": "dˌaɪəɡnˈoʊsˌiz"
+  },
+  "us_gold:diffuse": {
+    "ADJ": "dəfjˈus",
+    "DEFAULT": "dəfjˈuz"
+  },
+  "us_gold:digest": {
+    "DEFAULT": "daɪdʒˈɛst",
+    "NOUN": "dˈaɪdʒˌɛst"
+  },
+  "us_gold:digests": {
+    "DEFAULT": "daɪdʒˈɛsts",
+    "NOUN": "dˈaɪdʒˌɛsts"
+  },
+  "us_gold:discard": {
+    "DEFAULT": "dəskˈɑɹd",
+    "NOUN": "dˈɪskˌɑɹd"
+  },
+  "us_gold:discards": {
+    "DEFAULT": "dəskˈɑɹdz",
+    "NOUN": "dˈɪskˌɑɹdz"
+  },
+  "us_gold:discharge": {
+    "DEFAULT": "dɪstʃˈɑɹdʒ",
+    "NOUN": "dˈɪstʃˌɑɹdʒ"
+  },
+  "us_gold:discharges": {
+    "DEFAULT": "dɪstʃˈɑɹdʒɪz",
+    "NOUN": "dˈɪstʃˌɑɹdʒɪz"
+  },
+  "us_gold:discount": {
+    "DEFAULT": "dˈɪskˌaʊnt",
+    "VERB": "dˌɪskˈaʊnt"
+  },
+  "us_gold:discounts": {
+    "DEFAULT": "dˈɪskˌaʊnts",
+    "VERB": "dˌɪskˈaʊnts"
+  },
+  "us_gold:discourse": {
+    "DEFAULT": "dˈɪskˌɔɹs",
+    "VERB": "dɪskˈɔɹs"
+  },
+  "us_gold:discourses": {
+    "DEFAULT": "dˈɪskˌɔɹsɪz",
+    "VERB": "dɪskˈɔɹsɪz"
+  },
+  "us_gold:document": {
+    "DEFAULT": "dˈɑkjəmənt",
+    "VERB": "dˈɑkjəmˌɛnt"
+  },
+  "us_gold:documents": {
+    "DEFAULT": "dˈɑkjəmənts",
+    "VERB": "dˈɑkjəmˌɛnts"
+  },
+  "us_gold:dogged": {
+    "DEFAULT": "dˈɔɡɪd",
+    "VERB": "dˈɔɡd"
+  },
+  "us_gold:domesticate": {
+    "DEFAULT": "dəmˈɛstəkˌeɪt",
+    "NOUN": "dəmˈɛstəkət"
+  },
+  "us_gold:domesticates": {
+    "DEFAULT": "dəmˈɛstəkˌeɪts",
+    "NOUN": "dəmˈɛstəkəts"
+  },
+  "us_gold:doth": {
+    "DEFAULT": "dʌθ",
+    "None": "dˈʌθ"
+  },
+  "us_gold:dove": {
+    "DEFAULT": "dˈʌv",
+    "VERB": "dˈoʊv"
+  },
+  "us_gold:duplicate": {
+    "DEFAULT": "dˈupləkət",
+    "VERB": "dˈupləkˌeɪt"
+  },
+  "us_gold:duplicates": {
+    "DEFAULT": "dˈupləkəts",
+    "VERB": "dˈupləkˌeɪts"
+  },
+  "us_gold:ejaculate": {
+    "DEFAULT": "idʒˈækjəlˌeɪt",
+    "NOUN": "ɪdʒˈækjʊlət"
+  },
+  "us_gold:ejaculates": {
+    "DEFAULT": "idʒˈækjəlˌeɪts",
+    "NOUN": "ɪdʒˈækjʊləts"
+  },
+  "us_gold:elaborate": {
+    "ADJ": "əlˈæbəɹət",
+    "DEFAULT": "əlˈæbəɹˌeɪt"
+  },
+  "us_gold:enervate": {
+    "ADJ": "ˈɛnəɹvət",
+    "DEFAULT": "ˈɛnəɹvˌeɪt"
+  },
+  "us_gold:entail": {
+    "DEFAULT": "ɪntˈeɪl",
+    "NOUN": "ˈɛntˌeɪl"
+  },
+  "us_gold:entails": {
+    "DEFAULT": "ɪntˈeɪlz",
+    "NOUN": "ˈɛntˌeɪlz"
+  },
+  "us_gold:entrance": {
+    "DEFAULT": "ˈɛntɹəns",
+    "VERB": "ɪntɹˈæns"
+  },
+  "us_gold:entrances": {
+    "DEFAULT": "ˈɛntɹənsɪz",
+    "VERB": "ɪntɹˈænsɪz"
+  },
+  "us_gold:escort": {
+    "DEFAULT": "ˈɛskˌɔɹt",
+    "VERB": "ɪskˈɔɹt"
+  },
+  "us_gold:escorts": {
+    "DEFAULT": "ˈɛskˌɔɹts",
+    "VERB": "ɪskˈɔɹts"
+  },
+  "us_gold:essay": {
+    "DEFAULT": "ˈɛseɪ",
+    "VERB": "ɛsˈeɪ"
+  },
+  "us_gold:essays": {
+    "DEFAULT": "ˈɛseɪz",
+    "VERB": "ɛsˈeɪz"
+  },
+  "us_gold:estimate": {
+    "DEFAULT": "ˈɛstəmˌeɪt",
+    "NOUN": "ˈɛstəmət"
+  },
+  "us_gold:estimates": {
+    "DEFAULT": "ˈɛstəmˌeɪts",
+    "NOUN": "ˈɛstəməts"
+  },
+  "us_gold:excise": {
+    "DEFAULT": "ˈɛksˌaɪz",
+    "VERB": "ɪksˈaɪz"
+  },
+  "us_gold:excises": {
+    "DEFAULT": "ˈɛksˌaɪzɪz",
+    "VERB": "ɪksˈaɪzɪz"
+  },
+  "us_gold:excommunicate": {
+    "ADJ": "ˌɛkskəmjˈunɪkət",
+    "DEFAULT": "ˌɛkskəmjˈunəkˌeɪt",
+    "NOUN": "ˌɛkskəmjˈunɪkət"
+  },
+  "us_gold:excommunicates": {
+    "DEFAULT": "ˌɛkskəmjˈunəkˌeɪts",
+    "NOUN": "ˌɛkskəmjˈunɪkəts"
+  },
+  "us_gold:excuse": {
+    "DEFAULT": "ɪkskjˈuz",
+    "NOUN": "ɪkskjˈus"
+  },
+  "us_gold:excuses": {
+    "DEFAULT": "ɪkskjˈuzɪz",
+    "NOUN": "ɪkskjˈusɪz"
+  },
+  "us_gold:expatriate": {
+    "DEFAULT": "ɛkspˈeɪtɹiət",
+    "VERB": "ɛkspˈeɪtɹiˌeɪt"
+  },
+  "us_gold:expatriates": {
+    "DEFAULT": "ɛkspˈeɪtɹiəts",
+    "VERB": "ɛkspˈeɪtɹiˌeɪts"
+  },
+  "us_gold:explant": {
+    "DEFAULT": "ɛksplˈænt",
+    "NOUN": "ˈɛksplˌænt"
+  },
+  "us_gold:explants": {
+    "DEFAULT": "ɛksplˈænts",
+    "NOUN": "ˈɛksplˌænts"
+  },
+  "us_gold:exploit": {
+    "DEFAULT": "ɪksplˈɔɪt",
+    "NOUN": "ˈɛksplˌɔɪt"
+  },
+  "us_gold:exploits": {
+    "DEFAULT": "ɪksplˈɔɪts",
+    "NOUN": "ˈɛksplˌɔɪts"
+  },
+  "us_gold:extract": {
+    "DEFAULT": "ɪkstɹˈækt",
+    "NOUN": "ˈɛkstɹˌækt"
+  },
+  "us_gold:extracts": {
+    "DEFAULT": "ɪkstɹˈækts",
+    "NOUN": "ˈɛkstɹˌækts"
+  },
+  "us_gold:federate": {
+    "ADJ": "fˈɛdəɹət",
+    "DEFAULT": "fˈɛdəɹˌeɪt"
+  },
+  "us_gold:ferment": {
+    "DEFAULT": "fəɹmˈɛnt",
+    "NOUN": "fˈɜɹmˌɛnt"
+  },
+  "us_gold:ferments": {
+    "DEFAULT": "fəɹmˈɛnts",
+    "NOUN": "fˈɜɹmˌɛnts"
+  },
+  "us_gold:foliate": {
+    "ADJ": "fˈoʊliət",
+    "DEFAULT": "fˈoʊliˌeɪt"
+  },
+  "us_gold:foretoken": {
+    "DEFAULT": "fˈɔɹtˌoʊkən",
+    "NOUN": "fɔɹtˈoʊkən"
+  },
+  "us_gold:foretokens": {
+    "DEFAULT": "fˈɔɹtˌoʊkənz",
+    "NOUN": "fɔɹtˈoʊkənz"
+  },
+  "us_gold:fragment": {
+    "DEFAULT": "fɹˈæɡmənt",
+    "VERB": "fɹˈæɡmˌɛnt"
+  },
+  "us_gold:fragments": {
+    "DEFAULT": "fɹˈæɡmənts",
+    "VERB": "fɹˈæɡmˌɛnts"
+  },
+  "us_gold:geminate": {
+    "ADJ": "dʒˈɛmənət",
+    "DEFAULT": "dʒˈɛmənˌeɪt"
+  },
+  "us_gold:get": {
+    "DEFAULT": "ɡɛt",
+    "None": "ɡˈɛt"
+  },
+  "us_gold:gone": {
+    "DEFAULT": "ɡɔn",
+    "None": "ɡˈɔn"
+  },
+  "us_gold:got": {
+    "DEFAULT": "ɡɑt",
+    "None": "ɡˈɑt"
+  },
+  "us_gold:graduate": {
+    "DEFAULT": "ɡɹˈædʒəwət",
+    "VERB": "ɡɹˈædʒʊˌeɪt"
+  },
+  "us_gold:graduates": {
+    "DEFAULT": "ɡɹˈædʒəwəts",
+    "VERB": "ɡɹˈædʒʊˌeɪts"
+  },
+  "us_gold:grown-up": {
+    "ADJ": "ɡɹˌoʊnˈʌp",
+    "DEFAULT": "ɡɹˈoʊnˌʌp"
+  },
+  "us_gold:guesstimate": {
+    "DEFAULT": "ɡˈɛstəmət",
+    "VERB": "ɡˈɛstəmˌeɪt"
+  },
+  "us_gold:guesstimates": {
+    "DEFAULT": "ɡˈɛstəməts",
+    "VERB": "ɡˈɛstəmˌeɪts"
+  },
+  "us_gold:had": {
+    "DEFAULT": "hæd",
+    "None": "hˌæd"
+  },
+  "us_gold:has": {
+    "DEFAULT": "hæz",
+    "None": "hˈæz"
+  },
+  "us_gold:have": {
+    "DEFAULT": "hæv",
+    "None": "hˈæv"
+  },
+  "us_gold:her": {
+    "DEFAULT": "hɜɹ",
+    "None": "hˌɜɹ"
+  },
+  "us_gold:hers": {
+    "DEFAULT": "hɜɹz",
+    "None": "hˈɜɹz"
+  },
+  "us_gold:his": {
+    "DEFAULT": "hɪz",
+    "None": "hˌɪz"
+  },
+  "us_gold:house": {
+    "DEFAULT": "hˈaʊs",
+    "VERB": "hˈaʊz"
+  },
+  "us_gold:houses": {
+    "DEFAULT": "hˈaʊsɪz",
+    "VERB": "hˈaʊzɪz"
+  },
+  "us_gold:illegitimate": {
+    "DEFAULT": "ˌɪllədʒˈɪɾəmət",
+    "VERB": "ɪlədʒˈɪɾəmˌeɪt"
+  },
+  "us_gold:illegitimates": {
+    "DEFAULT": "ˌɪllədʒˈɪɾəməts",
+    "VERB": "ɪlədʒˈɪɾəmˌeɪts"
+  },
+  "us_gold:imbricate": {
+    "ADJ": "ˈɪmbɹəkət",
+    "DEFAULT": "ˈɪmbɹəkˌeɪt"
+  },
+  "us_gold:implant": {
+    "DEFAULT": "ɪmplˈænt",
+    "NOUN": "ˈɪmplˌænt"
+  },
+  "us_gold:implants": {
+    "DEFAULT": "ɪmplˈænts",
+    "NOUN": "ˈɪmplˌænts"
+  },
+  "us_gold:implement": {
+    "DEFAULT": "ˈɪmpləmənt",
+    "VERB": "ˈɪmpləmˌɛnt"
+  },
+  "us_gold:implements": {
+    "DEFAULT": "ˈɪmpləmənts",
+    "VERB": "ˈɪmpləmˌɛnts"
+  },
+  "us_gold:implicate": {
+    "DEFAULT": "ˈɪmpləkˌeɪt",
+    "NOUN": "ˈɪmpləkət"
+  },
+  "us_gold:implicates": {
+    "DEFAULT": "ˈɪmpləkˌeɪts",
+    "NOUN": "ˈɪmpləkəts"
+  },
+  "us_gold:import": {
+    "DEFAULT": "ɪmpˈɔɹt",
+    "NOUN": "ˈɪmpˌɔɹt"
+  },
+  "us_gold:imports": {
+    "DEFAULT": "ɪmpˈɔɹts",
+    "NOUN": "ˈɪmpˌɔɹts"
+  },
+  "us_gold:impress": {
+    "DEFAULT": "ɪmpɹˈɛs",
+    "NOUN": "ˈɪmpɹˌɛs"
+  },
+  "us_gold:impresses": {
+    "DEFAULT": "ɪmpɹˈɛsɪz",
+    "NOUN": "ˈɪmpɹˌɛsɪz"
+  },
+  "us_gold:imprint": {
+    "DEFAULT": "ɪmpɹˈɪnt",
+    "NOUN": "ˈɪmpɹˌɪnt"
+  },
+  "us_gold:imprints": {
+    "DEFAULT": "ɪmpɹˈɪnts",
+    "NOUN": "ˈɪmpɹˌɪnts"
+  },
+  "us_gold:incarnate": {
+    "ADJ": "ɪnkˈɑɹnət",
+    "DEFAULT": "ɪnkˈɑɹnˌeɪt"
+  },
+  "us_gold:incense": {
+    "DEFAULT": "ˈɪnsˌɛns",
+    "VERB": "ɪnsˈɛns"
+  },
+  "us_gold:incenses": {
+    "DEFAULT": "ˈɪnsˌɛnsɪz",
+    "VERB": "ɪnsˈɛnsɪz"
+  },
+  "us_gold:incline": {
+    "DEFAULT": "ɪnklˈaɪn",
+    "NOUN": "ˈɪnklˌaɪn"
+  },
+  "us_gold:inclines": {
+    "DEFAULT": "ɪnklˈaɪnz",
+    "NOUN": "ˈɪnklˌaɪnz"
+  },
+  "us_gold:incorporate": {
+    "ADJ": "ɪnkˈɔɹpəɹət",
+    "DEFAULT": "ɪnkˈɔɹpəɹˌeɪt"
+  },
+  "us_gold:increase": {
+    "DEFAULT": "ɪnkɹˈis",
+    "NOUN": "ˈɪnkɹˌis"
+  },
+  "us_gold:increases": {
+    "DEFAULT": "ɪnkɹˈisɪz",
+    "NOUN": "ˈɪnkɹˌisɪz"
+  },
+  "us_gold:incurvate": {
+    "ADJ": "ɪnkˈɜɹvət",
+    "DEFAULT": "ɪnkˈɜɹvˌeɪt"
+  },
+  "us_gold:indent": {
+    "DEFAULT": "ɪndˈɛnt",
+    "NOUN": "ˈɪndˌɛnt"
+  },
+  "us_gold:indents": {
+    "DEFAULT": "ɪndˈɛnts",
+    "NOUN": "ˈɪndˌɛnts"
+  },
+  "us_gold:inebriate": {
+    "ADJ": "ɪnˈibɹiət",
+    "DEFAULT": "ɪnˈibɹiˌeɪt",
+    "NOUN": "ɪnˈibɹiət"
+  },
+  "us_gold:inebriates": {
+    "DEFAULT": "ɪnˈibɹiˌeɪts",
+    "NOUN": "ɪnˈibɹiəts"
+  },
+  "us_gold:infix": {
+    "DEFAULT": "ɪnfˈɪks",
+    "NOUN": "ˈɪnfˌɪks"
+  },
+  "us_gold:infixes": {
+    "DEFAULT": "ɪnfˈɪksɪz",
+    "NOUN": "ˈɪnfˌɪksɪz"
+  },
+  "us_gold:initiate": {
+    "DEFAULT": "ɪnˈɪʃiət",
+    "VERB": "ɪnˈɪʃiˌeɪt"
+  },
+  "us_gold:initiates": {
+    "DEFAULT": "ɪnˈɪʃiəts",
+    "VERB": "ɪnˈɪʃiˌeɪts"
+  },
+  "us_gold:inlay": {
+    "DEFAULT": "ˌɪnlˈeɪ",
+    "NOUN": "ˈɪnlˌeɪ"
+  },
+  "us_gold:inlays": {
+    "DEFAULT": "ˌɪnlˈeɪz",
+    "NOUN": "ˈɪnlˌeɪz"
+  },
+  "us_gold:insert": {
+    "DEFAULT": "ɪnsˈɜɹt",
+    "NOUN": "ˈɪnsˌɜɹt"
+  },
+  "us_gold:inserts": {
+    "DEFAULT": "ɪnsˈɜɹts",
+    "NOUN": "ˈɪnsˌɜɹts"
+  },
+  "us_gold:inside": {
+    "ADJ": "ˈɪnsˌaɪd",
+    "DEFAULT": "ɪnsˈaɪd"
+  },
+  "us_gold:insult": {
+    "DEFAULT": "ˈɪnsˌʌlt",
+    "VERB": "ɪnsˈʌlt"
+  },
+  "us_gold:insults": {
+    "DEFAULT": "ˈɪnsˌʌlts",
+    "VERB": "ɪnsˈʌlts"
+  },
+  "us_gold:intercept": {
+    "DEFAULT": "ˈɪntəɹsɛpt",
+    "VERB": "ˌɪntəɹsˈɛpt"
+  },
+  "us_gold:intercepts": {
+    "DEFAULT": "ˈɪntəɹsɛpts",
+    "VERB": "ˌɪntəɹsˈɛpts"
+  },
+  "us_gold:interchange": {
+    "DEFAULT": "ˌɪntəɹtʃˈeɪndʒ",
+    "NOUN": "ˈɪntəɹtʃˌeɪndʒ"
+  },
+  "us_gold:interchanges": {
+    "DEFAULT": "ˌɪntəɹtʃˈeɪndʒɪz",
+    "NOUN": "ˈɪntəɹtʃˌeɪndʒɪz"
+  },
+  "us_gold:interdict": {
+    "DEFAULT": "ˈɪntəɹdˌɪkt",
+    "VERB": "ˌɪntəɹdˈɪkt"
+  },
+  "us_gold:interdicts": {
+    "DEFAULT": "ˈɪntəɹdˌɪkts",
+    "VERB": "ˌɪntəɹdˈɪkts"
+  },
+  "us_gold:intergrade": {
+    "DEFAULT": "ˌɪntəɹɡɹˈeɪd",
+    "NOUN": "ˈɪntəɹɡɹˌeɪd"
+  },
+  "us_gold:intergrades": {
+    "DEFAULT": "ˌɪntəɹɡɹˈeɪdz",
+    "NOUN": "ˈɪntəɹɡɹˌeɪdz"
+  },
+  "us_gold:interlay": {
+    "DEFAULT": "ˌɪntəɹlˈeɪ",
+    "NOUN": "ˈɪntəɹlˌeɪ"
+  },
+  "us_gold:interlays": {
+    "DEFAULT": "ˌɪntəɹlˈeɪz",
+    "NOUN": "ˈɪntəɹlˌeɪz"
+  },
+  "us_gold:interlock": {
+    "DEFAULT": "ˌɪntəɹlˈɑk",
+    "NOUN": "ˈɪntəɹlˌɑk"
+  },
+  "us_gold:interlocks": {
+    "DEFAULT": "ˌɪntəɹlˈɑks",
+    "NOUN": "ˈɪntəɹlˌɑks"
+  },
+  "us_gold:interspace": {
+    "DEFAULT": "ˈɪntəɹspˌeɪs",
+    "VERB": "ˌɪntəɹspˈeɪs"
+  },
+  "us_gold:interspaces": {
+    "DEFAULT": "ˈɪntəɹspˌeɪsɪz",
+    "VERB": "ˌɪntəɹspˈeɪsɪz"
+  },
+  "us_gold:intimate": {
+    "DEFAULT": "ˈɪntəmət",
+    "VERB": "ˈɪntəmˌeɪt"
+  },
+  "us_gold:intimates": {
+    "DEFAULT": "ˈɪntəməts",
+    "VERB": "ˈɪntəmˌeɪts"
+  },
+  "us_gold:intrigue": {
+    "DEFAULT": "ɪntɹˈiɡ",
+    "NOUN": "ˈɪntɹˌiɡ"
+  },
+  "us_gold:intrigues": {
+    "DEFAULT": "ɪntɹˈiɡz",
+    "NOUN": "ˈɪntɹˌiɡz"
+  },
+  "us_gold:invalid": {
+    "DEFAULT": "ɪnvˈælɪd",
+    "NOUN": "ˈɪnvəlɪd"
+  },
+  "us_gold:invalids": {
+    "DEFAULT": "ɪnvˈælɪdz",
+    "NOUN": "ˈɪnvəlɪdz"
+  },
+  "us_gold:invert": {
+    "DEFAULT": "ɪnvˈɜɹt",
+    "NOUN": "ˈɪnvˌɜɹt"
+  },
+  "us_gold:inverts": {
+    "DEFAULT": "ɪnvˈɜɹts",
+    "NOUN": "ˈɪnvˌɜɹts"
+  },
+  "us_gold:invite": {
+    "DEFAULT": "ɪnvˈaɪt",
+    "NOUN": "ˈɪnvˌaɪt"
+  },
+  "us_gold:invites": {
+    "DEFAULT": "ɪnvˈaɪts",
+    "NOUN": "ˈɪnvˌaɪts"
+  },
+  "us_gold:isolate": {
+    "DEFAULT": "ˈaɪsəlˌeɪt",
+    "NOUN": "ˈaɪsələt"
+  },
+  "us_gold:isolates": {
+    "DEFAULT": "ˈaɪsəlˌeɪts",
+    "NOUN": "ˈaɪsələts"
+  },
+  "us_gold:jagged": {
+    "DEFAULT": "dʒˈæɡɪd",
+    "VERB": "dʒˈæɡd"
+  },
+  "us_gold:laminate": {
+    "DEFAULT": "lˈæmənˌeɪt",
+    "NOUN": "lˈæmənət"
+  },
+  "us_gold:laminates": {
+    "DEFAULT": "lˈæmənˌeɪts",
+    "NOUN": "lˈæmənəts"
+  },
+  "us_gold:learned": {
+    "ADJ": "lˈɜɹnɪd",
+    "DEFAULT": "lˈɜɹnd"
+  },
+  "us_gold:legitimate": {
+    "DEFAULT": "lədʒˈɪɾəmət",
+    "VERB": "lədʒˈɪɾəmˌeɪt"
+  },
+  "us_gold:legitimates": {
+    "DEFAULT": "lədʒˈɪɾəməts",
+    "VERB": "lədʒˈɪɾəmˌeɪts"
+  },
+  "us_gold:live": {
+    "DEFAULT": "lˈaɪv",
+    "VERB": "lˈɪv"
+  },
+  "us_gold:lives": {
+    "DEFAULT": "lˈaɪvz",
+    "VERB": "lˈɪvz"
+  },
+  "us_gold:lunged": {
+    "ADJ": "lˈʌŋd",
+    "DEFAULT": "lˈʌndʒd"
+  },
+  "us_gold:marginate": {
+    "ADJ": "mˈɑɹdʒɪnət",
+    "DEFAULT": "mˈɑɹdʒənˌeɪt"
+  },
+  "us_gold:mediate": {
+    "ADJ": "mˈidiət",
+    "DEFAULT": "mˈidiˌeɪt"
+  },
+  "us_gold:merchandise": {
+    "DEFAULT": "mˈɜɹtʃəndˌaɪs",
+    "VERB": "mˈɜɹtʃəndˌaɪz"
+  },
+  "us_gold:merchandises": {
+    "DEFAULT": "mˈɜɹtʃəndˌaɪsɪz",
+    "VERB": "mˈɜɹtʃəndˌaɪzɪz"
+  },
+  "us_gold:minute": {
+    "ADJ": "maɪnˈut",
+    "DEFAULT": "mˈɪnət"
+  },
+  "us_gold:misconduct": {
+    "DEFAULT": "mˌɪskˈɑndəkt",
+    "VERB": "mˌɪskəndˈʌkt"
+  },
+  "us_gold:misconducts": {
+    "DEFAULT": "mˌɪskˈɑndəkts",
+    "VERB": "mˌɪskəndˈʌkts"
+  },
+  "us_gold:miscount": {
+    "DEFAULT": "mˌɪskˈaʊnt",
+    "NOUN": "mˈɪskˌaʊnt"
+  },
+  "us_gold:miscounts": {
+    "DEFAULT": "mˌɪskˈaʊnts",
+    "NOUN": "mˈɪskˌaʊnts"
+  },
+  "us_gold:misfire": {
+    "DEFAULT": "mˌɪsfˈaɪəɹ",
+    "NOUN": "mˈɪsfˌaɪəɹ"
+  },
+  "us_gold:misfires": {
+    "DEFAULT": "mˌɪsfˈaɪəɹz",
+    "NOUN": "mˈɪsfˌaɪəɹz"
+  },
+  "us_gold:mishit": {
+    "DEFAULT": "mˌɪshˈɪt",
+    "NOUN": "mˈɪshˌɪt"
+  },
+  "us_gold:mishits": {
+    "DEFAULT": "mˌɪshˈɪts",
+    "NOUN": "mˈɪshˌɪts"
+  },
+  "us_gold:mismatch": {
+    "DEFAULT": "mˈɪsmˌætʃ",
+    "VERB": "mˌɪsmˈætʃ"
+  },
+  "us_gold:mismatches": {
+    "DEFAULT": "mˈɪsmˌætʃɪz",
+    "VERB": "mˌɪsmˈætʃɪz"
+  },
+  "us_gold:misplay": {
+    "DEFAULT": "mˌɪsplˈeɪ",
+    "NOUN": "mˈɪsplˌeɪ"
+  },
+  "us_gold:misplays": {
+    "DEFAULT": "mˌɪsplˈeɪz",
+    "NOUN": "mˈɪsplˌeɪz"
+  },
+  "us_gold:misprint": {
+    "DEFAULT": "mˈɪspɹˌɪnt",
+    "VERB": "mˌɪspɹˈɪnt"
+  },
+  "us_gold:misprints": {
+    "DEFAULT": "mˈɪspɹˌɪnts",
+    "VERB": "mˌɪspɹˈɪnts"
+  },
+  "us_gold:misuse": {
+    "DEFAULT": "mˌɪsjˈuz",
+    "NOUN": "mˌɪsjˈus"
+  },
+  "us_gold:misuses": {
+    "DEFAULT": "mˌɪsjˈuzɪz",
+    "NOUN": "mˌɪsjˈusɪz"
+  },
+  "us_gold:moderate": {
+    "DEFAULT": "mˈɑdəɹət",
+    "VERB": "mˈɑdəɹˌeɪt"
+  },
+  "us_gold:moderates": {
+    "DEFAULT": "mˈɑdəɹəts",
+    "VERB": "mˈɑdəɹˌeɪts"
+  },
+  "us_gold:moped": {
+    "DEFAULT": "mˈoʊpˌɛd",
+    "VERB": "mˈoʊpt"
+  },
+  "us_gold:mouth": {
+    "DEFAULT": "mˈaʊθ",
+    "VERB": "mˈaʊð"
+  },
+  "us_gold:mouths": {
+    "DEFAULT": "mˈaʊθs",
+    "VERB": "mˈaʊðz"
+  },
+  "us_gold:my": {
+    "DEFAULT": "maɪ",
+    "None": "mˈaɪ"
+  },
+  "us_gold:nearby": {
+    "ADJ": "nˈɪɹbˌaɪ",
+    "DEFAULT": "nˌɪɹbˈaɪ"
+  },
+  "us_gold:nominate": {
+    "ADJ": "nˈɑmənət",
+    "DEFAULT": "nˈɑmənˌeɪt"
+  },
+  "us_gold:nucleate": {
+    "ADJ": "nˈukliət",
+    "DEFAULT": "nˈukliˌeɪt"
+  },
+  "us_gold:object": {
+    "DEFAULT": "ˈɑbdʒəkt",
+    "VERB": "əbdʒˈɛkt"
+  },
+  "us_gold:objects": {
+    "DEFAULT": "ˈɑbdʒəkts",
+    "VERB": "əbdʒˈɛkts"
+  },
+  "us_gold:obligate": {
+    "ADJ": "ˈɑbləɡət",
+    "DEFAULT": "ˈɑbləɡˌeɪt"
+  },
+  "us_gold:obverse": {
+    "ADJ": "əbvˈɜɹs",
+    "DEFAULT": "ˈɑbvˌɜɹs"
+  },
+  "us_gold:offset": {
+    "DEFAULT": "ˈɔfsˌɛt",
+    "VERB": "ˌɔfsˈɛt"
+  },
+  "us_gold:offsets": {
+    "DEFAULT": "ˈɔfsˌɛts",
+    "VERB": "ˌɔfsˈɛts"
+  },
+  "us_gold:opiate": {
+    "DEFAULT": "ˈoʊpiət",
+    "VERB": "ˈoʊpieɪt"
+  },
+  "us_gold:opiates": {
+    "DEFAULT": "ˈoʊpiəts",
+    "VERB": "ˈoʊpieɪts"
+  },
+  "us_gold:orient": {
+    "DEFAULT": "ˈɔɹiənt",
+    "VERB": "ˈɔɹiɛnt"
+  },
+  "us_gold:orients": {
+    "DEFAULT": "ˈɔɹiənts",
+    "VERB": "ˈɔɹiɛnts"
+  },
+  "us_gold:ornament": {
+    "DEFAULT": "ˈɔɹnəmənt",
+    "VERB": "ˈɔɹnəmɛnt"
+  },
+  "us_gold:ornaments": {
+    "DEFAULT": "ˈɔɹnəmənts",
+    "VERB": "ˈɔɹnəmɛnts"
+  },
+  "us_gold:outcaste": {
+    "DEFAULT": "ˈaʊtkˌæst",
+    "VERB": "ˌaʊtkˈæst"
+  },
+  "us_gold:outcastes": {
+    "DEFAULT": "ˈaʊtkˌæsts",
+    "VERB": "ˌaʊtkˈæsts"
+  },
+  "us_gold:outgo": {
+    "DEFAULT": "ˈaʊtɡˌoʊ",
+    "VERB": "ˌaʊtɡˈoʊ"
+  },
+  "us_gold:outgoes": {
+    "DEFAULT": "ˈaʊtɡˌoʊz",
+    "VERB": "ˌaʊtɡˈoʊz"
+  },
+  "us_gold:outreach": {
+    "DEFAULT": "ˈaʊtɹˌitʃ",
+    "VERB": "ˌaʊtɹˈitʃ"
+  },
+  "us_gold:outreaches": {
+    "DEFAULT": "ˈaʊtɹˌitʃɪz",
+    "VERB": "ˌaʊtɹˈitʃɪz"
+  },
+  "us_gold:overall": {
+    "ADV": "ˌoʊvəɹˈɔl",
+    "DEFAULT": "ˈoʊvəɹˌɔl"
+  },
+  "us_gold:overbid": {
+    "DEFAULT": "ˌoʊvəɹbˈɪd",
+    "NOUN": "ˈoʊvəɹbˌɪd"
+  },
+  "us_gold:overbids": {
+    "DEFAULT": "ˌoʊvəɹbˈɪdz",
+    "NOUN": "ˈoʊvəɹbˌɪdz"
+  },
+  "us_gold:overburden": {
+    "DEFAULT": "ˌoʊvəɹbˈɜɹdən",
+    "NOUN": "ˈoʊvəɹbˌɜɹdən"
+  },
+  "us_gold:overburdens": {
+    "DEFAULT": "ˌoʊvəɹbˈɜɹdənz",
+    "NOUN": "ˈoʊvəɹbˌɜɹdənz"
+  },
+  "us_gold:overcall": {
+    "DEFAULT": "ˌoʊvəɹkˈɔl",
+    "NOUN": "ˈoʊvəɹkˌɔl"
+  },
+  "us_gold:overcalls": {
+    "DEFAULT": "ˌoʊvəɹkˈɔlz",
+    "NOUN": "ˈoʊvəɹkˌɔlz"
+  },
+  "us_gold:overcharge": {
+    "DEFAULT": "ˌoʊvəɹtʃˈɑɹdʒ",
+    "NOUN": "ˈoʊvəɹtʃˌɑɹdʒ"
+  },
+  "us_gold:overcharges": {
+    "DEFAULT": "ˌoʊvəɹtʃˈɑɹdʒɪz",
+    "NOUN": "ˈoʊvəɹtʃˌɑɹdʒɪz"
+  },
+  "us_gold:overdose": {
+    "DEFAULT": "ˈoʊvəɹdˌoʊs",
+    "VERB": "ˌoʊvəɹdˈoʊs"
+  },
+  "us_gold:overdoses": {
+    "DEFAULT": "ˈoʊvəɹdˌoʊsɪz",
+    "VERB": "ˌoʊvəɹdˈoʊsɪz"
+  },
+  "us_gold:overdress": {
+    "DEFAULT": "ˌoʊvəɹdɹˈɛs",
+    "NOUN": "ˈoʊvəɹdɹˌɛs"
+  },
+  "us_gold:overdresses": {
+    "DEFAULT": "ˌoʊvəɹdɹˈɛsɪz",
+    "NOUN": "ˈoʊvəɹdɹˌɛsɪz"
+  },
+  "us_gold:overdub": {
+    "DEFAULT": "ˌoʊvəɹdˈʌb",
+    "NOUN": "ˈoʊvəɹdˌʌb"
+  },
+  "us_gold:overdubs": {
+    "DEFAULT": "ˌoʊvəɹdˈʌbz",
+    "NOUN": "ˈoʊvəɹdˌʌbz"
+  },
+  "us_gold:overestimate": {
+    "DEFAULT": "ˌoʊvəɹˈɛstəmˌeɪt",
+    "NOUN": "ˌoʊvəɹˈɛstəmət"
+  },
+  "us_gold:overestimates": {
+    "DEFAULT": "ˌoʊvəɹˈɛstəmˌeɪts",
+    "NOUN": "ˌoʊvəɹˈɛstəməts"
+  },
+  "us_gold:overflow": {
+    "DEFAULT": "ˌoʊvəɹflˈoʊ",
+    "NOUN": "ˈoʊvəɹflˌoʊ"
+  },
+  "us_gold:overflows": {
+    "DEFAULT": "ˌoʊvəɹflˈoʊz",
+    "NOUN": "ˈoʊvəɹflˌoʊz"
+  },
+  "us_gold:overhang": {
+    "DEFAULT": "ˌoʊvəɹhˈæŋ",
+    "NOUN": "ˈoʊvəɹhˌæŋ"
+  },
+  "us_gold:overhangs": {
+    "DEFAULT": "ˌoʊvəɹhˈæŋz",
+    "NOUN": "ˈoʊvəɹhˌæŋz"
+  },
+  "us_gold:overhaul": {
+    "DEFAULT": "ˌoʊvəɹhˈɔl",
+    "NOUN": "ˈoʊvəɹhˌɔl"
+  },
+  "us_gold:overhauls": {
+    "DEFAULT": "ˌoʊvəɹhˈɔlz",
+    "NOUN": "ˈoʊvəɹhˌɔlz"
+  },
+  "us_gold:overhead": {
+    "DEFAULT": "ˌoʊvəɹhˈɛd",
+    "NOUN": "ˈoʊvəɹhˌɛd"
+  },
+  "us_gold:overlap": {
+    "DEFAULT": "ˌoʊvəɹlˈæp",
+    "NOUN": "ˈoʊvəɹlˌæp"
+  },
+  "us_gold:overlaps": {
+    "DEFAULT": "ˌoʊvəɹlˈæps",
+    "NOUN": "ˈoʊvəɹlˌæps"
+  },
+  "us_gold:overlay": {
+    "DEFAULT": "ˌoʊvəɹlˈeɪ",
+    "NOUN": "ˈoʊvəɹlˌeɪ"
+  },
+  "us_gold:overlays": {
+    "DEFAULT": "ˌoʊvəɹlˈeɪz",
+    "NOUN": "ˈoʊvəɹlˌeɪz"
+  },
+  "us_gold:overload": {
+    "DEFAULT": "ˌoʊvəɹlˈoʊd",
+    "NOUN": "ˈoʊvəɹlˌoʊd"
+  },
+  "us_gold:overloads": {
+    "DEFAULT": "ˌoʊvəɹlˈoʊdz",
+    "NOUN": "ˈoʊvəɹlˌoʊdz"
+  },
+  "us_gold:overlook": {
+    "DEFAULT": "ˌoʊvəɹlˈʊk",
+    "NOUN": "ˈoʊvəɹlˌʊk"
+  },
+  "us_gold:overlooks": {
+    "DEFAULT": "ˌoʊvəɹlˈʊks",
+    "NOUN": "ˈoʊvəɹlˌʊks"
+  },
+  "us_gold:overman": {
+    "DEFAULT": "ˌoʊvəɹmˈæn",
+    "NOUN": "ˈoʊvəɹmˌæn"
+  },
+  "us_gold:overpass": {
+    "DEFAULT": "ˈoʊvəɹpˌæs",
+    "VERB": "ˌoʊvəɹpˈæs"
+  },
+  "us_gold:overpasses": {
+    "DEFAULT": "ˈoʊvəɹpˌæsɪz",
+    "VERB": "ˌoʊvəɹpˈæsɪz"
+  },
+  "us_gold:overprint": {
+    "DEFAULT": "ˌoʊvəɹpɹˈɪnt",
+    "NOUN": "ˈoʊvəɹpɹˌɪnt"
+  },
+  "us_gold:overprints": {
+    "DEFAULT": "ˌoʊvəɹpɹˈɪnts",
+    "NOUN": "ˈoʊvəɹpɹˌɪnts"
+  },
+  "us_gold:override": {
+    "DEFAULT": "ˌoʊvəɹɹˈaɪd",
+    "NOUN": "ˈoʊvəɹɹˌaɪd"
+  },
+  "us_gold:overrides": {
+    "DEFAULT": "ˌoʊvəɹɹˈaɪdz",
+    "NOUN": "ˈoʊvəɹɹˌaɪdz"
+  },
+  "us_gold:overrun": {
+    "DEFAULT": "ˌoʊvəɹɹˈʌn",
+    "NOUN": "ˈoʊvəɹɹˌʌn"
+  },
+  "us_gold:overruns": {
+    "DEFAULT": "ˌoʊvəɹɹˈʌnz",
+    "NOUN": "ˈoʊvəɹɹˌʌnz"
+  },
+  "us_gold:overshoot": {
+    "DEFAULT": "ˌoʊvəɹʃˈut",
+    "NOUN": "ˈoʊvəɹʃˌut"
+  },
+  "us_gold:overshoots": {
+    "DEFAULT": "ˌoʊvəɹʃˈuts",
+    "NOUN": "ˈoʊvəɹʃˌuts"
+  },
+  "us_gold:overspend": {
+    "DEFAULT": "ˌoʊvəɹspˈɛnd",
+    "NOUN": "ˈoʊvəɹspˌɛnd"
+  },
+  "us_gold:overspends": {
+    "DEFAULT": "ˌoʊvəɹspˈɛndz",
+    "NOUN": "ˈoʊvəɹspˌɛndz"
+  },
+  "us_gold:oversteer": {
+    "DEFAULT": "ˌoʊvəɹstˈɪɹ",
+    "NOUN": "ˈoʊvəɹstˌɪɹ"
+  },
+  "us_gold:oversteers": {
+    "DEFAULT": "ˌoʊvəɹstˈɪɹz",
+    "NOUN": "ˈoʊvəɹstˌɪɹz"
+  },
+  "us_gold:overstock": {
+    "DEFAULT": "ˌoʊvəɹstˈɑk",
+    "NOUN": "ˈoʊvəɹstˌɑk"
+  },
+  "us_gold:overstocks": {
+    "DEFAULT": "ˌoʊvəɹstˈɑks",
+    "NOUN": "ˈoʊvəɹstˌɑks"
+  },
+  "us_gold:overstudies": {
+    "DEFAULT": "ˌoʊvəɹstˈʌdiz",
+    "NOUN": "ˈoʊvəɹstˌʌdiz"
+  },
+  "us_gold:overstudy": {
+    "DEFAULT": "ˌoʊvəɹstˈʌdi",
+    "NOUN": "ˈoʊvəɹstˌʌdi"
+  },
+  "us_gold:overthrow": {
+    "DEFAULT": "ˌoʊvəɹθɹˈoʊ",
+    "NOUN": "ˈoʊvəɹθɹˌoʊ"
+  },
+  "us_gold:overthrows": {
+    "DEFAULT": "ˌoʊvəɹθɹˈoʊz",
+    "NOUN": "ˈoʊvəɹθɹˌoʊz"
+  },
+  "us_gold:overturn": {
+    "DEFAULT": "ˌoʊvəɹtˈɜɹn",
+    "NOUN": "ˈoʊvəɹtˌɜɹn"
+  },
+  "us_gold:overturns": {
+    "DEFAULT": "ˌoʊvəɹtˈɜɹnz",
+    "NOUN": "ˈoʊvəɹtˌɜɹnz"
+  },
+  "us_gold:overuse": {
+    "DEFAULT": "ˌoʊvəɹjˈuz",
+    "NOUN": "ˌoʊvəɹjˈus"
+  },
+  "us_gold:overuses": {
+    "DEFAULT": "ˌoʊvəɹjˈuzɪz",
+    "NOUN": "ˌoʊvəɹjˈusɪz"
+  },
+  "us_gold:overwater": {
+    "ADJ": "ˈoʊvəɹwˌɔɾəɹ",
+    "DEFAULT": "ˌoʊvəɹwˈɔɾəɹ"
+  },
+  "us_gold:overweight": {
+    "DEFAULT": "ˌoʊvəɹwˈeɪt",
+    "NOUN": "ˈoʊvəɹwˌeɪt"
+  },
+  "us_gold:overweights": {
+    "DEFAULT": "ˌoʊvəɹwˈeɪts",
+    "NOUN": "ˈoʊvəɹwˌeɪts"
+  },
+  "us_gold:overwork": {
+    "DEFAULT": "ˌoʊvəɹwˈɜɹk",
+    "NOUN": "ˈoʊvəɹwˌɜɹk"
+  },
+  "us_gold:overworks": {
+    "DEFAULT": "ˌoʊvəɹwˈɜɹks",
+    "NOUN": "ˈoʊvəɹwˌɜɹks"
+  },
+  "us_gold:pasty": {
+    "ADJ": "pˈeɪsti",
+    "DEFAULT": "pˈæsti"
+  },
+  "us_gold:perfect": {
+    "DEFAULT": "pˈɜɹfəkt",
+    "VERB": "pəɹfˈɛkt"
+  },
+  "us_gold:perfects": {
+    "DEFAULT": "pˈɜɹfəkts",
+    "VERB": "pəɹfˈɛkts"
+  },
+  "us_gold:perforate": {
+    "ADJ": "pˈɜɹfəɹət",
+    "DEFAULT": "pˈɜɹfəɹˌeɪt"
+  },
+  "us_gold:permit": {
+    "DEFAULT": "pˈɜɹmɪt",
+    "VERB": "pəɹmˈɪt"
+  },
+  "us_gold:permits": {
+    "DEFAULT": "pˈɜɹmɪts",
+    "VERB": "pəɹmˈɪts"
+  },
+  "us_gold:pervert": {
+    "DEFAULT": "pəɹvˈɜɹt",
+    "NOUN": "pˈɜɹvˌɜɹt"
+  },
+  "us_gold:perverts": {
+    "DEFAULT": "pəɹvˈɜɹts",
+    "NOUN": "pˈɜɹvˌɜɹts"
+  },
+  "us_gold:pigment": {
+    "DEFAULT": "pˈɪɡmənt",
+    "VERB": "pɪɡmˈɛnt"
+  },
+  "us_gold:pigments": {
+    "DEFAULT": "pˈɪɡmənts",
+    "VERB": "pɪɡmˈɛnts"
+  },
+  "us_gold:pontificate": {
+    "DEFAULT": "pɑntˈɪfəkˌeɪt",
+    "NOUN": "pɑntˈɪfəkət"
+  },
+  "us_gold:pontificates": {
+    "DEFAULT": "pɑntˈɪfəkˌeɪts",
+    "NOUN": "pɑntˈɪfəkəts"
+  },
+  "us_gold:postfix": {
+    "DEFAULT": "poʊstfˈɪks",
+    "NOUN": "pˈoʊstfɪks"
+  },
+  "us_gold:postfixes": {
+    "DEFAULT": "poʊstfˈɪksɪz",
+    "NOUN": "pˈoʊstfɪksɪz"
+  },
+  "us_gold:postulate": {
+    "DEFAULT": "pˈɑstʃəlˌeɪt",
+    "NOUN": "pˈɑstʃələt"
+  },
+  "us_gold:postulates": {
+    "DEFAULT": "pˈɑstʃəlˌeɪts",
+    "NOUN": "pˈɑstʃələts"
+  },
+  "us_gold:precipitate": {
+    "DEFAULT": "pɹisˈɪpəɾət",
+    "VERB": "pɹisˈɪpətˌeɪt"
+  },
+  "us_gold:precipitates": {
+    "DEFAULT": "pɹisˈɪpəɾəts",
+    "VERB": "pɹisˈɪpətˌeɪts"
+  },
+  "us_gold:predestinate": {
+    "ADJ": "pɹidˈɛstənət",
+    "DEFAULT": "pɹidˈɛstənˌeɪt"
+  },
+  "us_gold:predicate": {
+    "DEFAULT": "pɹˈɛdəkət",
+    "VERB": "pɹˈɛdəkˌeɪt"
+  },
+  "us_gold:predicates": {
+    "DEFAULT": "pɹˈɛdəkəts",
+    "VERB": "pɹˈɛdəkˌeɪts"
+  },
+  "us_gold:prefetch": {
+    "DEFAULT": "pɹifˈɛtʃ",
+    "NOUN": "pɹˈifˌɛtʃ"
+  },
+  "us_gold:prefetches": {
+    "DEFAULT": "pɹifˈɛtʃɪz",
+    "NOUN": "pɹˈifˌɛtʃɪz"
+  },
+  "us_gold:preload": {
+    "DEFAULT": "pɹilˈoʊd",
+    "NOUN": "pɹˈilˌoʊd"
+  },
+  "us_gold:preloads": {
+    "DEFAULT": "pɹilˈoʊdz",
+    "NOUN": "pɹˈilˌoʊdz"
+  },
+  "us_gold:premix": {
+    "DEFAULT": "pɹˌimˈɪks",
+    "NOUN": "pɹˈimɪks"
+  },
+  "us_gold:premixes": {
+    "DEFAULT": "pɹˌimˈɪksɪz",
+    "NOUN": "pɹˈimɪksɪz"
+  },
+  "us_gold:present": {
+    "DEFAULT": "pɹˈɛzənt",
+    "VERB": "pɹizˈɛnt"
+  },
+  "us_gold:presents": {
+    "DEFAULT": "pɹˈɛzənts",
+    "VERB": "pɹizˈɛnts"
+  },
+  "us_gold:proceeds": {
+    "DEFAULT": "pɹˈoʊsˌidz",
+    "VERB": "pɹəsˈidz"
+  },
+  "us_gold:produce": {
+    "DEFAULT": "pɹədˈus",
+    "NOUN": "pɹˈoʊdˌus"
+  },
+  "us_gold:progress": {
+    "DEFAULT": "pɹˈɑɡɹəs",
+    "VERB": "pɹəɡɹˈɛs"
+  },
+  "us_gold:progresses": {
+    "DEFAULT": "pɹˈɑɡɹəsɪz",
+    "VERB": "pɹəɡɹˈɛsɪz"
+  },
+  "us_gold:project": {
+    "DEFAULT": "pɹˈɑdʒˌɛkt",
+    "VERB": "pɹədʒˈɛkt"
+  },
+  "us_gold:projects": {
+    "DEFAULT": "pɹˈɑdʒˌɛkts",
+    "VERB": "pɹədʒˈɛkts"
+  },
+  "us_gold:purport": {
+    "DEFAULT": "pəɹpˈɔɹt",
+    "NOUN": "pˈɜɹpˌɔɹt"
+  },
+  "us_gold:purports": {
+    "DEFAULT": "pəɹpˈɔɹts",
+    "NOUN": "pˈɜɹpˌɔɹts"
+  },
+  "us_gold:pustulate": {
+    "ADJ": "pˈʌstʃələt",
+    "DEFAULT": "pˈʌstʃəlˌeɪt"
+  },
+  "us_gold:quadrate": {
+    "DEFAULT": "kwˈɑdɹət",
+    "VERB": "kwˈɑdɹˌeɪt"
+  },
+  "us_gold:quadrates": {
+    "DEFAULT": "kwˈɑdɹəts",
+    "VERB": "kwˈɑdɹˌeɪts"
+  },
+  "us_gold:quadruplicate": {
+    "ADJ": "kwɑdɹˈupləkət",
+    "DEFAULT": "kwɑdɹˈupləkˌeɪt"
+  },
+  "us_gold:quintuplicate": {
+    "ADJ": "kwɪntjˈupləkˌʌt",
+    "DEFAULT": "kwɪntjˈupləkˌeɪt"
+  },
+  "us_gold:radiate": {
+    "ADJ": "ɹˈeɪdiət",
+    "DEFAULT": "ɹˈeɪdiˌeɪt"
+  },
+  "us_gold:ragged": {
+    "DEFAULT": "ɹˈæɡɪd",
+    "VERB": "ɹˈæɡd"
+  },
+  "us_gold:re-count": {
+    "DEFAULT": "ɹˌikˈaʊnt",
+    "NOUN": "ɹˈikˌaʊnt"
+  },
+  "us_gold:re-counts": {
+    "DEFAULT": "ɹˌikˈaʊnts",
+    "NOUN": "ɹˈikˌaʊnts"
+  },
+  "us_gold:read": {
+    "ADJ": "ɹˈɛd",
+    "DEFAULT": "ɹˈid",
+    "VBD": "ɹˈɛd",
+    "VBN": "ɹˈɛd",
+    "VBP": "ɹˈɛd"
+  },
+  "us_gold:rebel": {
+    "DEFAULT": "ɹˈɛbəl",
+    "VERB": "ɹəbˈɛl"
+  },
+  "us_gold:rebels": {
+    "DEFAULT": "ɹˈɛbəlz",
+    "VERB": "ɹəbˈɛlz"
+  },
+  "us_gold:rebid": {
+    "DEFAULT": "ɹˌibˈɪd",
+    "NOUN": "ɹˈibˌɪd"
+  },
+  "us_gold:rebids": {
+    "DEFAULT": "ɹˌibˈɪdz",
+    "NOUN": "ɹˈibˌɪdz"
+  },
+  "us_gold:reboot": {
+    "DEFAULT": "ɹˌibˈut",
+    "NOUN": "ɹˈibˌut"
+  },
+  "us_gold:reboots": {
+    "DEFAULT": "ɹˌibˈuts",
+    "NOUN": "ɹˈibˌuts"
+  },
+  "us_gold:rebore": {
+    "DEFAULT": "ɹˌibˈɔɹ",
+    "NOUN": "ɹˈibˌɔɹ"
+  },
+  "us_gold:rebores": {
+    "DEFAULT": "ɹˌibˈɔɹz",
+    "NOUN": "ɹˈibˌɔɹz"
+  },
+  "us_gold:recall": {
+    "DEFAULT": "ɹəkˈɔl",
+    "NOUN": "ɹˈikˌɔl"
+  },
+  "us_gold:recalls": {
+    "DEFAULT": "ɹəkˈɔlz",
+    "NOUN": "ɹˈikˌɔlz"
+  },
+  "us_gold:recharge": {
+    "DEFAULT": "ɹitʃˈɑɹdʒ",
+    "NOUN": "ɹˈitʃˌɑɹdʒ"
+  },
+  "us_gold:recharges": {
+    "DEFAULT": "ɹitʃˈɑɹdʒɪz",
+    "NOUN": "ɹˈitʃˌɑɹdʒɪz"
+  },
+  "us_gold:recoil": {
+    "DEFAULT": "ɹəkˈɔɪl",
+    "NOUN": "ɹˈikˌɔɪl"
+  },
+  "us_gold:recoils": {
+    "DEFAULT": "ɹəkˈɔɪlz",
+    "NOUN": "ɹˈikˌɔɪlz"
+  },
+  "us_gold:record": {
+    "DEFAULT": "ɹˈɛkəɹd",
+    "VERB": "ɹəkˈɔɹd"
+  },
+  "us_gold:records": {
+    "DEFAULT": "ɹˈɛkəɹdz",
+    "VERB": "ɹəkˈɔɹdz"
+  },
+  "us_gold:redial": {
+    "DEFAULT": "ɹidˈaɪəl",
+    "NOUN": "ɹˈidˌaɪəl"
+  },
+  "us_gold:redials": {
+    "DEFAULT": "ɹidˈaɪəlz",
+    "NOUN": "ɹˈidˌaɪəlz"
+  },
+  "us_gold:redirect": {
+    "DEFAULT": "ɹˌidəɹˈɛkt",
+    "NOUN": "ɹˈidəɹˌɛkt"
+  },
+  "us_gold:redirects": {
+    "DEFAULT": "ɹˌidəɹˈɛkts",
+    "NOUN": "ɹˈidəɹˌɛkts"
+  },
+  "us_gold:redo": {
+    "DEFAULT": "ɹidˈu",
+    "NOUN": "ɹˈidˌu"
+  },
+  "us_gold:redraft": {
+    "DEFAULT": "ɹidɹˈæft",
+    "NOUN": "ɹˈidɹˌæft"
+  },
+  "us_gold:redrafts": {
+    "DEFAULT": "ɹidɹˈæfts",
+    "NOUN": "ɹˈidɹˌæfts"
+  },
+  "us_gold:refill": {
+    "DEFAULT": "ɹifˈɪl",
+    "NOUN": "ɹˈifˌɪl"
+  },
+  "us_gold:refills": {
+    "DEFAULT": "ɹifˈɪlz",
+    "NOUN": "ɹˈifˌɪlz"
+  },
+  "us_gold:refit": {
+    "DEFAULT": "ɹifˈɪt",
+    "NOUN": "ɹˈifˌɪt"
+  },
+  "us_gold:refits": {
+    "DEFAULT": "ɹifˈɪts",
+    "NOUN": "ɹˈifˌɪts"
+  },
+  "us_gold:refresh": {
+    "DEFAULT": "ɹəfɹˈɛʃ",
+    "NOUN": "ɹˈifɹˌɛʃ"
+  },
+  "us_gold:refreshes": {
+    "DEFAULT": "ɹəfɹˈɛʃɪz",
+    "NOUN": "ɹˈifɹˌɛʃɪz"
+  },
+  "us_gold:refund": {
+    "DEFAULT": "ɹəfˈʌnd",
+    "NOUN": "ɹˈifˌʌnd"
+  },
+  "us_gold:refunds": {
+    "DEFAULT": "ɹəfˈʌndz",
+    "NOUN": "ɹˈifˌʌndz"
+  },
+  "us_gold:refuse": {
+    "DEFAULT": "ɹəfjˈuz",
+    "NOUN": "ɹˈɛfjˌus"
+  },
+  "us_gold:regenerate": {
+    "ADJ": "ɹidʒˈɛnəɹət",
+    "DEFAULT": "ɹidʒˈɛnəɹˌeɪt"
+  },
+  "us_gold:regift": {
+    "DEFAULT": "ɹiɡˈɪft",
+    "NOUN": "ɹˈiɡˌɪft"
+  },
+  "us_gold:regifts": {
+    "DEFAULT": "ɹiɡˈɪfts",
+    "NOUN": "ɹˈiɡˌɪfts"
+  },
+  "us_gold:regiment": {
+    "DEFAULT": "ɹˈɛdʒəmənt",
+    "VERB": "ɹˈɛdʒəmˌɛnt"
+  },
+  "us_gold:regiments": {
+    "DEFAULT": "ɹˈɛdʒəmənts",
+    "VERB": "ɹˈɛdʒəmˌɛnts"
+  },
+  "us_gold:regress": {
+    "DEFAULT": "ɹəɡɹˈɛs",
+    "NOUN": "ɹˈiɡɹˌɛs"
+  },
+  "us_gold:regresses": {
+    "DEFAULT": "ɹəɡɹˈɛsɪz",
+    "NOUN": "ɹˈiɡɹˌɛsɪz"
+  },
+  "us_gold:rehang": {
+    "DEFAULT": "ɹihˈæŋ",
+    "NOUN": "ɹˈihæŋ"
+  },
+  "us_gold:rehangs": {
+    "DEFAULT": "ɹihˈæŋz",
+    "NOUN": "ɹˈihæŋz"
+  },
+  "us_gold:rehash": {
+    "DEFAULT": "ɹihˈæʃ",
+    "NOUN": "ɹˈihˌæʃ"
+  },
+  "us_gold:rehashes": {
+    "DEFAULT": "ɹihˈæʃɪz",
+    "NOUN": "ɹˈihˌæʃɪz"
+  },
+  "us_gold:reheat": {
+    "DEFAULT": "ɹihˈit",
+    "NOUN": "ɹˈihit"
+  },
+  "us_gold:reheats": {
+    "DEFAULT": "ɹihˈits",
+    "NOUN": "ɹˈihits"
+  },
+  "us_gold:reincarnate": {
+    "ADJ": "ɹˌiənkˈɑɹnət",
+    "DEFAULT": "ɹˌiənkˈɑɹnˌeɪt"
+  },
+  "us_gold:reject": {
+    "DEFAULT": "ɹədʒˈɛkt",
+    "NOUN": "ɹˈidʒˌɛkt"
+  },
+  "us_gold:rejects": {
+    "DEFAULT": "ɹədʒˈɛkts",
+    "NOUN": "ɹˈidʒˌɛkts"
+  },
+  "us_gold:relapse": {
+    "DEFAULT": "ɹəlˈæps",
+    "NOUN": "ɹˈilˌæps"
+  },
+  "us_gold:relapses": {
+    "DEFAULT": "ɹəlˈæpsɪz",
+    "NOUN": "ɹˈilˌæpsɪz"
+  },
+  "us_gold:relaunch": {
+    "DEFAULT": "ɹilˈɔntʃ",
+    "NOUN": "ɹˌilˈɔntʃ"
+  },
+  "us_gold:relaunches": {
+    "DEFAULT": "ɹilˈɔntʃɪz",
+    "NOUN": "ɹˌilˈɔntʃɪz"
+  },
+  "us_gold:relay": {
+    "DEFAULT": "ɹˈilˌeɪ",
+    "VERB": "ɹilˈeɪ"
+  },
+  "us_gold:relays": {
+    "DEFAULT": "ɹˈilˌeɪz",
+    "VERB": "ɹilˈeɪz"
+  },
+  "us_gold:relet": {
+    "DEFAULT": "ɹilˈɛt",
+    "NOUN": "ɹˈilˌɛt"
+  },
+  "us_gold:relets": {
+    "DEFAULT": "ɹilˈɛts",
+    "NOUN": "ɹˈilˌɛts"
+  },
+  "us_gold:remake": {
+    "DEFAULT": "ɹimˈeɪk",
+    "NOUN": "ɹˈimˌeɪk"
+  },
+  "us_gold:remakes": {
+    "DEFAULT": "ɹimˈeɪks",
+    "NOUN": "ɹˈimˌeɪks"
+  },
+  "us_gold:remit": {
+    "DEFAULT": "ɹəmˈɪt",
+    "NOUN": "ɹˈimˌɪt"
+  },
+  "us_gold:remits": {
+    "DEFAULT": "ɹəmˈɪts",
+    "NOUN": "ɹˈimˌɪts"
+  },
+  "us_gold:remold": {
+    "DEFAULT": "ɹəmˈoʊld",
+    "NOUN": "ɹˈimˌoʊld"
+  },
+  "us_gold:remolds": {
+    "DEFAULT": "ɹəmˈoʊldz",
+    "NOUN": "ɹˈimˌoʊldz"
+  },
+  "us_gold:remould": {
+    "DEFAULT": "ɹəmˈoʊld",
+    "NOUN": "ɹˈimˌoʊld"
+  },
+  "us_gold:remoulds": {
+    "DEFAULT": "ɹəmˈoʊldz",
+    "NOUN": "ɹˈimˌoʊldz"
+  },
+  "us_gold:remount": {
+    "DEFAULT": "ɹəmˈaʊnt",
+    "NOUN": "ɹˈimˌaʊnt"
+  },
+  "us_gold:remounts": {
+    "DEFAULT": "ɹəmˈaʊnts",
+    "NOUN": "ɹˈimˌaʊnts"
+  },
+  "us_gold:renunciate": {
+    "DEFAULT": "ɹinˈʌnsiˌeɪt",
+    "NOUN": "ɹinˈʌnsiət"
+  },
+  "us_gold:renunciates": {
+    "DEFAULT": "ɹinˈʌnsiˌeɪts",
+    "NOUN": "ɹinˈʌnsiəts"
+  },
+  "us_gold:replay": {
+    "DEFAULT": "ɹiplˈeɪ",
+    "NOUN": "ɹˈiplˌeɪ"
+  },
+  "us_gold:replays": {
+    "DEFAULT": "ɹiplˈeɪz",
+    "NOUN": "ɹˈiplˌeɪz"
+  },
+  "us_gold:replicate": {
+    "DEFAULT": "ɹˈɛpləkət",
+    "VERB": "ɹˈɛpləkˌeɪt"
+  },
+  "us_gold:replicates": {
+    "DEFAULT": "ɹˈɛpləkəts",
+    "VERB": "ɹˈɛpləkˌeɪts"
+  },
+  "us_gold:repost": {
+    "DEFAULT": "ɹipˈoʊst",
+    "NOUN": "ɹˈipˌoʊst"
+  },
+  "us_gold:reposts": {
+    "DEFAULT": "ɹipˈoʊsts",
+    "NOUN": "ɹˈipˌoʊsts"
+  },
+  "us_gold:reprint": {
+    "DEFAULT": "ɹipɹˈɪnt",
+    "NOUN": "ɹˈipɹˌɪnt"
+  },
+  "us_gold:reprints": {
+    "DEFAULT": "ɹipɹˈɪnts",
+    "NOUN": "ɹˈipɹˌɪnts"
+  },
+  "us_gold:reread": {
+    "DEFAULT": "ɹˌiɹˈid",
+    "NOUN": "ɹˈiɹid",
+    "VBD": "ɹiɹˈɛd",
+    "VBN": "ɹiɹˈɛd",
+    "VBP": "ɹiɹˈɛd"
+  },
+  "us_gold:rereads": {
+    "DEFAULT": "ɹˌiɹˈidz",
+    "NOUN": "ɹˈiɹidz"
+  },
+  "us_gold:rerelease": {
+    "DEFAULT": "ɹˌiɹɪlˈis",
+    "NOUN": "ɹˈiɹɪlˌis"
+  },
+  "us_gold:rereleases": {
+    "DEFAULT": "ɹˌiɹɪlˈisɪz",
+    "NOUN": "ɹˈiɹɪlˌisɪz"
+  },
+  "us_gold:rerun": {
+    "DEFAULT": "ɹiɹˈʌn",
+    "NOUN": "ɹˈiɹˌʌn"
+  },
+  "us_gold:reruns": {
+    "DEFAULT": "ɹiɹˈʌnz",
+    "NOUN": "ɹˈiɹˌʌnz"
+  },
+  "us_gold:reshuffle": {
+    "DEFAULT": "ɹiʃˈʌfəl",
+    "NOUN": "ɹˈiʃˌʌfəl"
+  },
+  "us_gold:reshuffles": {
+    "DEFAULT": "ɹiʃˈʌfəlz",
+    "NOUN": "ɹˈiʃˌʌfəlz"
+  },
+  "us_gold:resit": {
+    "DEFAULT": "ɹisˈɪt",
+    "NOUN": "ɹˈisˌɪt"
+  },
+  "us_gold:resits": {
+    "DEFAULT": "ɹisˈɪts",
+    "NOUN": "ɹˈisˌɪts"
+  },
+  "us_gold:respawn": {
+    "DEFAULT": "ɹispˈɔn",
+    "NOUN": "ɹˈispɔn"
+  },
+  "us_gold:respawns": {
+    "DEFAULT": "ɹispˈɔnz",
+    "NOUN": "ɹˈispɔnz"
+  },
+  "us_gold:respray": {
+    "DEFAULT": "ɹispɹˈeɪ",
+    "NOUN": "ɹˈispɹˌeɪ"
+  },
+  "us_gold:resprays": {
+    "DEFAULT": "ɹispɹˈeɪz",
+    "NOUN": "ɹˈispɹˌeɪz"
+  },
+  "us_gold:restart": {
+    "DEFAULT": "ɹistˈɑɹt",
+    "NOUN": "ɹˈistˌɑɹt"
+  },
+  "us_gold:restarts": {
+    "DEFAULT": "ɹistˈɑɹts",
+    "NOUN": "ɹˈistˌɑɹts"
+  },
+  "us_gold:restyle": {
+    "DEFAULT": "ɹistˈaɪl",
+    "NOUN": "ɹˈistˌaɪl"
+  },
+  "us_gold:restyles": {
+    "DEFAULT": "ɹistˈaɪlz",
+    "NOUN": "ɹˈistˌaɪlz"
+  },
+  "us_gold:retake": {
+    "DEFAULT": "ɹitˈeɪk",
+    "NOUN": "ɹˈitˌeɪk"
+  },
+  "us_gold:retakes": {
+    "DEFAULT": "ɹitˈeɪks",
+    "NOUN": "ɹˈitˌeɪks"
+  },
+  "us_gold:retard": {
+    "DEFAULT": "ɹətˈɑɹd",
+    "NOUN": "ɹˈitɑɹd"
+  },
+  "us_gold:retards": {
+    "DEFAULT": "ɹətˈɑɹdz",
+    "NOUN": "ɹˈitɑɹdz"
+  },
+  "us_gold:retest": {
+    "DEFAULT": "ɹitˈɛst",
+    "NOUN": "ɹˈitɛst"
+  },
+  "us_gold:retests": {
+    "DEFAULT": "ɹitˈɛsts",
+    "NOUN": "ɹˈitɛsts"
+  },
+  "us_gold:rethink": {
+    "DEFAULT": "ɹiθˈɪŋk",
+    "NOUN": "ɹˈiθˌɪŋk"
+  },
+  "us_gold:rethinks": {
+    "DEFAULT": "ɹiθˈɪŋks",
+    "NOUN": "ɹˈiθˌɪŋks"
+  },
+  "us_gold:reticulate": {
+    "ADJ": "ɹətˈɪkjələt",
+    "DEFAULT": "ɹətˈɪkjəlˌeɪt"
+  },
+  "us_gold:retread": {
+    "DEFAULT": "ɹitɹˈɛd",
+    "NOUN": "ɹˈitɹˌɛd"
+  },
+  "us_gold:retreads": {
+    "DEFAULT": "ɹitɹˈɛdz",
+    "NOUN": "ɹˈitɹˌɛdz"
+  },
+  "us_gold:reuse": {
+    "DEFAULT": "ɹijˈuz",
+    "NOUN": "ɹijˈus"
+  },
+  "us_gold:reuses": {
+    "DEFAULT": "ɹijˈuzɪz",
+    "NOUN": "ɹijˈusɪz"
+  },
+  "us_gold:revamp": {
+    "DEFAULT": "ɹivˈæmp",
+    "NOUN": "ɹˈivˌæmp"
+  },
+  "us_gold:revamps": {
+    "DEFAULT": "ɹivˈæmps",
+    "NOUN": "ɹˈivˌæmps"
+  },
+  "us_gold:revert": {
+    "DEFAULT": "ɹəvˈɜɹt",
+    "NOUN": "ɹˈivˌɜɹt"
+  },
+  "us_gold:reverts": {
+    "DEFAULT": "ɹəvˈɜɹts",
+    "NOUN": "ɹˈivˌɜɹts"
+  },
+  "us_gold:rewatch": {
+    "DEFAULT": "ɹiwˈɑtʃ",
+    "NOUN": "ɹˈiwɑtʃ"
+  },
+  "us_gold:rewatches": {
+    "DEFAULT": "ɹiwˈɑtʃɪz",
+    "NOUN": "ɹˈiwɑtʃɪz"
+  },
+  "us_gold:rewind": {
+    "DEFAULT": "ɹiwˈaɪnd",
+    "NOUN": "ɹˈiwˌaɪnd"
+  },
+  "us_gold:rewinds": {
+    "DEFAULT": "ɹiwˈaɪndz",
+    "NOUN": "ɹˈiwˌaɪndz"
+  },
+  "us_gold:rewrite": {
+    "DEFAULT": "ɹiɹˈaɪt",
+    "NOUN": "ɹˈiɹˌaɪt"
+  },
+  "us_gold:rewrites": {
+    "DEFAULT": "ɹiɹˈaɪts",
+    "NOUN": "ɹˈiɹˌaɪts"
+  },
+  "us_gold:saturate": {
+    "DEFAULT": "sˈætʃəɹət",
+    "VERB": "sˈætʃəɹˌeɪt"
+  },
+  "us_gold:saturates": {
+    "DEFAULT": "sˈætʃəɹəts",
+    "VERB": "sˈætʃəɹˌeɪts"
+  },
+  "us_gold:segment": {
+    "DEFAULT": "sˈɛɡmənt",
+    "VERB": "sˈɛɡmˌɛnt"
+  },
+  "us_gold:segments": {
+    "DEFAULT": "sˈɛɡmənts",
+    "VERB": "sˈɛɡmˌɛnts"
+  },
+  "us_gold:segregate": {
+    "DEFAULT": "sˈɛɡɹəɡˌeɪt",
+    "NOUN": "sˈɛɡɹəɡət"
+  },
+  "us_gold:segregates": {
+    "DEFAULT": "sˈɛɡɹəɡˌeɪts",
+    "NOUN": "sˈɛɡɹəɡəts"
+  },
+  "us_gold:separate": {
+    "DEFAULT": "sˈɛpəɹət",
+    "VERB": "sˈɛpəɹˌeɪt"
+  },
+  "us_gold:separates": {
+    "DEFAULT": "sˈɛpəɹəts",
+    "VERB": "sˈɛpəɹˌeɪts"
+  },
+  "us_gold:seriate": {
+    "ADJ": "sˈɪɹiət",
+    "DEFAULT": "sˈɪɹiˌeɪt"
+  },
+  "us_gold:situate": {
+    "ADJ": "sˈɪtʃəwət",
+    "DEFAULT": "sˈɪtʃəwˌeɪt"
+  },
+  "us_gold:sophisticate": {
+    "DEFAULT": "səfˈɪstəkət",
+    "VERB": "səfˈɪstəkˌeɪt"
+  },
+  "us_gold:sophisticates": {
+    "DEFAULT": "səfˈɪstəkəts",
+    "VERB": "səfˈɪstəkˌeɪts"
+  },
+  "us_gold:sow": {
+    "DEFAULT": "sˈoʊ",
+    "NOUN": "sˈaʊ"
+  },
+  "us_gold:sows": {
+    "DEFAULT": "sˈoʊz",
+    "NOUN": "sˈaʊz"
+  },
+  "us_gold:subject": {
+    "DEFAULT": "sˈʌbdʒɛkt",
+    "VERB": "səbdʒˈɛkt"
+  },
+  "us_gold:subjects": {
+    "DEFAULT": "sˈʌbdʒɛkts",
+    "VERB": "səbdʒˈɛkts"
+  },
+  "us_gold:sublease": {
+    "DEFAULT": "sˈʌblˌis",
+    "VERB": "səblˈis"
+  },
+  "us_gold:subleases": {
+    "DEFAULT": "sˈʌblˌisɪz",
+    "VERB": "səblˈisɪz"
+  },
+  "us_gold:subordinate": {
+    "DEFAULT": "səbˈɔɹdənət",
+    "VERB": "səbˈɔɹdnˌeɪt"
+  },
+  "us_gold:subordinates": {
+    "DEFAULT": "səbˈɔɹdənəts",
+    "VERB": "səbˈɔɹdnˌeɪts"
+  },
+  "us_gold:supplement": {
+    "DEFAULT": "sˈʌpləmənt",
+    "VERB": "sˈʌpləmˌɛnt"
+  },
+  "us_gold:supplements": {
+    "DEFAULT": "sˈʌpləmənts",
+    "VERB": "sˈʌpləmˌɛnts"
+  },
+  "us_gold:survey": {
+    "DEFAULT": "sˈɜɹvˌeɪ",
+    "VERB": "səɹvˈeɪ"
+  },
+  "us_gold:surveys": {
+    "DEFAULT": "sˈɜɹvˌeɪz",
+    "VERB": "səɹvˈeɪz"
+  },
+  "us_gold:suspect": {
+    "DEFAULT": "sˈʌspˌɛkt",
+    "VERB": "səspˈɛkt"
+  },
+  "us_gold:suspects": {
+    "DEFAULT": "sˈʌspˌɛkts",
+    "VERB": "səspˈɛkts"
+  },
+  "us_gold:syndicate": {
+    "DEFAULT": "sˈɪndəkˌeɪt",
+    "NOUN": "sˈɪndəkət"
+  },
+  "us_gold:syndicates": {
+    "DEFAULT": "sˈɪndəkˌeɪts",
+    "NOUN": "sˈɪndəkəts"
+  },
+  "us_gold:tear": {
+    "DEFAULT": "tˈɪɹ",
+    "VERB": "tˈɛɹ"
+  },
+  "us_gold:tears": {
+    "DEFAULT": "tˈɪɹz",
+    "VERB": "tˈɛɹz"
+  },
+  "us_gold:that": {
+    "DEFAULT": "ðæt",
+    "DT": "ðˈæt"
+  },
+  "us_gold:thee": {
+    "DEFAULT": "ði",
+    "None": "ðˈi"
+  },
+  "us_gold:there": {
+    "DEFAULT": "ðɛɹ",
+    "None": "ðˈɛɹ"
+  },
+  "us_gold:there's": {
+    "DEFAULT": "ðɛɹz",
+    "None": "ðˈɛɹz"
+  },
+  "us_gold:these": {
+    "DEFAULT": "ðiz",
+    "None": "ðˈiz"
+  },
+  "us_gold:thine": {
+    "DEFAULT": "ðaɪn",
+    "None": "ðˈaɪn"
+  },
+  "us_gold:this": {
+    "DEFAULT": "ðɪs",
+    "None": "ðˈɪs"
+  },
+  "us_gold:those": {
+    "DEFAULT": "ðoʊz",
+    "None": "ðˈoʊz"
+  },
+  "us_gold:through": {
+    "DEFAULT": "θɹu",
+    "None": "θɹˈu"
+  },
+  "us_gold:torment": {
+    "DEFAULT": "tˈɔɹmˌɛnt",
+    "VERB": "tɔɹmˈɛnt"
+  },
+  "us_gold:torments": {
+    "DEFAULT": "tˈɔɹmˌɛnts",
+    "VERB": "tɔɹmˈɛnts"
+  },
+  "us_gold:transform": {
+    "DEFAULT": "tɹænsfˈɔɹm",
+    "NOUN": "tɹˈænsfˌɔɹm"
+  },
+  "us_gold:transforms": {
+    "DEFAULT": "tɹænsfˈɔɹmz",
+    "NOUN": "tɹˈænsfˌɔɹmz"
+  },
+  "us_gold:transplant": {
+    "DEFAULT": "tɹænsplˈænt",
+    "NOUN": "tɹˈænsplˌænt"
+  },
+  "us_gold:transplants": {
+    "DEFAULT": "tɹænsplˈænts",
+    "NOUN": "tɹˈænsplˌænts"
+  },
+  "us_gold:transport": {
+    "DEFAULT": "tɹˈænspˌɔɹt",
+    "VERB": "tɹænspˈɔɹt"
+  },
+  "us_gold:transports": {
+    "DEFAULT": "tɹˈænspˌɔɹts",
+    "VERB": "tɹænspˈɔɹts"
+  },
+  "us_gold:trifurcate": {
+    "ADJ": "tɹaɪfˈɜɹkət",
+    "DEFAULT": "tɹˈaɪfəɹkˌeɪt"
+  },
+  "us_gold:triplicate": {
+    "DEFAULT": "tɹˈɪpləkət",
+    "VERB": "tɹˈɪpləkˌeɪt"
+  },
+  "us_gold:triplicates": {
+    "DEFAULT": "tɹˈɪpləkəts",
+    "VERB": "tɹˈɪpləkˌeɪts"
+  },
+  "us_gold:underbid": {
+    "DEFAULT": "ˌʌndəɹbˈɪd",
+    "NOUN": "ˈʌndəɹbˌɪd"
+  },
+  "us_gold:underbids": {
+    "DEFAULT": "ˌʌndəɹbˈɪdz",
+    "NOUN": "ˈʌndəɹbˌɪdz"
+  },
+  "us_gold:undercharge": {
+    "DEFAULT": "ˌʌndəɹtʃˈɑɹdʒ",
+    "NOUN": "ˈʌndəɹtʃˌɑɹdʒ"
+  },
+  "us_gold:undercharges": {
+    "DEFAULT": "ˌʌndəɹtʃˈɑɹdʒɪz",
+    "NOUN": "ˈʌndəɹtʃˌɑɹdʒɪz"
+  },
+  "us_gold:undercount": {
+    "DEFAULT": "ˌʌndəɹkˈaʊnt",
+    "NOUN": "ˈʌndəɹkˌaʊnt"
+  },
+  "us_gold:undercounts": {
+    "DEFAULT": "ˌʌndəɹkˈaʊnts",
+    "NOUN": "ˈʌndəɹkˌaʊnts"
+  },
+  "us_gold:undercut": {
+    "DEFAULT": "ˌʌndəɹkˈʌt",
+    "NOUN": "ˈʌndəɹkˌʌt"
+  },
+  "us_gold:undercuts": {
+    "DEFAULT": "ˌʌndəɹkˈʌts",
+    "NOUN": "ˈʌndəɹkˌʌts"
+  },
+  "us_gold:underestimate": {
+    "DEFAULT": "ˌʌndəɹˈɛstəmˌeɪt",
+    "NOUN": "ˌʌndəɹˈɛstəmət"
+  },
+  "us_gold:underestimates": {
+    "DEFAULT": "ˌʌndəɹˈɛstəmˌeɪts",
+    "NOUN": "ˌʌndəɹˈɛstəməts"
+  },
+  "us_gold:underground": {
+    "ADV": "ˌʌndəɹɡɹˈaʊnd",
+    "DEFAULT": "ˈʌndəɹɡɹˌaʊnd"
+  },
+  "us_gold:underlay": {
+    "DEFAULT": "ˌʌndəɹlˈeɪ",
+    "NOUN": "ˈʌndəɹlˌeɪ"
+  },
+  "us_gold:underlays": {
+    "DEFAULT": "ˌʌndəɹlˈeɪz",
+    "NOUN": "ˈʌndəɹlˌeɪz"
+  },
+  "us_gold:underset": {
+    "DEFAULT": "ˌʌndəɹsˈɛt",
+    "NOUN": "ˈʌndəɹsˌɛt"
+  },
+  "us_gold:undersets": {
+    "DEFAULT": "ˌʌndəɹsˈɛts",
+    "NOUN": "ˈʌndəɹsˌɛts"
+  },
+  "us_gold:undershoot": {
+    "DEFAULT": "ˌʌndəɹʃˈut",
+    "NOUN": "ˈʌndəɹʃˌut"
+  },
+  "us_gold:undershoots": {
+    "DEFAULT": "ˌʌndəɹʃˈuts",
+    "NOUN": "ˈʌndəɹʃˌuts"
+  },
+  "us_gold:underspend": {
+    "DEFAULT": "ˌʌndəɹspˈɛnd",
+    "NOUN": "ˈʌndəɹspˌɛnd"
+  },
+  "us_gold:underspends": {
+    "DEFAULT": "ˌʌndəɹspˈɛndz",
+    "NOUN": "ˈʌndəɹspˌɛndz"
+  },
+  "us_gold:undertaking": {
+    "DEFAULT": "ˈʌndəɹtˌeɪkɪŋ",
+    "VERB": "ˌʌndəɹtˈeɪkɪŋ"
+  },
+  "us_gold:underuse": {
+    "DEFAULT": "ˌʌndəɹjˈuz",
+    "NOUN": "ˌʌndəɹjˈus"
+  },
+  "us_gold:underuses": {
+    "DEFAULT": "ˌʌndəɹjˈuzɪz",
+    "NOUN": "ˌʌndəɹjˈusɪz"
+  },
+  "us_gold:undulate": {
+    "ADJ": "ˈʌndʒələt",
+    "DEFAULT": "ˈʌndʒəlˌeɪt"
+  },
+  "us_gold:unlearned": {
+    "ADJ": "ˌʌnlˈɜɹnɪd",
+    "DEFAULT": "ˌʌnlˈɜɹnd"
+  },
+  "us_gold:unpeople": {
+    "DEFAULT": "ˌʌnpˈipəl",
+    "NOUN": "ˈʌnpˌipəl"
+  },
+  "us_gold:unpeoples": {
+    "DEFAULT": "ˌʌnpˈipəlz",
+    "NOUN": "ˈʌnpˌipəlz"
+  },
+  "us_gold:unstick": {
+    "DEFAULT": "ˌʌnstˈɪk",
+    "NOUN": "ˈʌnstˌɪk"
+  },
+  "us_gold:unsticks": {
+    "DEFAULT": "ˌʌnstˈɪks",
+    "NOUN": "ˈʌnstˌɪks"
+  },
+  "us_gold:uphill": {
+    "ADV": "ˌʌphˈɪl",
+    "DEFAULT": "ˈʌphˌɪl"
+  },
+  "us_gold:uplift": {
+    "DEFAULT": "ˌʌplˈɪft",
+    "NOUN": "ˈʌplˌɪft"
+  },
+  "us_gold:uplifts": {
+    "DEFAULT": "ˌʌplˈɪfts",
+    "NOUN": "ˈʌplˌɪfts"
+  },
+  "us_gold:upset": {
+    "DEFAULT": "ˌʌpsˈɛt",
+    "NOUN": "ˈʌpsˌɛt"
+  },
+  "us_gold:upsets": {
+    "DEFAULT": "ˌʌpsˈɛts",
+    "NOUN": "ˈʌpsˌɛts"
+  },
+  "us_gold:upsetting": {
+    "DEFAULT": "əpsˈɛɾɪŋ",
+    "VERB": "ˈʌpsˌɛɾɪŋ"
+  },
+  "us_gold:uptown": {
+    "DEFAULT": "ˌʌptˈaʊn",
+    "NOUN": "ˈʌptaʊn"
+  },
+  "us_gold:upturn": {
+    "DEFAULT": "ˈʌptˌɜɹn",
+    "VERB": "ˌʌptˈɜɹn"
+  },
+  "us_gold:upturns": {
+    "DEFAULT": "ˈʌptˌɜɹnz",
+    "VERB": "ˌʌptˈɜɹnz"
+  },
+  "us_gold:use": {
+    "DEFAULT": "jˈuz",
+    "NOUN": "jˈus"
+  },
+  "us_gold:used": {
+    "DEFAULT": "jˈuzd",
+    "VBD": "jˈust"
+  },
+  "us_gold:uses": {
+    "DEFAULT": "jˈuzɪz",
+    "NOUN": "jˈusɪz"
+  },
+  "us_gold:warehouse": {
+    "DEFAULT": "wˈɛɹhˌaʊs",
+    "VERB": "wˈɛɹhˌaʊz"
+  },
+  "us_gold:warehouses": {
+    "DEFAULT": "wˈɛɹhˌaʊsɪz",
+    "VERB": "wˈɛɹhˌaʊzɪz"
+  },
+  "us_gold:will": {
+    "DEFAULT": "wɪl",
+    "None": "wˈɪl"
+  },
+  "us_gold:wind": {
+    "DEFAULT": "wˈɪnd",
+    "VERB": "wˈaɪnd"
+  },
+  "us_gold:winds": {
+    "DEFAULT": "wˈɪndz",
+    "VERB": "wˈaɪndz"
+  },
+  "us_gold:won't": {
+    "DEFAULT": "woʊnt",
+    "None": "wˈoʊnt"
+  },
+  "us_gold:would": {
+    "DEFAULT": "wʊd",
+    "None": "wˈʊd"
+  },
+  "us_gold:wouldst": {
+    "DEFAULT": "wʊdst",
+    "None": "wˈʊdst"
+  },
+  "us_gold:wound": {
+    "DEFAULT": "wˈund",
+    "VBD": "wˈaʊnd",
+    "VBN": "wˈaʊnd",
+    "VBP": "wˈaʊnd"
+  },
+  "us_gold:ye": {
+    "DEFAULT": "ji",
+    "None": "jˈi"
+  },
+  "us_gold:yer": {
+    "DEFAULT": "jɜɹ",
+    "None": "jˈɜɹ"
+  }
+}

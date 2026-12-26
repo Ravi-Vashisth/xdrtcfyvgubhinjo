@@ -217,6 +217,8 @@ object SessionTraceLogger {
     rtf: Float?,
     cacheStatus: String,
     event: String = "synth",
+    peak: Float? = null,
+    clipped: Int? = null,
   ) {
     if (!isEnabled) return
     enqueueLine(
@@ -232,6 +234,8 @@ object SessionTraceLogger {
       "synthMs" to synthMs,
       "audioMs" to audioMs,
       "rtf" to (rtf?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "-"),
+      "peak" to peak?.let { String.format(Locale.ROOT, "%.2f", it) },
+      "clipped" to clipped,
       "cache" to cacheStatus,
       "dropped" to droppedChars.ifEmpty { "none" },
       "raw" to preview(rawText, MAX_TTS_TEXT_CHARS),

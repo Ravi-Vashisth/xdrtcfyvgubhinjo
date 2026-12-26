@@ -9,6 +9,13 @@ enum class KokoroVoiceGroup(val label: String, val badge: String? = null) {
   OTHER("Other Languages"),
 }
 
+enum class CuratedVoiceSection(val label: String, val badge: String? = null) {
+  FEATURED("Featured"),
+  MORE_ENGLISH("More English"),
+  BLENDS("Signature Blends"),
+  HINDI("Hindi", badge = "Beta quality"),
+}
+
 data class KokoroVoiceMeta(
   val speakerId: Int,
   val key: String,
@@ -17,6 +24,7 @@ data class KokoroVoiceMeta(
   val gender: String,
   val group: KokoroVoiceGroup,
   val isBeta: Boolean = false,
+  val subtitle: String? = null,
 ) {
   val shortLabel: String get() = "$name ($accent ${if (gender.startsWith("F")) "F" else "M"})"
 }
@@ -37,7 +45,15 @@ object KokoroVoiceCatalog {
       KokoroVoiceMeta(3, "af_heart", "Heart", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(4, "af_jessica", "Jessica", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(5, "af_kore", "Kore", "US", "Female", KokoroVoiceGroup.US_FEMALE),
-      KokoroVoiceMeta(6, "af_nicole", "Nicole", "US", "Female", KokoroVoiceGroup.US_FEMALE),
+      KokoroVoiceMeta(
+        6,
+        "af_nicole",
+        "Nicole",
+        "US",
+        "Female",
+        KokoroVoiceGroup.US_FEMALE,
+        subtitle = "Bedtime / Soft Whisper",
+      ),
       KokoroVoiceMeta(7, "af_nova", "Nova", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(8, "af_river", "River", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(9, "af_sarah", "Sarah", "US", "Female", KokoroVoiceGroup.US_FEMALE),
@@ -96,7 +112,15 @@ object KokoroVoiceCatalog {
     listOf(
       KokoroVoiceMeta(0, "af_heart", "Heart", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(1, "af_bella", "Bella", "US", "Female", KokoroVoiceGroup.US_FEMALE),
-      KokoroVoiceMeta(2, "af_nicole", "Nicole", "US", "Female", KokoroVoiceGroup.US_FEMALE),
+      KokoroVoiceMeta(
+        2,
+        "af_nicole",
+        "Nicole",
+        "US",
+        "Female",
+        KokoroVoiceGroup.US_FEMALE,
+        subtitle = "Bedtime / Soft Whisper",
+      ),
       KokoroVoiceMeta(3, "af_sarah", "Sarah", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(4, "af_sky", "Sky", "US", "Female", KokoroVoiceGroup.US_FEMALE),
       KokoroVoiceMeta(5, "am_adam", "Adam", "US", "Male", KokoroVoiceGroup.US_MALE),
@@ -129,8 +153,162 @@ object KokoroVoiceCatalog {
     return V1_VOICES.filter { it.speakerId < numSpeakers }
   }
 
-  val HIDDEN_VOICE_KEYS: Set<String> = setOf("am_adam")
+  /** Featured Top 6 English voices shown first in the picker. */
+  val CURATED_FEATURED_KEYS: List<String> =
+    listOf("af_heart", "af_bella", "bf_emma", "am_michael", "am_fenrir", "bm_george")
+
+  /** Secondary 6 English voices (including Nicole labeled "Bedtime / Soft Whisper"). */
+  val CURATED_SECONDARY_KEYS: List<String> =
+    listOf("af_sarah", "af_kore", "af_aoede", "af_nicole", "am_puck", "bm_fable")
+
+  /** Curated Hindi voices (all marked Beta quality). */
+  val CURATED_HINDI_KEYS: List<String> =
+    listOf("hf_alpha", "hf_beta", "hm_omega", "hm_psi")
+
+  /** Zero-disk-cost weighted style vector blends matching `folio_books/v1/voice_catalog.json`. */
+  val SIGNATURE_BLENDS: List<com.example.engine.speech.contract.VoiceProfile> =
+    listOf(
+      com.example.engine.speech.contract.VoiceProfile(
+        id = "blend_warm_studio",
+        displayName = "Warm Studio",
+        language = "en-US",
+        gender = "Female",
+        components =
+          listOf(
+            com.example.engine.speech.contract.VoiceBlendComponent("af_heart", 0.60f),
+            com.example.engine.speech.contract.VoiceBlendComponent("af_bella", 0.40f),
+          ),
+        subtitle = "Balanced studio warmth",
+      ),
+      com.example.engine.speech.contract.VoiceProfile(
+        id = "blend_classic_doc",
+        displayName = "Classic Documentary",
+        language = "en-US",
+        gender = "Male",
+        components =
+          listOf(
+            com.example.engine.speech.contract.VoiceBlendComponent("am_michael", 0.70f),
+            com.example.engine.speech.contract.VoiceBlendComponent("bm_george", 0.30f),
+          ),
+        subtitle = "Steady US + UK narration",
+      ),
+      com.example.engine.speech.contract.VoiceProfile(
+        id = "blend_calm_study",
+        displayName = "Calm Study",
+        language = "en-US",
+        gender = "Female",
+        components =
+          listOf(
+            com.example.engine.speech.contract.VoiceBlendComponent("af_sarah", 0.65f),
+            com.example.engine.speech.contract.VoiceBlendComponent("bf_emma", 0.35f),
+          ),
+        subtitle = "Clear focus tone",
+      ),
+      com.example.engine.speech.contract.VoiceProfile(
+        id = "blend_evening_fiction",
+        displayName = "Evening Fiction",
+        language = "en-US",
+        gender = "Female",
+        components =
+          listOf(
+            com.example.engine.speech.contract.VoiceBlendComponent("af_bella", 0.55f),
+            com.example.engine.speech.contract.VoiceBlendComponent("bf_emma", 0.45f),
+          ),
+        subtitle = "Soft transatlantic pacing",
+      ),
+      com.example.engine.speech.contract.VoiceProfile(
+        id = "blend_hinglish_smooth",
+        displayName = "Hinglish Smooth",
+        language = "hi-en",
+        gender = "Female",
+        components =
+          listOf(
+            com.example.engine.speech.contract.VoiceBlendComponent("hf_beta", 0.60f),
+            com.example.engine.speech.contract.VoiceBlendComponent("af_sarah", 0.40f),
+          ),
+        isBeta = true,
+        subtitle = "Smooth bilingual blend",
+      ),
+    )
+
+  /**
+   * Hidden from UI pickers (D/D-/F+ voices, `am_santa`, `am_adam`, redundant C/C- voices).
+   * Preserved intact inside `voices.bin` for hash stability and future V1.1 unlocks.
+   */
+  val HIDDEN_VOICE_KEYS: Set<String> =
+    setOf(
+      "af_alloy",
+      "af_jessica",
+      "af_nova",
+      "af_river",
+      "af_sky",
+      "am_adam",
+      "am_echo",
+      "am_eric",
+      "am_liam",
+      "am_onyx",
+      "am_santa",
+      "bf_alice",
+      "bf_isabella",
+      "bf_lily",
+      "bm_daniel",
+      "bm_lewis",
+    )
+
   private const val LEGACY_ADAM_FALLBACK_KEY = "am_michael"
+  private val LEGACY_FALLBACK_MAP: Map<String, String> =
+    mapOf(
+      "am_adam" to LEGACY_ADAM_FALLBACK_KEY,
+      "am_santa" to LEGACY_ADAM_FALLBACK_KEY,
+    )
+
+  /**
+   * Returns curated single-voice sections respecting available speaker count in `voices.bin`.
+   */
+  fun curatedSingleVoices(
+    numSpeakers: Int,
+    keys: List<String>,
+  ): List<KokoroVoiceMeta> =
+    keys.mapNotNull { key -> voiceByKey(key, numSpeakers) }
+
+  /**
+   * Returns curated Signature Blends whose component voices all exist in the active `voices.bin`.
+   */
+  fun availableSignatureBlends(numSpeakers: Int): List<com.example.engine.speech.contract.VoiceProfile> =
+    SIGNATURE_BLENDS.filter { blend ->
+      blend.components.all { comp -> voiceByKey(comp.voiceKey, numSpeakers) != null }
+    }
+
+  fun blendByKey(key: String?): com.example.engine.speech.contract.VoiceProfile? =
+    if (key.isNullOrBlank()) null else SIGNATURE_BLENDS.firstOrNull { it.id == key }
+
+  /**
+   * Resolves a Signature Blend key to `(speakerId, weight)` pairs against [numSpeakers].
+   * Returns `null` if [blendKey] is unknown or any component voice is unavailable.
+   */
+  fun resolveBlendComponents(
+    blendKey: String?,
+    numSpeakers: Int,
+  ): List<Pair<Int, Float>>? {
+    val profile = blendByKey(blendKey) ?: return null
+    val resolved = ArrayList<Pair<Int, Float>>(profile.components.size)
+    for (comp in profile.components) {
+      val meta = voiceByKey(comp.voiceKey, numSpeakers) ?: return null
+      if (!comp.weight.isFinite() || comp.weight <= 0f) return null
+      resolved.add(meta.speakerId to comp.weight)
+    }
+    return resolved.takeIf { it.size >= 2 }
+  }
+
+  /**
+   * Resolves the safe fallback primary speaker ID for [blendKey] (or `af_heart` if unknown).
+   */
+  fun primarySpeakerIdForBlend(blendKey: String?, numSpeakers: Int): Int {
+    val firstKey = blendByKey(blendKey)?.components?.firstOrNull()?.voiceKey
+    val firstMeta = firstKey?.let { voiceByKey(it, numSpeakers) }
+    if (firstMeta != null) return firstMeta.speakerId
+    return if (numSpeakers in 1..V019_VOICES.size) 0 else DEFAULT_ENGLISH_SPEAKER_ID
+  }
 
   fun groupedVoices(
     numSpeakers: Int,
@@ -151,14 +329,33 @@ object KokoroVoiceCatalog {
   fun safeSelectableSpeakerId(speakerId: Int, numSpeakers: Int): Int {
     val voice = voiceFor(speakerId, numSpeakers)
     if (voice != null && voice.key in HIDDEN_VOICE_KEYS) {
-      val fallback = voiceByKey(LEGACY_ADAM_FALLBACK_KEY, numSpeakers)
-      if (fallback != null) return fallback.speakerId
+      val mappedKey = LEGACY_FALLBACK_MAP[voice.key]
+      if (mappedKey != null) {
+        val fallback = voiceByKey(mappedKey, numSpeakers)
+        if (fallback != null) return fallback.speakerId
+      }
+      return if (numSpeakers in 1..V019_VOICES.size) 0 else DEFAULT_ENGLISH_SPEAKER_ID
     }
     return if (voice == null || voice.group == KokoroVoiceGroup.OTHER) {
       if (numSpeakers in 1..V019_VOICES.size) 0 else DEFAULT_ENGLISH_SPEAKER_ID
     } else {
       voice.speakerId
     }
+  }
+
+  fun safeSelectableVoiceKey(voiceKey: String?, numSpeakers: Int): String {
+    val clean = voiceKey?.trim().orEmpty()
+    if (clean.isEmpty()) return "af_heart"
+    if (blendByKey(clean) != null && availableSignatureBlends(numSpeakers).any { it.id == clean }) {
+      return clean
+    }
+    val mapped = LEGACY_FALLBACK_MAP[clean]
+    if (mapped != null && voiceByKey(mapped, numSpeakers) != null) return mapped
+    val found = voiceByKey(clean, numSpeakers)
+    if (found != null && found.key !in HIDDEN_VOICE_KEYS && found.group != KokoroVoiceGroup.OTHER) {
+      return found.key
+    }
+    return "af_heart"
   }
 
   fun voiceFor(speakerId: Int, numSpeakers: Int): KokoroVoiceMeta? {

@@ -20,6 +20,11 @@ import java.io.Closeable
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -73,6 +78,9 @@ class VoiceEngineRouter(
 
   @Volatile
   var mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE
+
+  @Volatile
+  var activeBlendKey: String? = null
 
   @Volatile
   var customPronunciationRules: List<SpokenTextNormalizer.PronunciationRule> = emptyList()
@@ -531,6 +539,7 @@ class VoiceEngineRouter(
     speakerId: Int,
     targetFile: File,
     forceKokoro: Boolean = false,
+    blendKeyOverride: String? = null,
   ): File? = withContext(Dispatchers.IO) {
     val prepared = prepareForSynthesis(sampleText)
     if (prepared.isEmpty()) return@withContext null
@@ -558,6 +567,7 @@ class VoiceEngineRouter(
           genderHint = CastGenderHint.NEUTRAL,
           postPauseMsOverride = 120L,
           forceKokoroHindi = forceKokoro,
+          blendKeyOverride = blendKeyOverride,
           sessionId = 0L,
           isSessionActive = { true },
         )
@@ -632,16 +642,66 @@ class VoiceEngineRouter(
     sampleRate: Int,
     index: Int,
     forceKokoroHindi: Boolean,
+    blendKeyOverride: String? = null,
     sessionId: Long,
     isSessionActive: (Long) -> Boolean,
   ): List<AudioDspProcessor.PcmSegment> {
     if (!isSessionActive(sessionId)) return emptyList()
-    if (!HindiDevanagariG2p.containsDevanagari(text)) {
+    val effectiveBlendKey = blendKeyOverride ?: activeBlendKey
+    val hasDevanagari = HindiDevanagariG2p.containsDevanagari(text)
+
+    // Explicit blend preview (including Hindi/Hinglish blend) routes directly through VoiceStyleBlender.
+    if (blendKeyOverride != null) {
+      val blendComponents =
+        KokoroVoiceCatalog.resolveBlendComponents(blendKeyOverride, ttsWrapper.numSpeakers)
+      if (blendComponents != null) {
+        val blendPcm =
+          ttsWrapper.synthesizePcmWithBlend(
+            text = text,
+            languageHint = if (hasDevanagari) "hi" else "en",
+            components = blendComponents,
+            speed = KokoroOrtEngine.KOKORO_SPEED,
+            traceBlendKey = blendKeyOverride,
+            traceChunkIndex = index,
+            traceRawText = rawText,
+          )
+        if (blendPcm != null && blendPcm.isNotEmpty()) {
+          return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
+        }
+      }
+    }
+
+    if (!hasDevanagari) {
+      if (effectiveBlendKey != null) {
+        val blendComponents =
+          KokoroVoiceCatalog.resolveBlendComponents(effectiveBlendKey, ttsWrapper.numSpeakers)
+        if (blendComponents != null) {
+          val blendPcm =
+            ttsWrapper.synthesizePcmWithBlend(
+              text = text,
+              languageHint = "en",
+              components = blendComponents,
+              speed = KokoroOrtEngine.KOKORO_SPEED,
+              traceBlendKey = effectiveBlendKey,
+              traceChunkIndex = index,
+              traceRawText = rawText,
+            )
+          if (blendPcm != null && blendPcm.isNotEmpty()) {
+            return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
+          }
+        }
+      }
+      val safeFallbackSid =
+        if (effectiveBlendKey != null) {
+          KokoroVoiceCatalog.primarySpeakerIdForBlend(effectiveBlendKey, ttsWrapper.numSpeakers)
+        } else {
+          speakerId
+        }
       val pcm =
         ttsWrapper.synthesizePcm(
           text,
           speed = 1.0f,
-          speakerId = speakerId,
+          speakerId = safeFallbackSid,
           traceChunkIndex = index,
           traceRawText = rawText,
         ) ?: return emptyList()
@@ -913,24 +973,53 @@ class VoiceEngineRouter(
     return trimmed.map { seg ->
       val pcm = seg.pcm
       if (pcm.isEmpty()) return@map seg
-      var sumSq = 0.0
+      var sum = 0.0
       for (s in pcm) {
-        val d = s.toDouble()
-        sumSq += d * d
+        sum += s.toDouble()
       }
-      val segRms = kotlin.math.sqrt(sumSq / pcm.size)
-      val gain =
+      val mean = sum / pcm.size
+      val dcOffset =
+        if (abs(mean) / 32768.0 >= AudioDspProcessor.DC_OFFSET_THRESHOLD) mean else 0.0
+
+      var sumSq = 0.0
+      var peakAbs = 0.0
+      for (s in pcm) {
+        val d = s.toDouble() - dcOffset
+        sumSq += d * d
+        val a = abs(d)
+        if (a > peakAbs) peakAbs = a
+      }
+      val segRms = sqrt(sumSq / pcm.size)
+      val rawGain =
         if (segRms > 50.0) (targetRms / segRms).toFloat().coerceIn(0.45f, 2.2f) else 1.0f
+      // Peak-safe headroom cap: never push loud waveform peaks above MAX_PEAK (-1.5 dBFS).
+      val peakNorm = (peakAbs / 32767.0).toFloat()
+      val gain =
+        if (peakNorm > 0f && rawGain * peakNorm > AudioDspProcessor.MAX_PEAK) {
+          AudioDspProcessor.MAX_PEAK / peakNorm
+        } else {
+          rawGain
+        }
       val out = ShortArray(pcm.size)
       val edgeFade = minOf(fadeSamples, pcm.size / 2)
       for (i in pcm.indices) {
         var fade = 1.0f
         if (edgeFade > 0) {
-          if (i < edgeFade) fade = i.toFloat() / edgeFade.toFloat()
-          else if (i >= pcm.size - edgeFade) fade = (pcm.size - 1 - i).toFloat() / edgeFade.toFloat()
+          if (i < edgeFade) {
+            val t = i.toDouble() / edgeFade.toDouble()
+            fade = (0.5 * (1.0 - cos(PI * t))).toFloat()
+          } else if (i >= pcm.size - edgeFade) {
+            val t = (pcm.size - 1 - i).toDouble() / edgeFade.toDouble()
+            fade = (0.5 * (1.0 - cos(PI * t))).toFloat()
+          }
         }
-        val scaled = pcm[i] * gain * fade
-        out[i] = scaled.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+        val centered = (pcm[i].toDouble() - dcOffset).toFloat()
+        val scaled = centered * gain * fade
+        out[i] =
+          scaled
+            .roundToInt()
+            .coerceIn(-AudioDspProcessor.MAX_PEAK_SHORT, AudioDspProcessor.MAX_PEAK_SHORT)
+            .toShort()
       }
       AudioDspProcessor.PcmSegment(pcm = out, pauseBeforeMs = seg.pauseBeforeMs)
     }
@@ -947,11 +1036,15 @@ class VoiceEngineRouter(
     genderHint: CastGenderHint,
     postPauseMsOverride: Long?,
     forceKokoroHindi: Boolean,
+    blendKeyOverride: String? = null,
     sessionId: Long,
     isSessionActive: (Long) -> Boolean,
   ): File? {
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(preparedText)
-    val useSystemHindi = hasDevanagari && !shouldUseKokoroForHindi(forceKokoroHindi = forceKokoroHindi)
+    val useSystemHindi =
+      blendKeyOverride == null &&
+        hasDevanagari &&
+        !shouldUseKokoroForHindi(forceKokoroHindi = forceKokoroHindi)
     if (hasDevanagari && !useSystemHindi && !ttsWrapper.supportsHindiKokoro) {
       return null
     }
@@ -966,6 +1059,7 @@ class VoiceEngineRouter(
           sampleRate = sampleRate,
           index = index,
           forceKokoroHindi = forceKokoroHindi,
+          blendKeyOverride = blendKeyOverride,
           sessionId = sessionId,
           isSessionActive = isSessionActive,
         )
@@ -1245,30 +1339,47 @@ class VoiceEngineRouter(
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
     const val KOKORO_HINDI_PAIRED_SPEED = 1.12f
     const val SUB_SPAN_SILENCE_MARGIN_MS = 50
-    const val SUB_SPAN_SILENCE_THRESHOLD = 180
+    const val SUB_SPAN_SILENCE_THRESHOLD = 96 // ~-50.7 dBFS so unvoiced s/sh/f/k/t tails survive
+    const val SUB_SPAN_TRIM_FADE_MS = 7
 
     /**
      * Trims excessive leading/trailing near-silence on synthesized sub-spans while preserving
-     * a soft [marginMs] edge margin (~50 ms). Returns [pcm] unchanged if empty or all-silent.
+     * a soft [marginMs] edge margin (~50 ms) and applying a smooth raised-cosine fade (~7 ms)
+     * at the cut edges to prevent step clicks. Returns [pcm] unchanged if empty or all-silent.
      */
     internal fun trimSubSpanSilence(
       pcm: ShortArray,
       sampleRate: Int,
       marginMs: Int = SUB_SPAN_SILENCE_MARGIN_MS,
       threshold: Int = SUB_SPAN_SILENCE_THRESHOLD,
+      fadeMs: Int = SUB_SPAN_TRIM_FADE_MS,
     ): ShortArray {
       if (pcm.isEmpty()) return pcm
       val safeRate = sampleRate.coerceAtLeast(8000)
       val marginSamples = (safeRate * marginMs.coerceAtLeast(0)) / 1000
       val safeThreshold = threshold.coerceAtLeast(1)
       var first = 0
-      while (first < pcm.size && kotlin.math.abs(pcm[first].toInt()) < safeThreshold) first++
+      while (first < pcm.size && abs(pcm[first].toInt()) < safeThreshold) first++
       var last = pcm.size - 1
-      while (last > first && kotlin.math.abs(pcm[last].toInt()) < safeThreshold) last--
+      while (last > first && abs(pcm[last].toInt()) < safeThreshold) last--
       if (first >= last) return pcm
       val start = (first - marginSamples).coerceAtLeast(0)
       val end = (last + marginSamples + 1).coerceAtMost(pcm.size)
-      return if (start == 0 && end == pcm.size) pcm else pcm.copyOfRange(start, end)
+      val wasTrimmed = start != 0 || end != pcm.size
+      val needsEdgeFade = wasTrimmed || abs(pcm[start].toInt()) > 16 || abs(pcm[end - 1].toInt()) > 16
+      if (!needsEdgeFade) return pcm
+      val out = pcm.copyOfRange(start, end)
+      val fadeSamples = minOf((safeRate * fadeMs.coerceAtLeast(0)) / 1000, out.size / 2)
+      if (fadeSamples > 0) {
+        val lastIdx = out.size - 1
+        for (i in 0 until fadeSamples) {
+          val t = i.toDouble() / fadeSamples.toDouble()
+          val gain = 0.5 * (1.0 - cos(PI * t))
+          out[i] = (out[i] * gain).roundToInt().toShort()
+          out[lastIdx - i] = (out[lastIdx - i] * gain).roundToInt().toShort()
+        }
+      }
+      return out
     }
 
     private val markdownHeadingPrefixRegex = Regex("""^\s{0,3}#{1,6}\s+""")

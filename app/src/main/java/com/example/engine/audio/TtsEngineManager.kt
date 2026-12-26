@@ -72,6 +72,9 @@ class TtsEngineManager(
   private val _mixedVoiceMode = MutableStateFlow(MixedVoiceMode.SEPARATE)
   val mixedVoiceMode: StateFlow<MixedVoiceMode> = _mixedVoiceMode.asStateFlow()
 
+  private val _activeBlendKey = MutableStateFlow<String?>(null)
+  val activeBlendKey: StateFlow<String?> = _activeBlendKey.asStateFlow()
+
   val systemHindiVoiceStatus: StateFlow<SystemHindiVoiceStatus> = voiceRouter.systemHindiVoiceStatus
 
   val synthesisQueue =
@@ -134,8 +137,9 @@ class TtsEngineManager(
    */
   fun prewarmEngines() {
     voiceRouter.prewarmAndroidTts()
-    if (ttsWrapper.isInitialized) return
     scope.launch(Dispatchers.IO) {
+      val book = com.example.engine.speech.FolioBooksLoader.loadProsodyBook(appContext)
+      ReadingStyleEngine.installProsodyBook(book)
       if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
         ensureKokoroInitialized()
       }
@@ -213,6 +217,26 @@ class TtsEngineManager(
     }
   }
 
+  /**
+   * Sets or clears the active Signature Blend key. Unknown/invalid keys safely normalize to `null`
+   * (falling back to the active single voice or `af_heart`).
+   */
+  fun setActiveBlendKey(
+    blendKey: String?,
+    invalidateQueued: Boolean = true,
+    sessionId: Long? = null,
+  ): String? {
+    val validated =
+      blendKey?.trim()?.takeIf { it.isNotEmpty() && KokoroVoiceCatalog.blendByKey(it) != null }
+    val changed = _activeBlendKey.value != validated || voiceRouter.activeBlendKey != validated
+    _activeBlendKey.value = validated
+    voiceRouter.activeBlendKey = validated
+    if (changed && invalidateQueued) {
+      notifySessionInvalidation(sessionId)
+    }
+    return validated
+  }
+
   fun setPronunciationRules(
     rules: List<SpokenTextNormalizer.PronunciationRule>,
     invalidateQueued: Boolean = true,
@@ -255,6 +279,26 @@ class TtsEngineManager(
       speakerId = speakerId,
       targetFile = previewFile,
       forceKokoro = forceKokoro,
+    )
+  }
+
+  suspend fun synthesizeBlendPreview(
+    blendKey: String,
+    sampleText: String,
+  ): File? {
+    val validated = KokoroVoiceCatalog.blendByKey(blendKey) ?: return null
+    if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
+      ensureKokoroInitialized()
+    }
+    val safeName = validated.id.replace(Regex("[^a-zA-Z0-9_]"), "_")
+    val previewFile = File(appContext.cacheDir, "voice_preview_$safeName.wav")
+    val fallbackSid = KokoroVoiceCatalog.primarySpeakerIdForBlend(validated.id, ttsWrapper.numSpeakers)
+    return voiceRouter.synthesizePreview(
+      sampleText = sampleText,
+      speakerId = fallbackSid,
+      targetFile = previewFile,
+      forceKokoro = true,
+      blendKeyOverride = validated.id,
     )
   }
 

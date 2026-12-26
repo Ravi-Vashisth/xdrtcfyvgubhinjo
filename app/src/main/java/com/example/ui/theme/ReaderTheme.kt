@@ -105,23 +105,24 @@ enum class VoiceEqPreset(
    * center frequency in Hz, clamped cleanly to `[minMb, maxMb]`.
    */
   fun targetBandLevelMb(centerFreqHz: Int, minMb: Short, maxMb: Short): Short {
+    // Max boost capped at +150 mB (+1.5 dB) to fit cleanly inside the -1.5 dBFS PCM headroom.
     val rawMb =
       when (this) {
         NATURAL -> 0
         WARM ->
           when {
-            centerFreqHz <= 250 -> 250
-            centerFreqHz <= 600 -> 120
+            centerFreqHz <= 250 -> 120
+            centerFreqHz <= 600 -> 60
             centerFreqHz <= 2_000 -> 0
-            centerFreqHz <= 5_000 -> -80
-            else -> -180
+            centerFreqHz <= 5_000 -> -140
+            else -> -280
           }
         CLEAR_VOICE ->
           when {
-            centerFreqHz <= 180 -> -180
-            centerFreqHz <= 600 -> -40
-            centerFreqHz <= 3_500 -> 280
-            else -> 140
+            centerFreqHz <= 180 -> -260
+            centerFreqHz <= 600 -> -100
+            centerFreqHz <= 3_500 -> 150
+            else -> 40
           }
       }
     return rawMb.coerceIn(minMb.toInt(), maxMb.toInt()).toShort()

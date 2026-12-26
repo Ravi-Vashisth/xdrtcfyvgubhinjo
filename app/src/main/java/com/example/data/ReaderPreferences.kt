@@ -70,6 +70,7 @@ data class ReaderPrefs(
   val defaultReadingStyle: String = DEFAULT_READING_STYLE,
   val hindiVoiceEngine: HindiVoiceEngine = HindiVoiceEngine.SYSTEM_HI_IN,
   val mixedVoiceMode: MixedVoiceMode = MixedVoiceMode.SEPARATE,
+  val activeBlendKey: String? = null,
   val fontFamily: ReaderFontFamily = ReaderFontFamily.SANS,
   val keepScreenOn: Boolean = false,
   val readerMargin: ReaderMargin = ReaderMargin.NORMAL,
@@ -131,6 +132,7 @@ class ReaderPreferences(context: Context) {
           defaultReadingStyle = prefs[KEY_DEFAULT_READING_STYLE] ?: ReaderPrefs.DEFAULT_READING_STYLE,
           hindiVoiceEngine = HindiVoiceEngine.fromStorageKey(prefs[KEY_HINDI_VOICE_ENGINE]),
           mixedVoiceMode = MixedVoiceMode.fromStorageKey(prefs[KEY_MIXED_VOICE_MODE]),
+          activeBlendKey = prefs[KEY_ACTIVE_BLEND_KEY]?.trim()?.takeIf { it.isNotEmpty() },
           fontFamily = ReaderFontFamily.fromStorageKey(prefs[KEY_FONT_FAMILY]),
           keepScreenOn = prefs[KEY_KEEP_SCREEN_ON] ?: false,
           readerMargin = ReaderMargin.fromStorageKey(prefs[KEY_READER_MARGIN]),
@@ -186,6 +188,17 @@ class ReaderPreferences(context: Context) {
 
   suspend fun setMixedVoiceMode(mode: MixedVoiceMode) {
     dataStore.edit { prefs -> prefs[KEY_MIXED_VOICE_MODE] = mode.storageKey }
+  }
+
+  suspend fun setActiveBlendKey(blendKey: String?) {
+    val clean = blendKey?.trim()?.takeIf { it.isNotEmpty() }
+    dataStore.edit { prefs ->
+      if (clean == null) {
+        prefs.remove(KEY_ACTIVE_BLEND_KEY)
+      } else {
+        prefs[KEY_ACTIVE_BLEND_KEY] = clean
+      }
+    }
   }
 
   suspend fun setFontFamily(fontFamily: ReaderFontFamily) {
@@ -373,6 +386,7 @@ class ReaderPreferences(context: Context) {
     val KEY_DEFAULT_READING_STYLE = stringPreferencesKey("default_reading_style")
     val KEY_HINDI_VOICE_ENGINE = stringPreferencesKey("hindi_voice_engine")
     val KEY_MIXED_VOICE_MODE = stringPreferencesKey("mixed_voice_mode")
+    val KEY_ACTIVE_BLEND_KEY = stringPreferencesKey("active_blend_key")
     val KEY_FONT_FAMILY = stringPreferencesKey("font_family")
     val KEY_KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
     val KEY_READER_MARGIN = stringPreferencesKey("reader_margin")

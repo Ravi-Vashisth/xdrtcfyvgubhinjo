@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "packId": "folio-core-en-hi",
+  "chunking": {
+    "optimalMinTokens": 100,
+    "optimalMaxTokens": 200,
+    "avoidOrphanTrailingWords": true
+  },
+  "moodPauseOffsetMs": {
+    "NEUTRAL": 0,
+    "CALM": 40,
+    "WARM": 15,
+    "SERIOUS": 25,
+    "TENSE": -20,
+    "URGENT": -35,
+    "GENTLE": 50
+  },
+  "styles": {
+    "AUTO": {
+      "label": "Auto",
+      "relativeRate": 1.00,
+      "commaMs": 160,
+      "clauseDashMs": 240,
+      "dialogueTagMs": 130,
+      "sentenceMs": 350,
+      "ellipsisMs": 520,
+      "paragraphMs": 600,
+      "headingMs": 740,
+      "sceneBreakMs": 1020
+    },
+    "NARRATOR": {
+      "label": "Narrator",
+      "relativeRate": 1.00,
+      "commaMs": 160,
+      "clauseDashMs": 240,
+      "dialogueTagMs": 130,
+      "sentenceMs": 350,
+      "ellipsisMs": 520,
+      "paragraphMs": 600,
+      "headingMs": 740,
+      "sceneBreakMs": 1020
+    },
+    "STORYTELLER": {
+      "label": "Storyteller",
+      "relativeRate": 0.96,
+      "commaMs": 175,
+      "clauseDashMs": 260,
+      "dialogueTagMs": 120,
+      "sentenceMs": 380,
+      "ellipsisMs": 570,
+      "paragraphMs": 660,
+      "headingMs": 820,
+      "sceneBreakMs": 1120
+    },
+    "REPORTER": {
+      "label": "Reporter",
+      "relativeRate": 1.05,
+      "commaMs": 140,
+      "clauseDashMs": 220,
+      "dialogueTagMs": 110,
+      "sentenceMs": 320,
+      "ellipsisMs": 480,
+      "paragraphMs": 550,
+      "headingMs": 650,
+      "sceneBreakMs": 900
+    },
+    "STUDY_TUTOR": {
+      "label": "Study Tutor",
+      "relativeRate": 0.93,
+      "commaMs": 180,
+      "clauseDashMs": 270,
+      "dialogueTagMs": 150,
+      "sentenceMs": 400,
+      "ellipsisMs": 560,
+      "paragraphMs": 680,
+      "headingMs": 800,
+      "sceneBreakMs": 1080
+    },
+    "BEDTIME_CALM": {
+      "label": "Bedtime Calm",
+      "relativeRate": 0.90,
+      "commaMs": 190,
+      "clauseDashMs": 280,
+      "dialogueTagMs": 160,
+      "sentenceMs": 420,
+      "ellipsisMs": 600,
+      "paragraphMs": 700,
+      "headingMs": 850,
+      "sceneBreakMs": 1200
+    }
+  }
+}
