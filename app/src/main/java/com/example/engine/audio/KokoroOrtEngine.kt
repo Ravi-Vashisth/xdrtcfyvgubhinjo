@@ -12,6 +12,9 @@ import android.util.Log
 import com.example.SessionTraceLogger
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
+import com.example.engine.speech.LoadedSpeechBooks
+import com.example.engine.speech.contract.IpaLookupLayer
+import com.example.engine.speech.contract.IpaOverrideResolver
 import com.example.engine.text.EnglishOovG2p
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.KokoroTokenizer
@@ -75,6 +78,7 @@ class KokoroOrtEngine(
   private var cachedSampleRate: Int = DEFAULT_SAMPLE_RATE
   private var activeThreads: Int = 0
   private var activeTier: MemoryTier = MemoryTier.NORMAL_RAM
+  @Volatile private var cachedSpeechBooks: LoadedSpeechBooks? = null
   @Volatile private var _lastError: TtsEngineError? = null
 
   override val sampleRateHz: Int
@@ -97,6 +101,13 @@ class KokoroOrtEngine(
 
   val englishLexicon: Map<String, String>
     get() = nativeMutex.withLock { cachedEnglishLexicon }
+
+  val speechBooks: LoadedSpeechBooks?
+    get() = cachedSpeechBooks
+
+  fun setSpeechBooks(books: LoadedSpeechBooks?) {
+    cachedSpeechBooks = books
+  }
 
   val activeNumThreads: Int
     get() = nativeMutex.withLock { activeThreads }
@@ -242,6 +253,7 @@ class KokoroOrtEngine(
     traceStyle: String?,
     traceSpeed: Float?,
     speed: Float = KOKORO_SPEED,
+    userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): FloatArray? {
     if (text.isBlank()) return null
     val isHindi =
@@ -255,6 +267,7 @@ class KokoroOrtEngine(
       val raf = voicesRaf ?: return@withLock null
       if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
 
+      val safeSpeakerId = speakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
       var droppedChars: String? = null
       val droppedCallback: ((String) -> Unit)? =
         if (SessionTraceLogger.isEnabled) {
@@ -272,17 +285,14 @@ class KokoroOrtEngine(
             onDroppedChars = droppedCallback,
           )
         } else {
-          KokoroTokenizer.tokenizeEnglishToChunks(
+          tokenizeEnglishWithBooksLocked(
             text = text,
-            lexicon = cachedEnglishLexicon,
-            tokenToId = tokenToId,
-            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+            speakerId = safeSpeakerId,
+            userCustomLayer = userCustomLayer,
             onDroppedChars = droppedCallback,
           )
         }
       if (chunks.isEmpty()) return@withLock null
-
-      val safeSpeakerId = speakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
       val startNs = System.nanoTime()
       val audio =
         runTokenChunksLocked(
@@ -330,6 +340,7 @@ class KokoroOrtEngine(
     traceRawText: String? = null,
     traceStyle: String? = null,
     traceSpeed: Float? = null,
+    userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): ShortArray? {
     val samples =
       synthesizeInternal(
@@ -341,6 +352,7 @@ class KokoroOrtEngine(
         traceStyle = traceStyle,
         traceSpeed = traceSpeed,
         speed = speed,
+        userCustomLayer = userCustomLayer,
       ) ?: return null
     return floatSamplesToPcm(samples)
   }
@@ -535,6 +547,7 @@ class KokoroOrtEngine(
     languageHint: String,
     components: List<Pair<Int, Float>>,
     speed: Float = KOKORO_SPEED,
+    userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): FloatArray? {
     if (text.isBlank() || components.isEmpty()) return null
     val isHindi =
@@ -548,6 +561,7 @@ class KokoroOrtEngine(
       val raf = voicesRaf ?: return@withLock null
       if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
 
+      val primarySid = components[0].first.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
       val chunks =
         if (isHindi) {
           KokoroTokenizer.tokenizeHindiToChunks(
@@ -557,16 +571,14 @@ class KokoroOrtEngine(
             maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
           )
         } else {
-          KokoroTokenizer.tokenizeEnglishToChunks(
+          tokenizeEnglishWithBooksLocked(
             text = text,
-            lexicon = cachedEnglishLexicon,
-            tokenToId = tokenToId,
-            maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+            speakerId = primarySid,
+            userCustomLayer = userCustomLayer,
+            onDroppedChars = null,
           )
         }
       if (chunks.isEmpty()) return@withLock null
-
-      val primarySid = components[0].first.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
       val parts = ArrayList<FloatArray>(chunks.size)
       for (chunkIds in chunks) {
         val styleOverride =
@@ -625,6 +637,7 @@ class KokoroOrtEngine(
     traceRawText: String? = null,
     traceStyle: String? = null,
     traceSpeed: Float? = null,
+    userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): ShortArray? {
     val startNs = System.nanoTime()
     val samples =
@@ -633,6 +646,7 @@ class KokoroOrtEngine(
         languageHint = languageHint,
         components = components,
         speed = speed,
+        userCustomLayer = userCustomLayer,
       ) ?: return null
     val conv = convertFloatSamplesToPcmWithStats(samples) ?: return null
     logRtf(
@@ -666,6 +680,45 @@ class KokoroOrtEngine(
 
   override fun close() {
     release()
+  }
+
+  private fun tokenizeEnglishWithBooksLocked(
+    text: String,
+    speakerId: Int,
+    userCustomLayer: IpaLookupLayer,
+    onDroppedChars: ((String) -> Unit)?,
+  ): List<LongArray> {
+    val books = cachedSpeechBooks
+    if (books == null || !books.hasAnyLoadedData) {
+      return KokoroTokenizer.tokenizeEnglishToChunks(
+        text = text,
+        lexicon = cachedEnglishLexicon,
+        tokenToId = tokenToId,
+        maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+        onDroppedChars = onDroppedChars,
+      )
+    }
+    val normalized =
+      com.example.engine.text.SpokenTextNormalizer.expandUnexpandedSymbols(
+        rawText = KokoroTokenizer.normalizeForTokenization(text),
+        isHindi = false,
+      )
+    val langTag = resolveEnglishLanguageTag(speakerId, detectedSpeakerCount)
+    val kokoroIpa =
+      EnglishOovG2p.toKokoroIpaWithBooks(
+        text = normalized,
+        language = langTag,
+        books = books,
+        legacyLexicon = cachedEnglishLexicon,
+        supportedCodepoints = tokenToId.keys,
+        userCustomLayer = userCustomLayer,
+      )
+    return KokoroTokenizer.tokenizeIpaToChunks(
+      ipa = kokoroIpa,
+      tokenToId = tokenToId,
+      maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+      onDroppedChars = onDroppedChars,
+    )
   }
 
   private fun runTokenChunksLocked(
@@ -1096,6 +1149,18 @@ class KokoroOrtEngine(
       )
 
     /**
+     * Resolves the English accent tag (`en-GB` for UK/`b*` voices, else `en-US`) for `.fdict` layering.
+     */
+    internal fun resolveEnglishLanguageTag(speakerId: Int, numSpeakers: Int): String {
+      val meta = KokoroVoiceCatalog.voiceFor(speakerId, numSpeakers)
+      return if (meta != null && (meta.accent.equals("UK", ignoreCase = true) || meta.key.startsWith("b"))) {
+        "en-GB"
+      } else {
+        "en-US"
+      }
+    }
+
+    /**
      * Joins normalized English and Hindi runs into a single `tokens.txt`-sanitized IPA string
      * for unified single-ORT-call mixed-language synthesis.
      */
@@ -1103,6 +1168,9 @@ class KokoroOrtEngine(
       runs: List<com.example.engine.text.HindiDevanagariG2p.LanguageRun>,
       supportedCodepoints: Set<Int>?,
       englishLexicon: Map<String, String> = emptyMap(),
+      speechBooks: LoadedSpeechBooks? = null,
+      englishLanguageTag: String = "en-US",
+      userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
       normalizeRun: (com.example.engine.text.HindiDevanagariG2p.LanguageRun) -> String = { it.text },
     ): String {
       if (runs.isEmpty()) return ""
@@ -1116,6 +1184,15 @@ class KokoroOrtEngine(
               text = normalized,
               supportedCodepoints = supportedCodepoints,
               englishLexicon = englishLexicon,
+            )
+          } else if (speechBooks != null && speechBooks.hasAnyLoadedData) {
+            EnglishOovG2p.toKokoroIpaWithBooks(
+              text = normalized,
+              language = englishLanguageTag,
+              books = speechBooks,
+              legacyLexicon = englishLexicon,
+              supportedCodepoints = supportedCodepoints,
+              userCustomLayer = userCustomLayer,
             )
           } else {
             val enIpa =

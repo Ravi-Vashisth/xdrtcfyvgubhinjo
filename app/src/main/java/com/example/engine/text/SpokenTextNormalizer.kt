@@ -1,6 +1,9 @@
 package com.example.engine.text
 
 import android.icu.text.MessageFormat
+import com.example.engine.speech.AbbrevBook
+import com.example.engine.speech.AcronymsBook
+import com.example.engine.speech.HinglishCoreBook
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
@@ -27,6 +30,155 @@ object SpokenTextNormalizer {
   private val hindiIndiaLocale: Locale = Locale.Builder().setLanguage("hi").setRegion("IN").build()
   private val englishIndiaLocale: Locale = Locale.Builder().setLanguage("en").setRegion("IN").build()
   private const val MAX_USER_REGEX_LENGTH = 200
+
+  @Volatile private var abbrevEnBook: AbbrevBook? = null
+  @Volatile private var abbrevHiBook: AbbrevBook? = null
+  @Volatile private var acronymsBook: AcronymsBook? = null
+  @Volatile private var hinglishBook: HinglishCoreBook? = null
+  @Volatile private var extraAbbrevEnRules: List<Pair<Regex, String>> = emptyList()
+  @Volatile private var extraAbbrevHiRules: List<Pair<Regex, String>> = emptyList()
+
+  private val hinglishWordRegex by lazy { Regex("""[\p{L}\p{M}]+""") }
+
+  // Keys already handled by specialized/context-guarded rules or currency/fiscal logic.
+  private val hardcodedOrContextEnAbbrevs =
+    setOf(
+      "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.", "hon.", "adv.", "er.",
+      "smt.", "kum.", "pt.", "maj.", "adm.", "sec.", "art.", "para.", "cl.", "fig.", "figs.",
+      "eq.", "eqs.", "ref.", "vol.", "ch.", "p.", "pp.", "no.", "nos.", "vs.", "viz.", "i.e.",
+      "e.g.", "etc.", "w.r.t.", "a.k.a.", "p.a.", "approx.", "avg.", "min.", "max.", "dept.",
+      "govt.", "univ.", "assoc.", "intl.", "pvt.", "ltd.", "rs.", "cr.", "lk.", "fy", "rev.",
+    )
+  private val hardcodedOrContextHiAbbrevs =
+    setOf(
+      "डॉ.", "प्रो.", "पं.", "उदा.", "क्र.", "सं.", "पृ.", "दि.", "ई.पू.", "ई.",
+      "कि.मी.", "कि.म.", "से.मी.", "मि.ली.", "कि.ग्रा.", "रु.",
+    )
+
+  /**
+   * Installs lazily loaded Phase 2B rule books without breaking existing hardcoded/contextual
+   * normalization rules. Safe to call with nulls (reverts cleanly to built-in rules).
+   */
+  fun installRuleBooks(
+    abbrevEn: AbbrevBook? = null,
+    abbrevHi: AbbrevBook? = null,
+    acronyms: AcronymsBook? = null,
+    hinglish: HinglishCoreBook? = null,
+  ) {
+    abbrevEnBook = abbrevEn
+    abbrevHiBook = abbrevHi
+    acronymsBook = acronyms
+    hinglishBook = hinglish
+
+    extraAbbrevEnRules =
+      if (abbrevEn == null || abbrevEn.size == 0) {
+        emptyList()
+      } else {
+        val unique = LinkedHashMap<String, String>()
+        for ((k, v) in abbrevEn.expansions) {
+          val lower = k.lowercase(Locale.ROOT)
+          if (lower.isEmpty() || v.isEmpty() || lower in hardcodedOrContextEnAbbrevs) continue
+          unique.putIfAbsent(lower, v)
+        }
+        unique.entries
+          .sortedByDescending { it.key.length }
+          .map { (key, exp) ->
+            Regex("""(?i)(?<!\w)${Regex.escape(key)}(?!\w)""") to exp
+          }
+      }
+
+    extraAbbrevHiRules =
+      if (abbrevHi == null || abbrevHi.size == 0) {
+        emptyList()
+      } else {
+        val unique = LinkedHashMap<String, String>()
+        for ((k, v) in abbrevHi.expansions) {
+          val trimmed = k.trim()
+          if (trimmed.isEmpty() || v.isEmpty() || trimmed in hardcodedOrContextHiAbbrevs) continue
+          unique.putIfAbsent(trimmed, v)
+        }
+        unique.entries
+          .sortedByDescending { it.key.length }
+          .map { (key, exp) ->
+            Regex("""(?<![\p{L}\p{M}\p{N}_])${Regex.escape(key)}(?![\p{L}\p{M}])""") to exp
+          }
+      }
+  }
+
+  internal fun resetRuleBooksForTest() {
+    installRuleBooks(abbrevEn = null, abbrevHi = null, acronyms = null, hinglish = null)
+  }
+
+  /**
+   * Returns true only when [text] contains Devanagari or at least two unambiguous non-ALL-CAPS
+   * Roman-Hindi tokens from the installed [HinglishCoreBook], guarding ordinary English prose.
+   */
+  internal fun hasStrongHinglishContext(text: String): Boolean {
+    val book = hinglishBook ?: return false
+    if (book.size == 0 || text.isBlank()) return false
+    if (text.any { it in '\u0900'..'\u097F' }) return true
+    var unambiguous = 0
+    for (m in hinglishWordRegex.findAll(text)) {
+      val token = m.value
+      if (isProtectedAllCapsOrAcronym(token)) continue
+      val entry = book.lookup(token)
+      if (entry != null && !entry.collisionSensitive) {
+        unambiguous++
+        if (unambiguous >= 2) return true
+      }
+    }
+    return false
+  }
+
+  private fun isProtectedAllCapsOrAcronym(token: String): Boolean {
+    if (token.length >= 2 && token.all { it.isUpperCase() }) return true
+    val acr = acronymsBook
+    if (acr != null && acr.classify(token) != AcronymsBook.AcronymKind.NONE) return true
+    return false
+  }
+
+  private fun transliterateHinglishTokens(input: String): String {
+    val book = hinglishBook ?: return input
+    if (book.size == 0 || !hasStrongHinglishContext(input)) return input
+    val matches = hinglishWordRegex.findAll(input).toList()
+    if (matches.isEmpty()) return input
+
+    val isAnchor = BooleanArray(matches.size)
+    for (i in matches.indices) {
+      val token = matches[i].value
+      if (token.any { it in '\u0900'..'\u097F' }) {
+        isAnchor[i] = true
+      } else if (!isProtectedAllCapsOrAcronym(token)) {
+        val entry = book.lookup(token)
+        if (entry != null && !entry.collisionSensitive) {
+          isAnchor[i] = true
+        }
+      }
+    }
+
+    var sb: StringBuilder? = null
+    var cursor = 0
+    for (i in matches.indices) {
+      val m = matches[i]
+      val token = m.value
+      if (isProtectedAllCapsOrAcronym(token)) continue
+      val entry = book.lookup(token) ?: continue
+      val shouldReplace =
+        if (!entry.collisionSensitive) {
+          true
+        } else {
+          (i > 0 && isAnchor[i - 1]) || (i + 1 < matches.size && isAnchor[i + 1])
+        }
+      if (!shouldReplace) continue
+      val out = sb ?: StringBuilder(input.length + 16).also { sb = it }
+      out.append(input, cursor, m.range.first)
+      out.append(entry.devanagari)
+      cursor = m.range.last + 1
+    }
+    val out = sb ?: return input
+    if (cursor < input.length) out.append(input, cursor, input.length)
+    return out.toString()
+  }
 
   private val markdownLinkRegex by lazy { Regex("""\[([^\]]+)\]\((?:https?://|www\.)[^)\s]+\)""") }
   private val markdownBoldAsteriskRegex by lazy { Regex("""\*\*([^\s*](?:[^*\n]*?[^\s*])?)\*\*""") }
@@ -431,6 +583,9 @@ object SpokenTextNormalizer {
     }
     text = expandRomanChapters(text, effectiveLocale)
     text = expandAbbreviations(text)
+    if (hinglishBook != null) {
+      text = transliterateHinglishTokens(text)
+    }
     text = saintAbbrevRegex.replace(text, "Saint")
     text = expandFiscalYearCue(text, effectiveLocale)
     text = fixOcrCurrencyDotThousands(text)
@@ -963,6 +1118,9 @@ object SpokenTextNormalizer {
   private fun expandHindiAbbreviations(input: String): String {
     var text = hindiRupeePrefixRegex.replace(input, "$1 रुपये")
     text = hindiRupeeSuffixRegex.replace(text, " रुपये")
+    for ((regex, replacement) in extraAbbrevHiRules) {
+      text = regex.replace(text, replacement)
+    }
     for ((regex, replacement) in hindiAbbreviationRules) {
       text = regex.replace(text, replacement)
     }
@@ -1516,6 +1674,9 @@ object SpokenTextNormalizer {
   private fun expandAbbreviations(input: String): String {
     var text = input
     for ((regex, replacement) in abbreviationRules) {
+      text = regex.replace(text, replacement)
+    }
+    for ((regex, replacement) in extraAbbrevEnRules) {
       text = regex.replace(text, replacement)
     }
     return text

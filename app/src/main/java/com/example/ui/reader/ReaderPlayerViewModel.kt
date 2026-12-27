@@ -1108,8 +1108,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val fallbackSid =
       com.example.engine.audio.KokoroVoiceCatalog.primarySpeakerIdForBlend(
         validated,
-        state.availableSpeakersCount.takeIf { it > 0 }
-          ?: com.example.engine.audio.KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT,
+        resolveEffectiveSpeakerCount(state.availableSpeakersCount),
       )
     SessionTraceLogger.ui("voice_blend_change", "blend" to (validated ?: "fallback_default"))
     val wasPlaying = state.isPlaying || playWhenSynthesized
@@ -1202,7 +1201,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
 
   fun onPreviewCastVoice(role: CastRole) {
     val state = _uiState.value
-    val speakerCount = state.availableSpeakersCount.takeIf { it > 0 } ?: 53
+    val speakerCount = resolveEffectiveSpeakerCount(state.availableSpeakersCount)
     val targetSid =
       CharacterCastEngine.effectiveSidForRole(
         role = role,
@@ -1387,7 +1386,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
       ReadingStyleEngine.resolveSpeakerId(
         style = state.effectiveReadingStyle,
         manualSpeakerId = state.manualSpeakerId,
-        numSpeakers = state.availableSpeakersCount.coerceAtLeast(1),
+        numSpeakers = resolveEffectiveSpeakerCount(state.availableSpeakersCount),
       )
     onPreviewVoiceBySpeakerId(speakerId, cleanPhrase)
   }
@@ -2227,6 +2226,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     private const val KEY_SESSION_ID = "folio_session_id"
     private const val LISTENING_TICK_MS = 10_000L
     private val whitespaceRegex = Regex("""\s+""")
+
+    /** Preserves real speaker count once loaded; falls back to V1 default count (53) before cold-start load, never 1. */
+    internal fun resolveEffectiveSpeakerCount(availableSpeakersCount: Int): Int =
+      if (availableSpeakersCount > 0) availableSpeakersCount
+      else com.example.engine.audio.KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT
 
     internal fun decidePlaybackErrorAction(
       failedIndex: Int,

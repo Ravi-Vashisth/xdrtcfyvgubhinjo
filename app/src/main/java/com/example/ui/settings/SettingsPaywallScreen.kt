@@ -402,24 +402,7 @@ fun SettingsPaywallScreen(
   }
 
   if (showLicensesDialog) {
-    AlertDialog(
-      onDismissRequest = { showLicensesDialog = false },
-      title = { Text(text = stringResource(R.string.about_licenses_title)) },
-      text = {
-        Text(
-          text = stringResource(R.string.about_licenses_body),
-          style = MaterialTheme.typography.bodyMedium,
-        )
-      },
-      confirmButton = {
-        TextButton(
-          onClick = { showLicensesDialog = false },
-          modifier = Modifier.heightIn(min = 48.dp).testTag("close_licenses_dialog_button"),
-        ) {
-          Text(text = stringResource(R.string.dialog_close))
-        }
-      },
-    )
+    OpenSourceLicensesDialog(onDismiss = { showLicensesDialog = false })
   }
 
   val ruleToEdit = editingRule

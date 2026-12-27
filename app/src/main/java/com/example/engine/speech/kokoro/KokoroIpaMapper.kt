@@ -49,6 +49,9 @@ object KokoroIpaMapper {
       'æ'.code to "a",
       'ɔ'.code to "o",
       'ɒ'.code to "o",
+      'ɑ'.code to "a",
+      'ɜ'.code to "ə",
+      'ɾ'.code to "r",
     )
 
   /**

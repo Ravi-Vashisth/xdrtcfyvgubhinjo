@@ -100,9 +100,12 @@
     <string name="dictionary_add_rule">Add Rule</string>
     <string name="dictionary_empty">No custom pronunciation rules yet.</string>
     <string name="cd_delete_rule">Delete rule for %1$s</string>
-    <string name="about_licenses_button">About &amp; Open-Source Licenses</string>
-    <string name="about_licenses_title">About Folio Voice</string>
-    <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.\n\nOpen-Source Licenses (Zero GPL/AGPL):\n• ONNX Runtime (onnxruntime-android) — MIT License\n• Kokoro-82M — Apache-2.0\n• hexgrad/misaki (lexicon-us-en.txt) — Apache-2.0\n• PdfBox-Android 2.0.27.0 — Apache-2.0\n• AndroidX Media3, Room, CameraX, WorkManager, DataStore — Apache-2.0\n• Readability4J — Apache-2.0\n• Jsoup — MIT License\n• RevenueCat Purchases Android SDK — MIT License\n• Google ML Kit Text Recognition — Google APIs Terms</string>
+    <string name="about_licenses_button">Open-Source Licenses</string>
+    <string name="about_licenses_title">Open-Source Licenses</string>
+    <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.</string>
+    <string name="licenses_audit_note">Zero GPL, zero LGPL, zero AGPL, zero CC-BY-NC, zero CC-BY-SA, zero Samanantar, zero Dakshina.</string>
+    <string name="licenses_section_runtime">Core Runtime &amp; Document Libraries</string>
+    <string name="licenses_section_datasets">Speech Models, Lexicons &amp; Datasets</string>
     <string name="dialog_close">Close</string>
     <string name="cd_voice_packs">Offline voice packs</string>
     <string name="cd_settings">Settings and Pro</string>
@@ -250,7 +253,8 @@
     <string name="document_menu_open">Open</string>
     <string name="document_menu_delete">Delete</string>
     <string name="cd_reader_more_options">More reader options</string>
-    <string name="reader_menu_fix_pronunciation">Fix pronunciation</string>
+    <string name="reader_menu_fix_pronunciation">Fix how this sounds</string>
+    <string name="fix_pronunciation_local_note">Saved on this device only. Free includes up to 15 rules; existing rules can always be edited or deleted.</string>
     <string name="reader_menu_crop_guides">Header &amp; footer crop</string>
     <string name="cd_chapters_index">Open chapters and index</string>
     <string name="chapters_index_title">Chapters &amp; Index</string>

@@ -1,9 +1,13 @@
 package com.example.engine.speech
 
 import android.content.Context
+import android.util.Log
+import com.example.BuildConfig
 import com.example.engine.speech.contract.MoodHint
 import com.example.engine.speech.contract.VoiceBlendComponent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -150,13 +154,22 @@ object FolioBooksLoader {
   const val ACRONYMS_ASSET = "$BASE_ASSET_PATH/acronyms_caps.json"
   const val OCR_CONFUSABLES_ASSET = "$BASE_ASSET_PATH/ocr_confusables.json"
   const val HINGLISH_CORE_ASSET = "$BASE_ASSET_PATH/hinglish_core.tsv"
+  const val DIALOGUE_VERBS_ASSET = "$BASE_ASSET_PATH/dialogue_verbs.json"
   const val PROPER_NOUN_SHIELD_ASSET = "$BASE_ASSET_PATH/proper_noun_shield_en.txt.gz"
   const val OCR_FREQ_ASSET = "$BASE_ASSET_PATH/ocr_freq_en.txt.gz"
+
+  private const val TAG = "FolioBooksLoader"
 
   @Volatile private var cachedProsodyBook: ProsodyBook? = null
   @Volatile private var cachedVoiceCatalog: CuratedVoiceCatalogBook? = null
   @Volatile private var cachedManifest: FolioBooksManifest? = null
   @Volatile private var cachedSpeechBooks: LoadedSpeechBooks? = null
+  @Volatile var lastSpeechBooksLoadMs: Long = -1L
+    private set
+  private val speechBooksMutex = Mutex()
+
+  /** Returns the already-cached [LoadedSpeechBooks] without doing any I/O (safe on any thread). */
+  fun getCachedSpeechBooks(): LoadedSpeechBooks? = cachedSpeechBooks
 
   suspend fun loadProsodyBook(context: Context): ProsodyBook {
     cachedProsodyBook?.let { return it }
@@ -197,41 +210,67 @@ object FolioBooksLoader {
   /** Lazily loads all Phase 2B `.fdict` dictionaries (mmap), rule books, and OCR repair tables on [Dispatchers.IO]. */
   suspend fun loadSpeechBooks(context: Context): LoadedSpeechBooks {
     cachedSpeechBooks?.let { return it }
+    val appCtx = context.applicationContext ?: context
     return withContext(Dispatchers.IO) {
-      cachedSpeechBooks ?: run {
-        val core = FdictReader.openAssetBlocking(context, LEXICON_CORE_ASSET)
-        val gbDelta = FdictReader.openAssetBlocking(context, LEXICON_GB_DELTA_ASSET)
+      speechBooksMutex.withLock {
+        cachedSpeechBooks?.let { return@withLock it }
+        val startNs = System.nanoTime()
+        val core = runCatching { FdictReader.openAssetBlocking(appCtx, LEXICON_CORE_ASSET) }.getOrNull()
+        val gbDelta = runCatching { FdictReader.openAssetBlocking(appCtx, LEXICON_GB_DELTA_ASSET) }.getOrNull()
         val layered = LayeredEnglishLexicon(core, gbDelta)
 
-        val names = readAssetTextOrNull(context, NAMES_ASSET)?.let(NamesBook::parseTsv) ?: NamesBook.EMPTY
-        val heteronyms = readAssetTextOrNull(context, HETERONYMS_ASSET)?.let(HeteronymBook::parseJson) ?: HeteronymBook.EMPTY
-        val abbrevEn = readAssetTextOrNull(context, ABBREV_EN_ASSET)?.let(AbbrevBook::parseJson) ?: AbbrevBook.EMPTY
-        val abbrevHi = readAssetTextOrNull(context, ABBREV_HI_ASSET)?.let(AbbrevBook::parseJson) ?: AbbrevBook.EMPTY
-        val acronyms = readAssetTextOrNull(context, ACRONYMS_ASSET)?.let(AcronymsBook::parseJson) ?: AcronymsBook.EMPTY
+        val names = readAssetTextOrNull(appCtx, NAMES_ASSET)?.let { runCatching { NamesBook.parseTsv(it) }.getOrNull() } ?: NamesBook.EMPTY
+        val heteronyms = readAssetTextOrNull(appCtx, HETERONYMS_ASSET)?.let { runCatching { HeteronymBook.parseJson(it) }.getOrNull() } ?: HeteronymBook.EMPTY
+        val abbrevEn = readAssetTextOrNull(appCtx, ABBREV_EN_ASSET)?.let { runCatching { AbbrevBook.parseJson(it) }.getOrNull() } ?: AbbrevBook.EMPTY
+        val abbrevHi = readAssetTextOrNull(appCtx, ABBREV_HI_ASSET)?.let { runCatching { AbbrevBook.parseJson(it) }.getOrNull() } ?: AbbrevBook.EMPTY
+        val acronyms = readAssetTextOrNull(appCtx, ACRONYMS_ASSET)?.let { runCatching { AcronymsBook.parseJson(it) }.getOrNull() } ?: AcronymsBook.EMPTY
         val confusables =
-          readAssetTextOrNull(context, OCR_CONFUSABLES_ASSET)?.let(OcrConfusablesBook::parseJson)
+          readAssetTextOrNull(appCtx, OCR_CONFUSABLES_ASSET)?.let { runCatching { OcrConfusablesBook.parseJson(it) }.getOrNull() }
             ?: OcrConfusablesBook.EMPTY
         val hinglish =
-          readAssetTextOrNull(context, HINGLISH_CORE_ASSET)?.let(HinglishCoreBook::parseTsv)
+          readAssetTextOrNull(appCtx, HINGLISH_CORE_ASSET)?.let { runCatching { HinglishCoreBook.parseTsv(it) }.getOrNull() }
             ?: HinglishCoreBook.EMPTY
+        val dialogueVerbs =
+          readAssetTextOrNull(appCtx, DIALOGUE_VERBS_ASSET)?.let { runCatching { DialogueVerbsBook.parseJson(it) }.getOrNull() }
+            ?: DialogueVerbsBook.EMPTY
         val shield =
-          runCatching { context.assets.open(PROPER_NOUN_SHIELD_ASSET).use(PackedWordSet::fromGzipWords) }
+          runCatching { appCtx.assets.open(PROPER_NOUN_SHIELD_ASSET).use(PackedWordSet::fromGzipWords) }
             .getOrDefault(PackedWordSet.EMPTY)
         val freq =
-          runCatching { context.assets.open(OCR_FREQ_ASSET).use(PackedWordSet::fromGzipFreqTable) }
+          runCatching { appCtx.assets.open(OCR_FREQ_ASSET).use(PackedWordSet::fromGzipFreqTable) }
             .getOrDefault(PackedWordSet.EMPTY)
 
-        LoadedSpeechBooks(
-          lexicon = layered,
-          namesBook = names,
-          heteronymBook = heteronyms,
-          abbrevEn = abbrevEn,
-          abbrevHi = abbrevHi,
-          acronyms = acronyms,
-          ocrConfusables = confusables,
-          hinglishCore = hinglish,
-          ocrRepair = OcrLexiconRepair(freq, shield, confusables, layered, names.entries.keys),
-        ).also { cachedSpeechBooks = it }
+        val loaded =
+          LoadedSpeechBooks(
+            lexicon = layered,
+            namesBook = names,
+            heteronymBook = heteronyms,
+            abbrevEn = abbrevEn,
+            abbrevHi = abbrevHi,
+            acronyms = acronyms,
+            ocrConfusables = confusables,
+            hinglishCore = hinglish,
+            dialogueVerbs = dialogueVerbs,
+            ocrRepair = OcrLexiconRepair(freq, shield, confusables, layered, names.entries.keys),
+          )
+        val loadMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+        lastSpeechBooksLoadMs = loadMs
+        if (BuildConfig.DEBUG) {
+          runCatching {
+            Log.d(
+              TAG,
+              "SpeechBooks loaded in ${loadMs}ms " +
+                "(fdictUs=${core?.entryCount ?: 0}, fdictGb=${gbDelta?.entryCount ?: 0}, " +
+                "names=${names.size}, het=${heteronyms.size}, " +
+                "abbrEn=${abbrevEn.size}, abbrHi=${abbrevHi.size}, " +
+                "hinglish=${hinglish.size}, dialogueVerbs=${dialogueVerbs.size}, " +
+                "ocrFreq=${freq.size}, shield=${shield.size}, " +
+                "heapKB=${loaded.estimatedHeapBytes / 1024L})",
+            )
+          }
+        }
+        cachedSpeechBooks = loaded
+        loaded
       }
     }
   }

@@ -1,6 +1,7 @@
 package com.example.engine.text
 
 import com.example.engine.audio.KokoroVoiceCatalog
+import com.example.engine.speech.DialogueVerbsBook
 import java.util.Locale
 
 enum class CastRole(val label: String) {
@@ -184,6 +185,11 @@ class CharacterCastEngine {
   private var alternateToggle: Boolean = false
   private var femalePoolCursor: Int = 0
   private var malePoolCursor: Int = 0
+  @Volatile private var dialogueVerbsBook: DialogueVerbsBook? = null
+
+  fun installDialogueVerbsBook(book: DialogueVerbsBook?) {
+    dialogueVerbsBook = book
+  }
 
   fun reset() {
     characterVoiceMap.clear()
@@ -562,6 +568,35 @@ class CharacterCastEngine {
         val nameGender = inferGenderFromHindiName(name)
         val verbGender = inferGenderFromHindiVerb(verb)
         return name to (if (nameGender != GenderHint.UNKNOWN) nameGender else verbGender)
+      }
+    }
+
+    val book = dialogueVerbsBook
+    if (book != null && book.size > 0) {
+      book.findEnglishAttribution(context)?.let { (name, entry) ->
+        if (isLikelyCharacterName(name)) {
+          val g = inferGenderFromName(name)
+          val hint =
+            if (g != GenderHint.UNKNOWN) g
+            else when (entry.genderHint) {
+              "F" -> GenderHint.FEMALE
+              "M" -> GenderHint.MALE
+              else -> GenderHint.UNKNOWN
+            }
+          return name to hint
+        }
+      }
+      book.findHindiAttribution(context)?.let { (name, entry) ->
+        if (isLikelyCharacterName(name)) {
+          val nameGender = inferGenderFromHindiName(name)
+          val verbGender =
+            when (entry.genderHint) {
+              "F" -> GenderHint.FEMALE
+              "M" -> GenderHint.MALE
+              else -> GenderHint.UNKNOWN
+            }
+          return name to (if (nameGender != GenderHint.UNKNOWN) nameGender else verbGender)
+        }
       }
     }
 

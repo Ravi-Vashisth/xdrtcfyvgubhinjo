@@ -1,5 +1,12 @@
 package com.example.engine.text
 
+import com.example.engine.speech.AcronymsBook
+import com.example.engine.speech.LoadedSpeechBooks
+import com.example.engine.speech.contract.IpaLookupLayer
+import com.example.engine.speech.contract.IpaOverrideResolver
+import com.example.engine.speech.contract.IpaOverrideSource
+import com.example.engine.speech.contract.IpaSpan
+import com.example.engine.speech.kokoro.KokoroIpaMapper
 import java.io.File
 import java.util.Locale
 
@@ -320,6 +327,215 @@ object EnglishOovG2p {
       Resolution.NativeText(acc.rewritten)
     } else {
       Resolution.PhonemeFallback(ipa = cleanedIpa, chunks = chunks)
+    }
+  }
+
+  private val slashIpaReplacementRegex = Regex("""^/([^/]+)/$""")
+
+  /**
+   * Returns true if [rule] specifies a slash-delimited Standard-IPA replacement (e.g. `"/ˈjuːzər/"`)
+   * meant to flow into `IpaOverrideResolver`'s `USER_CUSTOM` tier rather than raw text replacement.
+   */
+  internal fun isSlashIpaRule(rule: SpokenTextNormalizer.PronunciationRule): Boolean =
+    !rule.isRegex && rule.pattern.isNotBlank() && slashIpaReplacementRegex.matches(rule.replacement.trim())
+
+  /**
+   * Builds a `USER_CUSTOM` [IpaLookupLayer] from slash-delimited IPA user rules (`"/.../"`).
+   * Plain text-replacement rules continue to run earlier in `SpokenTextNormalizer.applyPronunciationRules()`.
+   */
+  internal fun buildUserCustomIpaLayer(
+    rules: List<SpokenTextNormalizer.PronunciationRule>,
+  ): IpaLookupLayer {
+    val ipaRules =
+      rules.mapNotNull { rule ->
+        val match = if (!rule.isRegex && rule.pattern.isNotBlank()) {
+          slashIpaReplacementRegex.matchEntire(rule.replacement.trim())
+        } else {
+          null
+        }
+        val ipa = match?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        rule.pattern.trim() to ipa
+      }
+    if (ipaRules.isEmpty()) return IpaOverrideResolver.EmptyLayer
+    val compiled =
+      ipaRules
+        .sortedByDescending { it.first.length }
+        .map { (term, ipa) ->
+          val pattern = Regex("""(?<![\p{L}\p{M}\p{N}_])""" + Regex.escape(term) + """(?![\p{L}\p{M}\p{N}_])""", RegexOption.IGNORE_CASE)
+          pattern to ipa
+        }
+    return IpaLookupLayer { text, _ ->
+      val spans = ArrayList<IpaSpan>()
+      for ((regex, ipa) in compiled) {
+        for (m in regex.findAll(text)) {
+          spans.add(IpaSpan(m.range.first, m.range.last + 1, ipa))
+        }
+      }
+      spans
+    }
+  }
+
+  /**
+   * Resolves English [text] once directly into Kokoro-ready IPA using the full Phase 2B chain:
+   * `User Custom Rules` > `Active Domain Pack` > `Heteronyms (context)` > `Names Book` >
+   * `Acronyms (acronyms_caps.json)` > `.fdict` (`en-GB` delta for UK/`b*` voices, else `en-US` core) >
+   * legacy `lexicon-us-en.txt` / contractions / compounds > rule-based `wordToIpa()`.
+   *
+   * Each Standard-IPA span is converted once through [KokoroIpaMapper.standardIpaToKokoroEn] and
+   * [KokoroIpaMapper.sanitizeIpa] against [supportedCodepoints] so no characters drop and nothing
+   * is double-phonemized. Whitespace, punctuation, and sentence pauses are preserved verbatim.
+   */
+  internal fun toKokoroIpaWithBooks(
+    text: String,
+    language: String,
+    books: LoadedSpeechBooks,
+    legacyLexicon: Map<String, String> = emptyMap(),
+    supportedCodepoints: Set<Int>? = null,
+    userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
+    domainPackLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
+  ): String {
+    if (text.isBlank()) return ""
+    val resolver =
+      books.buildIpaOverrideResolver(
+        userCustomLayer = userCustomLayer,
+        domainPackLayer = domainPackLayer,
+      )
+    val resolvedSpans = resolver.resolve(text, language)
+    val matches = wordTokenRegex.findAll(text).toList()
+    if (matches.isEmpty()) return ""
+    val isAllCapsContext = isAllCapsText(matches)
+    val ipaBuilder = StringBuilder(text.length * 2)
+    var cursor = 0
+
+    fun adaptStandardIpa(stdIpa: String): String {
+      val mapped = KokoroIpaMapper.standardIpaToKokoroEn(stdIpa, supportedCodepoints)
+      return KokoroIpaMapper.sanitizeIpa(mapped, supportedCodepoints)
+    }
+
+    for ((idx, match) in matches.withIndex()) {
+      val gap = if (match.range.first > cursor) text.substring(cursor, match.range.first) else ""
+      if (gap.isNotEmpty()) {
+        appendPunctuationGap(gap, ipaBuilder)
+      }
+
+      val token = match.value
+      val start = match.range.first
+      val end = match.range.last + 1
+      val precededByCommaOrColon = idx > 0 && (gap.trimEnd().endsWith(',') || gap.trimEnd().endsWith(':'))
+
+      // 1. High-priority override spans: USER_CUSTOM > DOMAIN_PACK > NAMES_HETERONYMS
+      val highOverride =
+        resolvedSpans.firstOrNull { r ->
+          r.source != IpaOverrideSource.CORE_LEXICON &&
+            r.source != IpaOverrideSource.OOV_G2P &&
+            r.span.start <= start &&
+            r.span.end >= end
+        }
+      val resolvedIpa: String =
+        if (highOverride != null) {
+          adaptStandardIpa(highOverride.span.standardIpa)
+        } else {
+          // 2. Acronyms policy (acronyms_caps.json) checked BEFORE .fdict so "US" spells while "us" hits .fdict
+          val acronymIpa =
+            resolveBookAcronymIpa(
+              token = token,
+              acronyms = books.acronyms,
+              books = books,
+              language = language,
+              isAllCapsContext = isAllCapsContext,
+              precededByCommaOrColon = precededByCommaOrColon,
+            )
+          if (acronymIpa != null) {
+            adaptStandardIpa(acronymIpa)
+          } else {
+            // 3. Exact-match CORE_LEXICON (.fdict with en-GB delta when language is en-GB)
+            val coreExact =
+              resolvedSpans.firstOrNull { r ->
+                r.source == IpaOverrideSource.CORE_LEXICON &&
+                  r.span.start == start &&
+                  r.span.end == end
+              }
+            if (coreExact != null) {
+              adaptStandardIpa(coreExact.span.standardIpa)
+            } else {
+              // 4. Contractions / possessives / compounds / legacy lexicon / British->US / rule-based OOV G2P
+              val normalizedToken = if ('\u2019' in token) token.replace('\u2019', '\'') else token
+              val fallback =
+                resolveToken(
+                  token = normalizedToken,
+                  lexicon = legacyLexicon,
+                  isAllCapsContext = isAllCapsContext,
+                  precededByCommaOrColon = precededByCommaOrColon,
+                )
+              adaptStandardIpa(fallback.ipa)
+            }
+          }
+        }
+
+      if (ipaBuilder.isNotEmpty() && ipaBuilder.last() != ' ' && resolvedIpa.isNotEmpty() && ipaBuilder.last() !in setOf('(', '—', '–', '-')) {
+        if (start == cursor && cursor > 0 && text[cursor - 1].isLetterOrDigit()) {
+          ipaBuilder.append(' ')
+        }
+      }
+      ipaBuilder.append(resolvedIpa)
+      cursor = end
+    }
+
+    if (cursor < text.length) {
+      appendPunctuationGap(text.substring(cursor), ipaBuilder)
+    }
+
+    return ipaBuilder
+      .toString()
+      .trim()
+      .replace(Regex("""\s+([.,!?;:])"""), "$1")
+      .replace(whitespaceRegex, " ")
+  }
+
+  private fun resolveBookAcronymIpa(
+    token: String,
+    acronyms: AcronymsBook,
+    books: LoadedSpeechBooks,
+    language: String,
+    isAllCapsContext: Boolean,
+    precededByCommaOrColon: Boolean,
+  ): String? {
+    val normalizedToken = if ('\u2019' in token) token.replace('\u2019', '\'') else token
+    val kind =
+      acronyms.classify(
+        token = normalizedToken,
+        isAllCapsHeading = isAllCapsContext,
+        precededByCommaOrColon = precededByCommaOrColon,
+      )
+    if (kind == AcronymsBook.AcronymKind.NONE || kind == AcronymsBook.AcronymKind.AMBIGUOUS) {
+      return null
+    }
+    val pluralMatch = pluralOrPossessiveAcronymRegex.matchEntire(normalizedToken)
+    val base = pluralMatch?.groupValues?.get(1) ?: normalizedToken
+    val suffix = pluralMatch?.groupValues?.get(2).orEmpty()
+
+    if (kind == AcronymsBook.AcronymKind.SPEAK_AS_WORD) {
+      val wordIpa = acronyms.wordIpa(base) ?: return null
+      return if (suffix.isEmpty()) wordIpa else wordIpa + possessiveSuffixIpa(wordIpa)
+    }
+
+    // SPELL_LETTERS
+    val letterIpas =
+      base.map { ch ->
+        val lower = ch.lowercaseChar()
+        books.lexicon.lookupIpa(lower.toString(), language) ?: letterNamesIpa[lower] ?: lower.toString()
+      }
+    return if (suffix.isEmpty()) {
+      letterIpas.joinToString(" ")
+    } else {
+      val sibilantSuffix =
+        when (base.last()) {
+          'S', 'X', 'H' -> "ɪz"
+          'F' -> "s"
+          else -> "z"
+        }
+      val prefix = if (letterIpas.size > 1) letterIpas.dropLast(1).joinToString(" ") + " " else ""
+      prefix + letterIpas.last() + sibilantSuffix
     }
   }
 

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "suiteId": "folio-golden-qa-v1",
+  "description": "Deterministic offline audio normalization, G2P, OCR repair, table cue, and dialogue QA benchmark suite (test-only).",
+  "cases": [
+    { "id": "het_read_present", "category": "heteronym", "input": "I will read books", "target": "read", "lang": "en-US", "expectIpa": "riːd" },
+    { "id": "het_read_past", "category": "heteronym", "input": "I have read it", "target": "read", "lang": "en-US", "expectIpa": "rɛd" },
+    { "id": "het_live_adj", "category": "heteronym", "input": "a live show", "target": "live", "lang": "en-US", "expectIpa": "laɪv" },
+    { "id": "het_live_verb", "category": "heteronym", "input": "they live in Delhi", "target": "live", "lang": "en-US", "expectIpa": "lɪv" },
+    { "id": "het_lead_metal", "category": "heteronym", "input": "a lead pipe", "target": "lead", "lang": "en-US", "expectIpa": "lɛd" },
+    { "id": "het_lead_verb", "category": "heteronym", "input": "lead the team", "target": "lead", "lang": "en-US", "expectIpa": "liːd" },
+    { "id": "het_tear_rip", "category": "heteronym", "input": "to tear it down", "target": "tear", "lang": "en-US", "expectIpa": "tɛər" },
+    { "id": "het_tear_eye", "category": "heteronym", "input": "shed a tear", "target": "tear", "lang": "en-US", "expectIpa": "tɪər" },
+    { "id": "het_wind_coil", "category": "heteronym", "input": "to wind up the clock", "target": "wind", "lang": "en-US", "expectIpa": "waɪnd" },
+    { "id": "het_wind_air", "category": "heteronym", "input": "the cold wind", "target": "wind", "lang": "en-US", "expectIpa": "wɪnd" },
+    { "id": "het_bow_bend", "category": "heteronym", "input": "to bow down before", "target": "bow", "lang": "en-US", "expectIpa": "baʊ" },
+    { "id": "het_bow_ribbon", "category": "heteronym", "input": "a silk bow", "target": "bow", "lang": "en-US", "expectIpa": "boʊ" },
+    { "id": "het_minute_tiny", "category": "heteronym", "input": "a minute detail", "target": "minute", "lang": "en-US", "expectIpa": "maɪˈnjuːt" },
+    { "id": "het_minute_time", "category": "heteronym", "input": "one minute later", "target": "minute", "lang": "en-US", "expectIpa": "ˈmɪnɪt" },
+    { "id": "het_close_shut", "category": "heteronym", "input": "close the door", "target": "close", "lang": "en-US", "expectIpa": "kloʊz" },
+    { "id": "het_close_near", "category": "heteronym", "input": "a close friend", "target": "close", "lang": "en-US", "expectIpa": "kloʊs" },
+    { "id": "het_record_verb", "category": "heteronym", "input": "to record the meeting", "target": "record", "lang": "en-US", "expectIpa": "rɪˈkɔːrd" },
+    { "id": "het_record_noun", "category": "heteronym", "input": "a world record", "target": "record", "lang": "en-US", "expectIpa": "ˈrɛkɔːrd" },
+    { "id": "het_present_verb", "category": "heteronym", "input": "to present the report", "target": "present", "lang": "en-US", "expectIpa": "prɪˈzɛnt" },
+    { "id": "het_present_gift", "category": "heteronym", "input": "a birthday present", "target": "present", "lang": "en-US", "expectIpa": "ˈprɛzənt" },
+
+    { "id": "name_bengaluru", "category": "name", "input": "Bengaluru", "lang": "en-US", "expectIpa": "ˈbɛŋɡəluːruː" },
+    { "id": "name_chhatrapati", "category": "name", "input": "Chhatrapati", "lang": "en-US", "expectIpa": "tʃʌtrəˈpʌti" },
+    { "id": "name_thiruvananthapuram", "category": "name", "input": "Thiruvananthapuram", "lang": "en-US", "expectIpa": "ˌtɪrʊvənˌʌntəˈpʊərəm" },
+    { "id": "name_siobhan", "category": "name", "input": "Siobhan", "lang": "en-US", "expectIpa": "ʃɪˈvɔːn" },
+    { "id": "name_xiaomi", "category": "name", "input": "Xiaomi", "lang": "en-US", "expectIpa": "ʃaʊˈmiː" },
+    { "id": "name_kubernetes", "category": "name", "input": "Kubernetes", "lang": "en-US", "expectIpa": "ˌkuːbərˈnɛtiːz" },
+    { "id": "name_ebitda", "category": "name", "input": "EBITDA", "lang": "en-US", "expectIpa": "ˌiːbɪtˈdɑː" },
+
+    { "id": "accent_schedule", "category": "accent_delta", "input": "schedule", "expectDiff": true },
+    { "id": "accent_tomato", "category": "accent_delta", "input": "tomato", "expectDiff": true },
+    { "id": "accent_water", "category": "accent_delta", "input": "water", "expectDiff": true },
+
+    { "id": "acr_nasa", "category": "acronym_g2p", "input": "NASA", "expectContains": "næsə" },
+    { "id": "acr_rbi", "category": "acronym_g2p", "input": "RBI", "expectContains": "ɑɹ bi aɪ", "stripStress": true },
+    { "id": "acr_us_upper", "category": "acronym_g2p", "input": "in the US today", "expectContains": "ju ɛs", "stripStress": true },
+    { "id": "acr_us_lower", "category": "acronym_g2p", "input": "told us today", "expectNotContains": "ju ɛs", "stripStress": true },
+    { "id": "acr_pdfs", "category": "acronym_g2p", "input": "send the PDFs", "expectContains": "pi di ɛf", "stripStress": true },
+
+    { "id": "abbr_sec", "category": "normalize", "input": "Sec. 2", "locale": "en-US", "expectContains": "Section two" },
+    { "id": "abbr_fig", "category": "normalize", "input": "Fig. 3", "locale": "en-US", "expectContains": "Figure three" },
+    { "id": "abbr_dr", "category": "normalize", "input": "Dr. Rao arrived", "locale": "en-US", "expectContains": "Doctor Rao" },
+    { "id": "abbr_hi_dr", "category": "normalize", "input": "डॉ. शर्मा", "locale": "hi-IN", "expectContains": "डॉक्टर शर्मा" },
+    { "id": "abbr_hi_page", "category": "normalize", "input": "पृ.सं. 4", "locale": "hi-IN", "expectContains": "पृष्ठ संख्या" },
+    { "id": "abbr_hi_mrs", "category": "normalize", "input": "श्रीमती. वर्मा", "locale": "hi-IN", "expectContains": "श्रीमती वर्मा" },
+
+    { "id": "cur_inr_cr", "category": "normalize", "input": "Budget ₹12.5 Cr.", "locale": "en-US", "expectContains": "crore rupees", "expectNotContains": "₹" },
+    { "id": "cur_inr_hi_crore", "category": "normalize", "input": "₹12.5 करोड़", "locale": "hi-IN", "expectContains": "करोड़ रुपये", "expectNotContains": "करोड़ करोड़" },
+    { "id": "cur_usd", "category": "normalize", "input": "Total $1,250.50", "locale": "en-US", "expectContains": "one thousand two hundred fifty dollars", "expectNotContains": "$" },
+    { "id": "unit_liters", "category": "normalize", "input": "Drink 2 L daily", "locale": "en-US", "expectContains": "liters", "expectNotContains": "lakh" },
+    { "id": "cur_inr_lakh", "category": "normalize", "input": "Salary ₹8.25 L", "locale": "en-US", "expectContains": "lakh rupees", "expectNotContains": "₹" },
+
+    { "id": "ocr_zoom", "category": "ocr_repair", "input": "Z00m meeting", "expectEquals": "Zoom meeting" },
+    { "id": "ocr_h2o", "category": "ocr_repair", "input": "Pure H20", "expectEquals": "Pure H2O" },
+    { "id": "ocr_rupee", "category": "ocr_repair", "input": "Cost र1,25,000", "expectContains": "₹1,25,000" },
+    { "id": "ocr_shield_bengaluru", "category": "ocr_repair", "input": "bengaluru", "expectEquals": "bengaluru" },
+    { "id": "ocr_shield_hyderabad", "category": "ocr_repair", "input": "hyderabad", "expectEquals": "hyderabad" },
+    { "id": "ocr_shield_worcester", "category": "ocr_repair", "input": "worcester", "expectEquals": "worcester" },
+
+    { "id": "hinglish_ja_converts", "category": "normalize", "input": "main ghar ja raha hoon", "locale": "en-US", "expectContains": "मैं घर जा रहा हूँ" },
+    { "id": "hinglish_english_guard_1", "category": "normalize", "input": "He said to me in the man cave", "locale": "en-US", "expectEquals": "He said to me in the man cave" },
+    { "id": "hinglish_english_guard_2", "category": "normalize", "input": "Do not go to him or me", "locale": "en-US", "expectEquals": "Do not go to him or me" },
+
+    { "id": "table_cue_en", "category": "table_cue", "lang": "en", "expectNotContains": "Tap screen" },
+    { "id": "table_cue_hi", "category": "table_cue", "lang": "hi", "expectNotContains": "Tap screen" },
+
+    { "id": "dlg_whispered", "category": "dialogue_verb", "input": "\"Stay quiet,\" Maya whispered.", "expectMood": "GENTLE" },
+    { "id": "dlg_shouted", "category": "dialogue_verb", "input": "\"Run now!\" Rohan shouted.", "expectMood": "URGENT" },
+    { "id": "dlg_hi_shout_f", "category": "dialogue_verb", "input": "\"रुको!\" राधा चिल्लाई।", "expectMood": "URGENT", "expectGender": "F" },
+    { "id": "dlg_hi_mutter_m", "category": "dialogue_verb", "input": "\"ठीक है,\" मोहन बुदबुदाया।", "expectMood": "SERIOUS", "expectGender": "M" }
+  ]
+}

@@ -14,6 +14,8 @@ import android.media.ExifInterface
 import android.net.Uri
 import android.util.Log
 import com.example.SessionTraceLogger
+import com.example.engine.speech.FolioBooksLoader
+import com.example.engine.speech.OcrLexiconRepair
 import com.google.mlkit.common.MlKitException
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -253,6 +255,10 @@ class OcrPageExtractor : Closeable {
           bitmap = enhanced
         }
       }
+      if (activeOcrRepair == null) {
+        val loaded = FolioBooksLoader.getCachedSpeechBooks() ?: FolioBooksLoader.loadSpeechBooks(context.applicationContext)
+        activeOcrRepair = loaded.ocrRepair
+      }
       cleanOcrText(
         extractTextFromBitmap(
           bitmap = bitmap,
@@ -297,6 +303,16 @@ class OcrPageExtractor : Closeable {
     private const val TAG = "OcrPageExtractor"
     const val MAX_IMAGE_DIM_PX = 2200
     private const val MIN_READABLE_CHARS_FOR_LATIN = 3
+
+    @Volatile private var activeOcrRepair: OcrLexiconRepair? = null
+
+    /** Installs the prewarmed OCR-only [OcrLexiconRepair] (confusables + shielded edit-distance-1). */
+    fun installOcrRepair(repair: OcrLexiconRepair?) {
+      activeOcrRepair = repair
+    }
+
+    /** Returns the currently installed OCR repair engine, if any (zero I/O). */
+    fun getInstalledOcrRepair(): OcrLexiconRepair? = activeOcrRepair
 
     /**
      * Reconstructs natural human reading order from ML Kit line bounding boxes:
@@ -980,15 +996,23 @@ class OcrPageExtractor : Closeable {
       return if (changed) sb.toString() else text
     }
 
-    /** Reflows OCR blocks cleanly while preserving paragraph breaks, ASCII digits, and Hindi dandas. */
-    fun cleanOcrText(raw: String): String {
+    /**
+     * Reflows OCR blocks cleanly while preserving paragraph breaks, ASCII digits, and Hindi dandas,
+     * and applies [OcrLexiconRepair] strictly to OCR-extracted text (never clean EPUB/TXT/digital PDF).
+     */
+    fun cleanOcrText(
+      raw: String,
+      ocrRepair: OcrLexiconRepair? = activeOcrRepair,
+    ): String {
       if (raw.isBlank()) return ""
       val sanitized = normalizeLatinDanda(sanitizeBengaliLeakage(raw))
-      return TextCleanupHelper.joinLines(
-        lines = sanitized.lines(),
-        stripClutter = true,
-        splitOnShortSentence = false,
-      )
+      val reflowed =
+        TextCleanupHelper.joinLines(
+          lines = sanitized.lines(),
+          stripClutter = true,
+          splitOnShortSentence = false,
+        )
+      return if (ocrRepair != null) ocrRepair.repairOcrText(reflowed) else reflowed
     }
 
     /**

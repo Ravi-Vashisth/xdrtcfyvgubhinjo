@@ -250,11 +250,33 @@ object ReadingStyleEngine {
   }
 
   @Volatile private var activeProsodyBook: com.example.engine.speech.ProsodyBook? = null
+  @Volatile private var activeDialogueVerbsBook: com.example.engine.speech.DialogueVerbsBook? = null
 
   /** Installs a parsed [com.example.engine.speech.ProsodyBook] (e.g., loaded on `Dispatchers.IO`). */
   fun installProsodyBook(book: com.example.engine.speech.ProsodyBook?) {
     activeProsodyBook = book
   }
+
+  /** Installs a parsed [com.example.engine.speech.DialogueVerbsBook] for gentle pause/rate nudges. */
+  fun installDialogueVerbsBook(book: com.example.engine.speech.DialogueVerbsBook?) {
+    activeDialogueVerbsBook = book
+  }
+
+  /** Detects attribution [com.example.engine.speech.contract.MoodHint] without altering text or quotes. */
+  fun detectMoodHint(text: String): com.example.engine.speech.contract.MoodHint =
+    activeDialogueVerbsBook?.detectMoodHint(text) ?: com.example.engine.speech.contract.MoodHint.NEUTRAL
+
+  /** Subtle relative speech-rate multiplier for detected dialogue attribution moods (`0.96f..1.05f`). */
+  fun moodRelativeRate(mood: com.example.engine.speech.contract.MoodHint): Float =
+    when (mood) {
+      com.example.engine.speech.contract.MoodHint.GENTLE -> 0.96f
+      com.example.engine.speech.contract.MoodHint.CALM -> 0.97f
+      com.example.engine.speech.contract.MoodHint.SERIOUS -> 0.98f
+      com.example.engine.speech.contract.MoodHint.NEUTRAL,
+      com.example.engine.speech.contract.MoodHint.WARM, -> 1.00f
+      com.example.engine.speech.contract.MoodHint.TENSE -> 1.03f
+      com.example.engine.speech.contract.MoodHint.URGENT -> 1.05f
+    }
 
   /** Returns the active [com.example.engine.speech.ProsodyStyleConfig] for [style]. */
   fun activeProsodyStyle(style: ReadingStyle): com.example.engine.speech.ProsodyStyleConfig {
@@ -298,7 +320,8 @@ object ReadingStyleEngine {
   fun resolvePostPauseMs(style: ReadingStyle, chunk: SpeechChunk): Long {
     val installedBook = activeProsodyBook
     if (installedBook != null) {
-      return resolveBookPostPauseMs(style = style, chunk = chunk, book = installedBook)
+      val mood = detectMoodHint(chunk.text)
+      return resolveBookPostPauseMs(style = style, chunk = chunk, mood = mood, book = installedBook)
     }
     // Preserve intentional sub-chunk clause pauses (e.g., 120 ms comma/colon splits) and long scene breaks (e.g., 1100 ms).
     if (!chunk.isHeading && !chunk.isSceneOrChapterBreak && chunk.postPauseMs in 1L..160L) {

@@ -2,12 +2,16 @@ package com.example.engine.audio
 
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import com.example.data.HindiVoiceEngine
 import com.example.data.MixedVoiceMode
 import com.example.data.VoicePackManager
 import com.example.data.VoicePackState
+import com.example.engine.speech.FolioBooksLoader
+import com.example.engine.speech.LoadedSpeechBooks
 import com.example.engine.text.CastVoiceConfig
 import com.example.engine.text.CharacterCastEngine
+import com.example.engine.text.OcrPageExtractor
 import com.example.engine.text.ReadingStyle
 import com.example.engine.text.ReadingStyleEngine
 import com.example.engine.text.SpokenTextNormalizer
@@ -138,11 +142,39 @@ class TtsEngineManager(
   fun prewarmEngines() {
     voiceRouter.prewarmAndroidTts()
     scope.launch(Dispatchers.IO) {
-      val book = com.example.engine.speech.FolioBooksLoader.loadProsodyBook(appContext)
+      val book = FolioBooksLoader.loadProsodyBook(appContext)
       ReadingStyleEngine.installProsodyBook(book)
+      val speechBooks = FolioBooksLoader.loadSpeechBooks(appContext)
+      installSpeechBooks(speechBooks)
       if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
         ensureKokoroInitialized()
       }
+    }
+  }
+
+  fun installSpeechBooks(books: LoadedSpeechBooks?) {
+    ttsWrapper.setSpeechBooks(books)
+    voiceRouter.speechBooks = books
+    SpokenTextNormalizer.installRuleBooks(
+      abbrevEn = books?.abbrevEn,
+      abbrevHi = books?.abbrevHi,
+      acronyms = books?.acronyms,
+      hinglish = books?.hinglishCore,
+    )
+    OcrPageExtractor.installOcrRepair(books?.ocrRepair)
+    castEngine.installDialogueVerbsBook(books?.dialogueVerbs)
+    ReadingStyleEngine.installDialogueVerbsBook(books?.dialogueVerbs)
+    if (BuildConfig.DEBUG && books != null) {
+      Log.d(
+        TAG,
+        "Installed speech books (loadMs=${FolioBooksLoader.lastSpeechBooksLoadMs}, " +
+          "fdict=${books.lexicon.core != null}, gbDelta=${books.lexicon.gbDelta != null}, " +
+          "names=${books.namesBook.size}, heteronyms=${books.heteronymBook.size}, " +
+          "abbrevEn=${books.abbrevEn.size}, abbrevHi=${books.abbrevHi.size}, " +
+          "acronyms=${books.acronyms.speakAsWord.size + books.acronyms.spellLetters.size}, " +
+          "hinglish=${books.hinglishCore.size}, dialogueVerbs=${books.dialogueVerbs.size}, " +
+          "heapKB=${books.estimatedHeapBytes / 1024L})",
+      )
     }
   }
 

@@ -3,6 +3,7 @@ package com.example.engine.speech
 import com.example.engine.speech.contract.IpaLookupLayer
 import com.example.engine.speech.contract.IpaOverrideResolver
 import com.example.engine.speech.contract.IpaSpan
+import com.example.engine.speech.contract.MoodHint
 import java.text.Normalizer
 import java.util.Locale
 import org.json.JSONArray
@@ -371,6 +372,133 @@ class HinglishCoreBook(val entries: Map<String, HinglishEntry>) {
   }
 }
 
+/** Entry from `dialogue_verbs.json`. */
+data class DialogueVerbEntry(
+  val verb: String,
+  val lang: String,
+  val genderHint: String?,
+  val moodHint: MoodHint,
+)
+
+/** Curated EN + HI dialogue attribution verbs with gender and mood hints (`dialogue_verbs.json`). */
+class DialogueVerbsBook(val entries: Map<String, DialogueVerbEntry>) {
+  val size: Int get() = entries.size
+
+  private val multiWordHindiVerbs: List<DialogueVerbEntry> =
+    entries.values
+      .filter { it.lang == "hi" && ' ' in it.verb }
+      .sortedByDescending { it.verb.length }
+
+  private val enVerbs: Set<String> =
+    entries.values.filter { it.lang == "en" }.mapTo(HashSet()) { it.verb }
+
+  private val hiVerbs: Set<String> =
+    entries.values.filter { it.lang == "hi" }.mapTo(HashSet()) { it.verb }
+
+  fun lookup(verb: String): DialogueVerbEntry? =
+    entries[verb.trim().lowercase(Locale.ROOT)]
+
+  fun genderHintFor(verb: String): String? = lookup(verb)?.genderHint
+
+  fun containsEnglishVerb(verb: String): Boolean = verb.lowercase(Locale.ROOT) in enVerbs
+
+  fun containsHindiVerb(verb: String): Boolean = verb.trim() in hiVerbs
+
+  /**
+   * Detects the dominant dialogue attribution [MoodHint] in [text] (outside quotes preferred,
+   * falling back safely to scanning attribution phrases without mutating [text]).
+   */
+  fun detectMoodHint(text: String): MoodHint {
+    if (entries.isEmpty() || text.isBlank()) return MoodHint.NEUTRAL
+    val outsideQuotes = stripQuotedSpans(text).ifBlank { text }
+    for (mw in multiWordHindiVerbs) {
+      if (mw.verb in outsideQuotes) return mw.moodHint
+    }
+    var bestNonNeutral: MoodHint? = null
+    for (m in tokenRegex.findAll(outsideQuotes)) {
+      val entry = entries[m.value.lowercase(Locale.ROOT)] ?: continue
+      if (entry.moodHint != MoodHint.NEUTRAL) {
+        bestNonNeutral = entry.moodHint
+        break
+      }
+    }
+    return bestNonNeutral ?: MoodHint.NEUTRAL
+  }
+
+  /**
+   * Returns a matching attribution verb and entry from [context] for EN (`Name verb` / `verb Name`)
+   * or HI (`नाम क्रिया`) patterns, preferring multi-word Hindi verbs first.
+   */
+  fun findHindiAttribution(context: String): Pair<String, DialogueVerbEntry>? {
+    if (entries.isEmpty() || context.isBlank()) return null
+    for (mw in multiWordHindiVerbs) {
+      val match = Regex("""([\u0900-\u0963\u0966-\u097F]{2,20})\s+(?:ने\s+)?${Regex.escape(mw.verb)}""").find(context)
+      if (match != null) {
+        return match.groupValues[1].trim() to mw
+      }
+    }
+    for (m in hiNameVerbRegex.findAll(context)) {
+      val name = m.groupValues[1].trim()
+      val verb = m.groupValues[2].trim()
+      val entry = entries[verb]
+      if (entry != null && entry.lang == "hi") {
+        return name to entry
+      }
+    }
+    return null
+  }
+
+  fun findEnglishAttribution(context: String): Pair<String, DialogueVerbEntry>? {
+    if (entries.isEmpty() || context.isBlank()) return null
+    for (m in enPairRegex.findAll(context)) {
+      val first = m.groupValues[1]
+      val second = m.groupValues[2]
+      val secondEntry = entries[second.lowercase(Locale.ROOT)]
+      if (secondEntry != null && secondEntry.lang == "en" && first.firstOrNull()?.isUpperCase() == true) {
+        return first to secondEntry
+      }
+      val firstEntry = entries[first.lowercase(Locale.ROOT)]
+      if (firstEntry != null && firstEntry.lang == "en" && second.firstOrNull()?.isUpperCase() == true) {
+        return second to firstEntry
+      }
+    }
+    return null
+  }
+
+  private fun stripQuotedSpans(text: String): String =
+    quotedSpanRegex.replace(text, " ")
+
+  companion object {
+    val EMPTY = DialogueVerbsBook(emptyMap())
+    private val quotedSpanRegex =
+      Regex(""""[^"\n]{1,}"|\u201C[^\u201D\n]{1,}\u201D""")
+    private val tokenRegex = Regex("""[\p{L}\p{M}]+""")
+    private val enPairRegex = Regex("""\b([A-Za-z][A-Za-z]{1,20})\s+([A-Za-z][A-Za-z]{1,20})\b""")
+    private val hiNameVerbRegex = Regex("""([\u0900-\u0963\u0966-\u097F]{2,20})\s+([\u0900-\u0963\u0966-\u097F]{2,20})""")
+
+    fun parseJson(rawJson: String): DialogueVerbsBook {
+      if (rawJson.isBlank()) return EMPTY
+      return runCatching {
+        val root = JSONObject(rawJson)
+        val arr = root.optJSONArray("entries") ?: return EMPTY
+        val map = LinkedHashMap<String, DialogueVerbEntry>(arr.length())
+        for (i in 0 until arr.length()) {
+          val obj = arr.optJSONObject(i) ?: continue
+          val verb = Normalizer.normalize(obj.optString("verb").trim(), Normalizer.Form.NFC).lowercase(Locale.ROOT)
+          val lang = obj.optString("lang").trim().lowercase(Locale.ROOT).ifEmpty { "en" }
+          if (verb.isEmpty()) continue
+          val rawGender = if (obj.isNull("genderHint")) "" else obj.optString("genderHint").trim().uppercase(Locale.ROOT)
+          val gender = rawGender.takeIf { it == "F" || it == "M" }
+          val moodName = obj.optString("moodHint").trim().uppercase(Locale.ROOT)
+          val mood = MoodHint.entries.firstOrNull { it.name == moodName } ?: MoodHint.NEUTRAL
+          map[verb] = DialogueVerbEntry(verb = verb, lang = lang, genderHint = gender, moodHint = mood)
+        }
+        DialogueVerbsBook(map)
+      }.getOrDefault(EMPTY)
+    }
+  }
+}
+
 /**
  * Container holding all lazily loaded Phase 2B offline speech books + builders for the
  * `IpaOverrideResolver` priority chain:
@@ -385,6 +513,7 @@ class LoadedSpeechBooks(
   val acronyms: AcronymsBook = AcronymsBook.EMPTY,
   val ocrConfusables: OcrConfusablesBook = OcrConfusablesBook.EMPTY,
   val hinglishCore: HinglishCoreBook = HinglishCoreBook.EMPTY,
+  val dialogueVerbs: DialogueVerbsBook = DialogueVerbsBook.EMPTY,
   val ocrRepair: OcrLexiconRepair = OcrLexiconRepair(PackedWordSet.EMPTY, PackedWordSet.EMPTY),
 ) {
   /** Builds the wired pure-Kotlin Standard-IPA priority resolver. */
@@ -430,6 +559,20 @@ class LoadedSpeechBooks(
     )
   }
 
+  val hasAnyLoadedData: Boolean
+    get() =
+      lexicon.core != null ||
+        lexicon.gbDelta != null ||
+        namesBook.size > 0 ||
+        heteronymBook.size > 0 ||
+        abbrevEn.size > 0 ||
+        abbrevHi.size > 0 ||
+        acronyms.speakAsWord.isNotEmpty() ||
+        acronyms.spellLetters.isNotEmpty() ||
+        hinglishCore.size > 0 ||
+        dialogueVerbs.size > 0 ||
+        ocrRepair.estimatedHeapBytes > 0L
+
   /**
    * Approximate Java heap footprint in bytes across all in-memory rule books & packed OCR tables.
    * (`lexicon_en_core.fdict` and `lexicon_en_gb_delta.fdict` are mmap-backed at ~0 KB Java heap.)
@@ -441,6 +584,7 @@ class LoadedSpeechBooks(
         (heteronymBook.size * 512L) +
         ((abbrevEn.size + abbrevHi.size) * 80L) +
         (hinglishCore.size * 96L) +
+        (dialogueVerbs.size * 96L) +
         32_768L
 }
 

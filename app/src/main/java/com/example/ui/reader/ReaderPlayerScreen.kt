@@ -454,6 +454,7 @@ fun ReaderPlayerContent(
   var showBookmarksSheet by remember { mutableStateOf(false) }
   var showMoreMenu by remember { mutableStateOf(false) }
   var pronunciationTargetWord by remember(docKey) { mutableStateOf<String?>(null) }
+  var lastSelectedWord by remember(docKey) { mutableStateOf("") }
   var pendingProFeaturePrompt by remember { mutableStateOf<com.example.security.ProFeature?>(null) }
   var pendingQuoteTextForPrompt by remember { mutableStateOf<String?>(null) }
   var jumpPillDismissed by remember(docKey) { mutableStateOf(false) }
@@ -773,7 +774,7 @@ fun ReaderPlayerContent(
                 },
                 onClick = {
                   showMoreMenu = false
-                  pronunciationTargetWord = ""
+                  pronunciationTargetWord = lastSelectedWord
                 },
                 modifier = Modifier.testTag("reader_menu_fix_pronunciation"),
               )
@@ -1087,7 +1088,10 @@ fun ReaderPlayerContent(
                 appearance = appearance,
                 themeMode = themeState.mode,
                 onChunkClick = onSentenceClickWithHaptic,
-                onWordLongPress = { word -> pronunciationTargetWord = word },
+                onWordLongPress = { word ->
+                  lastSelectedWord = word
+                  pronunciationTargetWord = word
+                },
               )
             }
           }
@@ -1774,9 +1778,14 @@ private fun FixPronunciationDialog(
 
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Fix pronunciation") },
+    title = { Text(stringResource(R.string.reader_menu_fix_pronunciation)) },
     text = {
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = stringResource(R.string.fix_pronunciation_local_note),
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
           value = wordInput,
           onValueChange = { wordInput = it },

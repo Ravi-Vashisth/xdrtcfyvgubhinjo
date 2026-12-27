@@ -10,8 +10,10 @@ import android.speech.tts.Voice
 import com.example.SessionTraceLogger
 import com.example.data.HindiVoiceEngine
 import com.example.data.MixedVoiceMode
+import com.example.engine.speech.LoadedSpeechBooks
 import com.example.engine.text.CastGenderHint
 import com.example.engine.text.CastSegment
+import com.example.engine.text.EnglishOovG2p
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.ScriptType
 import com.example.engine.text.SpeechChunk
@@ -84,6 +86,9 @@ class VoiceEngineRouter(
 
   @Volatile
   var customPronunciationRules: List<SpokenTextNormalizer.PronunciationRule> = emptyList()
+
+  @Volatile
+  var speechBooks: LoadedSpeechBooks? = null
 
   @Volatile
   private var offlineHindiVoices: List<Voice> = emptyList()
@@ -435,6 +440,7 @@ class VoiceEngineRouter(
                   sampleRate = targetSampleRate,
                   index = index * 100 + segIdx,
                   forceKokoroHindi = false,
+                  allowActiveBlend = !segment.isDialogue,
                   sessionId = sessionId,
                   isSessionActive = isSessionActive,
                 )
@@ -596,11 +602,14 @@ class VoiceEngineRouter(
   ): String {
     val trimmed = markdownHeadingPrefixRegex.replace(raw.trim(), "").trim()
     if (trimmed.isEmpty()) return ""
+    val textPronunciationRules =
+      if (customPronunciationRules.isEmpty()) emptyList()
+      else customPronunciationRules.filterNot { EnglishOovG2p.isSlashIpaRule(it) }
     val pronounced =
-      if (customPronunciationRules.isEmpty()) {
+      if (textPronunciationRules.isEmpty()) {
         trimmed
       } else {
-        SpokenTextNormalizer.applyPronunciationRules(trimmed, customPronunciationRules).trim()
+        SpokenTextNormalizer.applyPronunciationRules(trimmed, textPronunciationRules).trim()
       }
     if (pronounced.isEmpty()) return ""
     // Skip pure symbol fragments that cause int8 ONNX NaN artifacts.
@@ -608,7 +617,10 @@ class VoiceEngineRouter(
     val sanitized =
       if (HindiDevanagariG2p.containsDevanagari(pronounced)) {
         pronounced
-      } else if (englishNeedsFullNormalizeRegex.containsMatchIn(pronounced)) {
+      } else if (
+        englishNeedsFullNormalizeRegex.containsMatchIn(pronounced) ||
+          SpokenTextNormalizer.hasStrongHinglishContext(pronounced)
+      ) {
         SpokenTextNormalizer.normalize(pronounced, locale = Locale.US, preserveQuotes = false)
           .ifEmpty { SpokenTextNormalizer.sanitizeForKokoro(pronounced) }
           .ifEmpty { pronounced }
@@ -643,12 +655,19 @@ class VoiceEngineRouter(
     index: Int,
     forceKokoroHindi: Boolean,
     blendKeyOverride: String? = null,
+    allowActiveBlend: Boolean = true,
     sessionId: Long,
     isSessionActive: (Long) -> Boolean,
   ): List<AudioDspProcessor.PcmSegment> {
     if (!isSessionActive(sessionId)) return emptyList()
-    val effectiveBlendKey = blendKeyOverride ?: activeBlendKey
+    val effectiveBlendKey =
+      resolveEffectiveBlendKey(
+        activeBlendKey = activeBlendKey,
+        blendKeyOverride = blendKeyOverride,
+        allowActiveBlend = allowActiveBlend,
+      )
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(text)
+    val userIpaLayer = EnglishOovG2p.buildUserCustomIpaLayer(customPronunciationRules)
 
     // Explicit blend preview (including Hindi/Hinglish blend) routes directly through VoiceStyleBlender.
     if (blendKeyOverride != null) {
@@ -664,6 +683,7 @@ class VoiceEngineRouter(
             traceBlendKey = blendKeyOverride,
             traceChunkIndex = index,
             traceRawText = rawText,
+            userCustomLayer = userIpaLayer,
           )
         if (blendPcm != null && blendPcm.isNotEmpty()) {
           return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
@@ -685,6 +705,7 @@ class VoiceEngineRouter(
               traceBlendKey = effectiveBlendKey,
               traceChunkIndex = index,
               traceRawText = rawText,
+              userCustomLayer = userIpaLayer,
             )
           if (blendPcm != null && blendPcm.isNotEmpty()) {
             return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
@@ -704,6 +725,7 @@ class VoiceEngineRouter(
           speakerId = safeFallbackSid,
           traceChunkIndex = index,
           traceRawText = rawText,
+          userCustomLayer = userIpaLayer,
         ) ?: return emptyList()
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
@@ -740,6 +762,9 @@ class VoiceEngineRouter(
           runs = runs,
           supportedCodepoints = supported,
           englishLexicon = ttsWrapper.englishLexicon,
+          speechBooks = ttsWrapper.speechBooks ?: speechBooks,
+          englishLanguageTag = KokoroOrtEngine.resolveEnglishLanguageTag(pairedEnSid, ttsWrapper.numSpeakers),
+          userCustomLayer = userIpaLayer,
           normalizeRun = { run ->
             if (run.isDevanagari) {
               SpokenTextNormalizer.normalize(run.text)
@@ -901,6 +926,7 @@ class VoiceEngineRouter(
             speakerId = enSid,
             traceChunkIndex = index,
             traceRawText = traceRunRaw,
+            userCustomLayer = userIpaLayer,
           ) ?: continue
         val pauseBefore = if (segments.isEmpty()) 0L else 40L
         segments.add(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = pauseBefore))
@@ -1341,6 +1367,13 @@ class VoiceEngineRouter(
     const val SUB_SPAN_SILENCE_MARGIN_MS = 50
     const val SUB_SPAN_SILENCE_THRESHOLD = 96 // ~-50.7 dBFS so unvoiced s/sh/f/k/t tails survive
     const val SUB_SPAN_TRIM_FADE_MS = 7
+
+    /** Returns the active blend key unless overridden or disabled for a Full Cast dialogue character slot. */
+    internal fun resolveEffectiveBlendKey(
+      activeBlendKey: String?,
+      blendKeyOverride: String? = null,
+      allowActiveBlend: Boolean = true,
+    ): String? = blendKeyOverride ?: if (allowActiveBlend) activeBlendKey else null
 
     /**
      * Trims excessive leading/trailing near-silence on synthesized sub-spans while preserving

@@ -33,6 +33,15 @@
       ]
     },
     {
+      "name": "dialogue_verbs.json",
+      "bytes": 5368,
+      "entries": 60,
+      "sha256": "018d098e396007cbc5a247982a7f655adb2c2eb0b29751ac6e83caa4e06a9634",
+      "licenseIds": [
+        "Apache-2.0"
+      ]
+    },
+    {
       "name": "heteronyms_en.json",
       "bytes": 132211,
       "entries": 121,
@@ -43,9 +52,9 @@
     },
     {
       "name": "hinglish_core.tsv",
-      "bytes": 12371,
-      "entries": 495,
-      "sha256": "b2c9b07ab49e501deefe260daf1458ceec6cac6cd60c212dd0bce45a06595ebf",
+      "bytes": 12594,
+      "entries": 504,
+      "sha256": "6916fa7807aaf7d93c5ef34bb0f67e77e60af1d6fbe4a3a0c325c4528bf2e01c",
       "licenseIds": [
         "Folio-FirstParty"
       ]
