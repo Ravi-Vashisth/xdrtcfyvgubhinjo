@@ -64,7 +64,8 @@ object SessionTraceLogger {
   }
 
   fun setActiveVoicePackInfo(state: VoicePackState, speakerCount: Int?) {
-    activeVoicePackLabel =
+    val prevLabel = activeVoicePackLabel
+    val newLabel =
       when (state) {
         is VoicePackState.Ready ->
           "ready(speakers=${speakerCount ?: 0})"
@@ -77,6 +78,15 @@ object SessionTraceLogger {
         VoicePackState.NotInstalled ->
           "not_installed"
       }
+    activeVoicePackLabel = newLabel
+    if (isEnabled && state is VoicePackState.Ready && prevLabel != newLabel) {
+      enqueueLine("TTS", "voice_pack_ready", "speakers" to (speakerCount ?: 0))
+    }
+  }
+
+  fun ttsEvent(event: String, vararg fields: Pair<String, Any?>) {
+    if (!isEnabled) return
+    enqueueLine("TTS", event, *fields)
   }
 
   fun setEnabled(

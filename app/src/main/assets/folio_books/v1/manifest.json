@@ -89,9 +89,9 @@
     },
     {
       "name": "ocr_confusables.json",
-      "bytes": 1343,
+      "bytes": 1394,
       "entries": 16,
-      "sha256": "fe7a978e6da8e8d61134224a998ec5774e8d6da9fe576a36f99e0f0c293b7b35",
+      "sha256": "fd5b25a537406523cf68c5ed00d17d1f8a5df5f3c7a05efd72fe6a16aa787aa1",
       "licenseIds": [
         "Folio-FirstParty"
       ]

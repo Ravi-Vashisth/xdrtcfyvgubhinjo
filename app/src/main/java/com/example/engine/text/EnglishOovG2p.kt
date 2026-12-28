@@ -35,7 +35,7 @@ object EnglishOovG2p {
     ) : Resolution()
   }
 
-  private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '-', '—', '–', '(', ')')
+  private val punctuationPassThrough = setOf('.', ',', '!', '?', ';', ':', '—', '–', '(', ')')
   private val whitespaceRegex = Regex("""\s+""")
   private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\u2019\-][A-Za-z0-9]+)*""")
   private val alphaDigitBoundaryRegex = Regex("""(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])""")

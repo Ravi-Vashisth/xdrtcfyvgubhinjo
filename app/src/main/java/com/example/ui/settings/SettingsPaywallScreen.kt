@@ -294,42 +294,59 @@ fun SettingsPaywallScreen(
 
         if (BuildConfig.DEBUG) {
           item(key = "diagnostics_log_card") {
-            DiagnosticsLogCard(
-              enabled = traceLogEnabled,
-              logSizeBytes = traceLogSizeBytes,
-              onToggle = { enable ->
-                traceLogEnabled = enable
-                SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
-                SessionTraceLogger.setEnabled(enable, context)
-                coroutineScope.launch {
-                  readerPreferences.setSessionTraceEnabled(enable)
-                  withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
-                  traceLogSizeBytes =
-                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-                }
-              },
-              onExport = {
-                coroutineScope.launch {
-                  val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
-                  if (!ok) {
-                    snackbarHostState.showSnackbar(
-                      context.getString(R.string.diagnostics_log_export_failed),
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              DiagnosticsLogCard(
+                enabled = traceLogEnabled,
+                logSizeBytes = traceLogSizeBytes,
+                onToggle = { enable ->
+                  traceLogEnabled = enable
+                  SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
+                  SessionTraceLogger.setEnabled(enable, context)
+                  coroutineScope.launch {
+                    readerPreferences.setSessionTraceEnabled(enable)
+                    withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
+                    traceLogSizeBytes =
+                      withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                  }
+                },
+                onExport = {
+                  coroutineScope.launch {
+                    val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
+                    if (!ok) {
+                      snackbarHostState.showSnackbar(
+                        context.getString(R.string.diagnostics_log_export_failed),
+                      )
+                    }
+                  }
+                },
+                onClear = {
+                  coroutineScope.launch {
+                    withContext(Dispatchers.IO) {
+                      SessionTraceLogger.clear(context)
+                      SessionTraceLogger.flush()
+                    }
+                    traceLogSizeBytes =
+                      withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                    snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
+                  }
+                },
+              )
+              OutlinedButton(
+                onClick = {
+                  runCatching {
+                    context.startActivity(
+                      Intent().setClassName(context, "com.example.voicelab.VoiceLabActivity"),
                     )
                   }
-                }
-              },
-              onClear = {
-                coroutineScope.launch {
-                  withContext(Dispatchers.IO) {
-                    SessionTraceLogger.clear(context)
-                    SessionTraceLogger.flush()
-                  }
-                  traceLogSizeBytes =
-                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-                  snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
-                }
-              },
-            )
+                },
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .heightIn(min = 48.dp)
+                  .testTag("settings_open_voice_lab_button"),
+              ) {
+                Text("Open Voice Lab (Debug)")
+              }
+            }
           }
         }
 

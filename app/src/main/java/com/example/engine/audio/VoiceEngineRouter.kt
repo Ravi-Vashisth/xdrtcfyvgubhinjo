@@ -632,7 +632,9 @@ class VoiceEngineRouter(
         englishNeedsFullNormalizeRegex.containsMatchIn(pronounced) ||
           SpokenTextNormalizer.hasStrongHinglishContext(pronounced)
       ) {
-        SpokenTextNormalizer.normalize(pronounced, locale = Locale.US, preserveQuotes = false)
+        SpokenTextNormalizer.stripLeadingListHyphens(
+          SpokenTextNormalizer.normalize(pronounced, locale = Locale.US, preserveQuotes = false),
+        )
           .ifEmpty { SpokenTextNormalizer.sanitizeForKokoro(pronounced) }
           .ifEmpty { pronounced }
       } else {
@@ -681,33 +683,20 @@ class VoiceEngineRouter(
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(text)
     val userIpaLayer = EnglishOovG2p.buildUserCustomIpaLayer(customPronunciationRules)
 
-    // Explicit blend preview (including Hindi/Hinglish blend) routes directly through VoiceStyleBlender.
-    if (blendKeyOverride != null) {
-      val blendComponents =
-        KokoroVoiceCatalog.resolveBlendComponents(blendKeyOverride, ttsWrapper.numSpeakers)
-      if (blendComponents != null) {
-        val blendPcm =
-          ttsWrapper.synthesizePcmWithBlend(
-            text = text,
-            languageHint = if (hasDevanagari) "hi" else "en",
-            components = blendComponents,
-            speed = KokoroOrtEngine.KOKORO_SPEED,
-            traceBlendKey = blendKeyOverride,
-            traceChunkIndex = index,
-            traceRawText = rawText,
-            userCustomLayer = userIpaLayer,
-          )
-        if (blendPcm != null && blendPcm.isNotEmpty()) {
-          return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
-        }
-      }
-    }
+    val useSystemHindi =
+      blendKeyOverride == null &&
+        hasDevanagari &&
+        !shouldUseKokoroForHindi(forceKokoroHindi = forceKokoroHindi)
+    val canUseActiveBlend =
+      effectiveBlendKey != null &&
+        (!hasDevanagari || (!useSystemHindi && ttsWrapper.supportsHindiKokoro))
 
-    if (!hasDevanagari) {
-      if (effectiveBlendKey != null) {
-        val blendComponents =
-          KokoroVoiceCatalog.resolveBlendComponents(effectiveBlendKey, ttsWrapper.numSpeakers)
-        if (blendComponents != null) {
+    // Route EN, HI, and mixed Hinglish uniformly through the active/preview Signature Blend.
+    if (canUseActiveBlend) {
+      val blendComponents =
+        KokoroVoiceCatalog.resolveBlendComponents(effectiveBlendKey, ttsWrapper.numSpeakers)
+      if (blendComponents != null) {
+        if (!hasDevanagari) {
           val blendPcm =
             ttsWrapper.synthesizePcmWithBlend(
               text = text,
@@ -722,8 +711,91 @@ class VoiceEngineRouter(
           if (blendPcm != null && blendPcm.isNotEmpty()) {
             return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
           }
+        } else {
+          val blendRuns =
+            HindiDevanagariG2p.splitHinglishRuns(
+              text = text,
+              minLatinRunWords = MIN_LATIN_WORDS_FOR_KOKORO_SPLIT,
+            )
+          val blendHasBothScripts =
+            blendRuns.any { it.isDevanagari } && blendRuns.any { !it.isDevanagari }
+          if (blendHasBothScripts) {
+            val primarySid = blendComponents.first().first
+            val unifiedIpa =
+              KokoroOrtEngine.buildUnifiedMixedIpa(
+                runs = blendRuns,
+                supportedCodepoints = ttsWrapper.supportedTokenCodepoints,
+                englishLexicon = ttsWrapper.englishLexicon,
+                speechBooks = ttsWrapper.speechBooks ?: speechBooks,
+                englishLanguageTag =
+                  KokoroOrtEngine.resolveEnglishLanguageTag(primarySid, ttsWrapper.numSpeakers),
+                userCustomLayer = userIpaLayer,
+                normalizeRun = { run ->
+                  if (run.isDevanagari) {
+                    SpokenTextNormalizer.normalize(run.text)
+                  } else {
+                    prepareForSynthesis(run.text, padShortStandalone = false)
+                  }
+                },
+              )
+            if (unifiedIpa.isNotEmpty()) {
+              val codepoints = unifiedIpa.codePoints().toArray()
+              val blendPcm =
+                ttsWrapper.synthesizePhonemesWithStyle(
+                  codepoints = codepoints,
+                  hiSpeakerId = primarySid,
+                  blendComponents = blendComponents,
+                  traceBlendKey = effectiveBlendKey,
+                  speed = KokoroOrtEngine.KOKORO_SPEED,
+                  traceChunkIndex = index,
+                  traceRawText = rawText,
+                  traceNormalizedText = unifiedIpa,
+                )
+              if (blendPcm != null && blendPcm.isNotEmpty()) {
+                if (SessionTraceLogger.isEnabled) {
+                  SessionTraceLogger.tts(
+                    chunkIndex = index,
+                    voiceId = effectiveBlendKey,
+                    style = null,
+                    speed = KokoroOrtEngine.KOKORO_SPEED,
+                    lang = "hi_en",
+                    rawText = rawText,
+                    normalizedText = unifiedIpa,
+                    droppedChars = "",
+                    tokenCount = codepoints.size,
+                    threads = null,
+                    synthMs = 0L,
+                    audioMs = (blendPcm.size.toLong() * 1000L) / sampleRate.coerceAtLeast(1),
+                    rtf = null,
+                    cacheStatus = "mixed_mode=ACTIVE_BLEND blend=$effectiveBlendKey unifiedCall=true",
+                    event = "mixed_mode",
+                  )
+                }
+                return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
+              }
+            }
+          } else {
+            val normalizedHi = SpokenTextNormalizer.normalize(text).ifEmpty { text }
+            val blendPcm =
+              ttsWrapper.synthesizePcmWithBlend(
+                text = normalizedHi,
+                languageHint = "hi",
+                components = blendComponents,
+                speed = KokoroOrtEngine.KOKORO_SPEED,
+                traceBlendKey = effectiveBlendKey,
+                traceChunkIndex = index,
+                traceRawText = rawText,
+                userCustomLayer = userIpaLayer,
+              )
+            if (blendPcm != null && blendPcm.isNotEmpty()) {
+              return listOf(AudioDspProcessor.PcmSegment(pcm = blendPcm, pauseBeforeMs = 0L))
+            }
+          }
         }
       }
+    }
+
+    if (!hasDevanagari) {
       val safeFallbackSid =
         if (effectiveBlendKey != null) {
           KokoroVoiceCatalog.primarySpeakerIdForBlend(effectiveBlendKey, ttsWrapper.numSpeakers)
@@ -742,7 +814,6 @@ class VoiceEngineRouter(
       return listOf(AudioDspProcessor.PcmSegment(pcm = pcm, pauseBeforeMs = 0L))
     }
 
-    val useSystemHindi = !shouldUseKokoroForHindi(forceKokoroHindi = forceKokoroHindi)
     if (!useSystemHindi && !ttsWrapper.supportsHindiKokoro) {
       return emptyList()
     }
@@ -765,10 +836,23 @@ class VoiceEngineRouter(
     val pairedEnSid = pairEnglishVoiceForHindi(hindiSid, speakerId)
     val supported = ttsWrapper.supportedTokenCodepoints
     val hasBothScripts = runs.any { it.isDevanagari } && runs.any { !it.isDevanagari }
-    val activeMixedMode = if (!useSystemHindi && hasBothScripts) mixedVoiceMode else MixedVoiceMode.SEPARATE
+    val decision =
+      resolveMixedRoutingDecision(
+        useSystemHindi = useSystemHindi,
+        hasBothScripts = hasBothScripts,
+        effectiveBlendKey = effectiveBlendKey,
+        mixedVoiceMode = mixedVoiceMode,
+        runs = runs,
+      )
+    val useUnifiedMixed =
+      !useSystemHindi &&
+        hasBothScripts &&
+        (decision == MixedRoutingDecision.UNIFIED_HINDI ||
+          decision == MixedRoutingDecision.BLENDED ||
+          decision == MixedRoutingDecision.SEPARATE_COLLAPSED)
 
-    // Unified single-ORT-call experiment for mixed Hindi + English (UNIFIED_HINDI or BLENDED 60/40)
-    if (!useSystemHindi && hasBothScripts && activeMixedMode != MixedVoiceMode.SEPARATE) {
+    // Unified single-ORT-call path for mixed Hindi + English (UNIFIED_HINDI, BLENDED 60/40, or collapsed short connectors)
+    if (useUnifiedMixed) {
       val unifiedIpa =
         KokoroOrtEngine.buildUnifiedMixedIpa(
           runs = runs,
@@ -787,12 +871,13 @@ class VoiceEngineRouter(
         )
       if (unifiedIpa.isNotEmpty()) {
         val codepoints = unifiedIpa.codePoints().toArray()
+        val isBlended = decision == MixedRoutingDecision.BLENDED
         val pcm =
           ttsWrapper.synthesizePhonemesWithStyle(
             codepoints = codepoints,
             hiSpeakerId = hindiSid,
-            enSpeakerId = if (activeMixedMode == MixedVoiceMode.BLENDED) pairedEnSid else null,
-            blendEnabled = activeMixedMode == MixedVoiceMode.BLENDED,
+            enSpeakerId = if (isBlended) pairedEnSid else null,
+            blendEnabled = isBlended,
             traceChunkIndex = index,
             traceRawText = rawText,
             traceNormalizedText = unifiedIpa,
@@ -801,7 +886,7 @@ class VoiceEngineRouter(
           if (SessionTraceLogger.isEnabled) {
             SessionTraceLogger.tts(
               chunkIndex = index,
-              voiceId = if (activeMixedMode == MixedVoiceMode.BLENDED) "blend:$hindiSid+$pairedEnSid" else "sid:$hindiSid",
+              voiceId = if (isBlended) "blend:$hindiSid+$pairedEnSid" else "sid:$hindiSid",
               style = null,
               speed = null,
               lang = "hi_en",
@@ -813,7 +898,7 @@ class VoiceEngineRouter(
               synthMs = 0L,
               audioMs = (pcm.size.toLong() * 1000L) / sampleRate.coerceAtLeast(1),
               rtf = null,
-              cacheStatus = "mixed_mode=${activeMixedMode.name} hiVoice=$hindiSid enVoice=$pairedEnSid unifiedCall=true",
+              cacheStatus = "mixed_mode=${decision.name} hiVoice=$hindiSid enVoice=$pairedEnSid unifiedCall=true",
               event = "mixed_mode",
             )
           }
@@ -1006,20 +1091,8 @@ class VoiceEngineRouter(
         )
       }
 
-    val rmsValues =
-      trimmed.map { seg ->
-        if (seg.pcm.isEmpty()) 0.0
-        else {
-          var sumSq = 0.0
-          for (s in seg.pcm) {
-            val d = s.toDouble()
-            sumSq += d * d
-          }
-          kotlin.math.sqrt(sumSq / seg.pcm.size)
-        }
-      }.filter { it > 50.0 }
-    if (rmsValues.isEmpty()) return trimmed
-    val targetRms = rmsValues.average()
+    val targetRms = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO * 32767.0
+    val activeThreshold = SUB_SPAN_SILENCE_THRESHOLD.toDouble()
 
     return trimmed.map { seg ->
       val pcm = seg.pcm
@@ -1032,18 +1105,32 @@ class VoiceEngineRouter(
       val dcOffset =
         if (abs(mean) / 32768.0 >= AudioDspProcessor.DC_OFFSET_THRESHOLD) mean else 0.0
 
-      var sumSq = 0.0
+      var sumSqAll = 0.0
+      var sumSqActive = 0.0
+      var activeCount = 0
       var peakAbs = 0.0
       for (s in pcm) {
         val d = s.toDouble() - dcOffset
-        sumSq += d * d
+        val sq = d * d
+        sumSqAll += sq
         val a = abs(d)
+        if (a >= activeThreshold) {
+          sumSqActive += sq
+          activeCount++
+        }
         if (a > peakAbs) peakAbs = a
       }
-      val segRms = sqrt(sumSq / pcm.size)
+      val segRms =
+        if (activeCount > 0) sqrt(sumSqActive / activeCount) else sqrt(sumSqAll / pcm.size)
       val rawGain =
-        if (segRms > 50.0) (targetRms / segRms).toFloat().coerceIn(0.45f, 2.2f) else 1.0f
-      // Peak-safe headroom cap: never push loud waveform peaks above MAX_PEAK (-4.0 dBFS).
+        if (segRms > 50.0) {
+          (targetRms / segRms)
+            .toFloat()
+            .coerceIn(0.45f, AudioDspProcessor.MAX_UPWARD_GAIN.toFloat())
+        } else {
+          1.0f
+        }
+      // Peak-safe linear headroom cap: never push waveform peaks above MAX_PEAK (-4.0 dBFS).
       val peakNorm = (peakAbs / 32767.0).toFloat()
       val gain =
         if (peakNorm > 0f && rawGain * peakNorm > AudioDspProcessor.MAX_PEAK) {
@@ -1393,14 +1480,64 @@ class VoiceEngineRouter(
     return GOOGLE_HI_MALE_TOKENS.any { name.contains(it) }
   }
 
+  internal enum class MixedRoutingDecision {
+    SYSTEM_HINDI,
+    ACTIVE_BLEND,
+    UNIFIED_HINDI,
+    BLENDED,
+    SEPARATE_COLLAPSED,
+    SEPARATE,
+  }
+
   companion object {
     private const val TAG = "VoiceEngineRouter"
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
-    const val KOKORO_HINDI_PAIRED_SPEED = 1.12f
+    const val MAX_DEVANAGARI_CONNECTOR_WORDS = 2
+    const val KOKORO_HINDI_PAIRED_SPEED = 1.0f
     const val SUB_SPAN_SILENCE_MARGIN_MS = 50
     const val SUB_SPAN_SILENCE_THRESHOLD = 96 // ~-50.7 dBFS so unvoiced s/sh/f/k/t tails survive
     const val SUB_SPAN_TRIM_FADE_MS = 7
+
+    /** Returns true when a mixed sentence has short Devanagari connector spans (<= 2 words) that would trigger 1-word Kokoro padding ping-pong. */
+    internal fun hasShortDevanagariConnector(
+      runs: List<HindiDevanagariG2p.LanguageRun>,
+      maxConnectorWords: Int = MAX_DEVANAGARI_CONNECTOR_WORDS,
+    ): Boolean {
+      if (runs.size < 2) return false
+      val hasDeva = runs.any { it.isDevanagari }
+      val hasLatin = runs.any { !it.isDevanagari }
+      if (!hasDeva || !hasLatin) return false
+      return runs.withIndex().any { (idx, run) ->
+        if (!run.isDevanagari) return@any false
+        val flankedByLatin =
+          idx > 0 && idx < runs.lastIndex && !runs[idx - 1].isDevanagari && !runs[idx + 1].isDevanagari
+        if (!flankedByLatin) return@any false
+        val wordCount =
+          run.text.trim().split(Regex("""\s+""")).count { token ->
+            HindiDevanagariG2p.containsDevanagari(token)
+          }
+        wordCount in 1..maxConnectorWords
+      }
+    }
+
+    /** Pure routing decision for mixed Devanagari + Latin text so active blends and short connectors stay on one coherent ORT call. */
+    internal fun resolveMixedRoutingDecision(
+      useSystemHindi: Boolean,
+      hasBothScripts: Boolean,
+      effectiveBlendKey: String?,
+      mixedVoiceMode: MixedVoiceMode,
+      runs: List<HindiDevanagariG2p.LanguageRun>,
+    ): MixedRoutingDecision =
+      when {
+        useSystemHindi -> MixedRoutingDecision.SYSTEM_HINDI
+        !effectiveBlendKey.isNullOrBlank() -> MixedRoutingDecision.ACTIVE_BLEND
+        !hasBothScripts -> MixedRoutingDecision.SEPARATE
+        mixedVoiceMode == MixedVoiceMode.BLENDED -> MixedRoutingDecision.BLENDED
+        mixedVoiceMode == MixedVoiceMode.UNIFIED_HINDI -> MixedRoutingDecision.UNIFIED_HINDI
+        hasShortDevanagariConnector(runs) -> MixedRoutingDecision.SEPARATE_COLLAPSED
+        else -> MixedRoutingDecision.SEPARATE
+      }
 
     /** Returns the active blend key unless overridden or disabled for a Full Cast dialogue character slot. */
     internal fun resolveEffectiveBlendKey(

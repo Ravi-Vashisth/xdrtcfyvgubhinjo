@@ -912,9 +912,23 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
   }
 
+  @Volatile private var lastTapSentenceIndex: Int = -1
+  @Volatile private var lastTapSentenceElapsedMs: Long = 0L
+
   fun onSentenceClicked(index: Int) {
-    val sentences = _uiState.value.sentencesList
+    val state = _uiState.value
+    val sentences = state.sentencesList
     if (index !in sentences.indices) return
+    val nowMs = SystemClock.elapsedRealtime()
+    if (
+      index == lastTapSentenceIndex &&
+        nowMs - lastTapSentenceElapsedMs < 350L &&
+        (state.isPlaying || state.isBuffering || playWhenSynthesized)
+    ) {
+      return
+    }
+    lastTapSentenceIndex = index
+    lastTapSentenceElapsedMs = nowMs
 
     SessionTraceLogger.ui("tap_sentence", "idx" to index)
     stopVoicePreview()
@@ -922,7 +936,12 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val newSessionId = advanceAndHardStopSession()
     playWhenSynthesized = true
     updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true, sessionId = newSessionId)
-    synthesisQueue.playSentence(index, sessionId = newSessionId, fastStart = false)
+    synthesisQueue.playSentence(
+      index = index,
+      sessionId = newSessionId,
+      fastStart = false,
+      preserveReusableCache = true,
+    )
   }
 
   fun onSeekToSentence(index: Int) {
@@ -937,10 +956,15 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     if (wasPlaying) {
       playWhenSynthesized = true
       updateCurrentSentenceIndex(index, isPlaying = true, isBuffering = true, sessionId = newSessionId)
-      synthesisQueue.playSentence(index, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        index = index,
+        sessionId = newSessionId,
+        fastStart = false,
+        preserveReusableCache = true,
+      )
     } else {
       playWhenSynthesized = false
-      synthesisQueue.startNewSession(requestedSessionId = newSessionId)
+      synthesisQueue.startNewSession(requestedSessionId = newSessionId, preserveReusableCache = true)
       updateCurrentSentenceIndex(index, isPlaying = false, isBuffering = false, sessionId = newSessionId)
     }
   }
@@ -1059,7 +1083,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     applyStylePlaybackParameters(mediaController, state.currentSentenceIndex)
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     persistVoicePreferencesToRoom(
       readingStyle = style,
@@ -1090,7 +1118,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     persistVoicePreferencesToRoom(
       readingStyle = state.selectedReadingStyle,
@@ -1129,7 +1161,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = false,
+      )
     }
     persistVoicePreferencesToRoom(
       readingStyle = state.selectedReadingStyle,
@@ -1165,7 +1201,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     persistFullCastPreferencesToRoom(enabled, state.castConfig)
   }
@@ -1194,7 +1234,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     persistFullCastPreferencesToRoom(state.isFullCastEnabled, updatedConfig)
   }
@@ -1239,7 +1283,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     viewModelScope.launch(Dispatchers.IO) {
       runCatching { readerPreferences.setHindiVoiceEngine(engine) }
@@ -1261,7 +1309,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     }
     if (wasPlaying && state.sentencesList.isNotEmpty()) {
       playWhenSynthesized = true
-      synthesisQueue.playSentence(state.currentSentenceIndex, sessionId = newSessionId, fastStart = true)
+      synthesisQueue.playSentence(
+        state.currentSentenceIndex,
+        sessionId = newSessionId,
+        fastStart = state.activeEngine != ActiveTtsEngine.KOKORO_AI,
+      )
     }
     viewModelScope.launch(Dispatchers.IO) {
       runCatching { readerPreferences.setMixedVoiceMode(mode) }
@@ -1858,6 +1910,32 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
           ttsEngineManager.setHindiVoiceEngine(prefs.hindiVoiceEngine, invalidateQueued = false)
           ttsEngineManager.setMixedVoiceMode(prefs.mixedVoiceMode, invalidateQueued = false)
           val safeBlend = ttsEngineManager.setActiveBlendKey(prefs.activeBlendKey, invalidateQueued = false)
+          val alignedSpeakerForBlend =
+            if (safeBlend != null) {
+              val blendProfile = com.example.engine.audio.KokoroVoiceCatalog.blendByKey(safeBlend)
+              val currentSpeaker = _uiState.value.manualSpeakerId
+              if (
+                blendProfile != null &&
+                  blendProfile.language.startsWith("hi") &&
+                  (currentSpeaker == null || currentSpeaker !in 31..34)
+              ) {
+                com.example.engine.audio.KokoroVoiceCatalog.primarySpeakerIdForBlend(
+                  safeBlend,
+                  resolveEffectiveSpeakerCount(_uiState.value.availableSpeakersCount),
+                ).also { fallbackSid ->
+                  ttsEngineManager.configureStyleAndVoice(
+                    selected = _uiState.value.selectedReadingStyle,
+                    documentOpeningText = documentOpeningSample,
+                    speakerId = fallbackSid,
+                    invalidateQueued = false,
+                  )
+                }
+              } else {
+                currentSpeaker
+              }
+            } else {
+              _uiState.value.manualSpeakerId
+            }
           latestListenLogByBook = prefs.listenLogByBook
           latestVoiceEqPreset = prefs.voiceEqPreset
           latestAmbienceMode = prefs.ambienceMode
@@ -1874,6 +1952,7 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               hindiVoiceEngine = prefs.hindiVoiceEngine,
               mixedVoiceMode = prefs.mixedVoiceMode,
               activeBlendKey = safeBlend,
+              manualSpeakerId = alignedSpeakerForBlend,
               studioVoiceBannerDismissed = prefs.studioVoiceBannerDismissed,
               listenLog = currentLog,
             )

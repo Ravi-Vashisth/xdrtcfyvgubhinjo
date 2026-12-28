@@ -120,7 +120,9 @@ class AudioSynthesisQueue(
   private val queueScope =
     CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
   private val activeSessionId = AtomicLong(0L)
+  private val cacheGeneration = AtomicLong(0L)
   private val cachedItems = ConcurrentHashMap<Int, SynthesizedItem>()
+  private val reusableSentenceFiles = ConcurrentHashMap<Int, File>()
   private val pendingSlots = ConcurrentHashMap.newKeySet<Int>()
 
   private val _state = MutableStateFlow<QueueState>(QueueState.Buffering)
@@ -169,6 +171,7 @@ class AudioSynthesisQueue(
     bookId: String? = null,
     requestedSessionId: Long? = null,
     deleteAllFiles: Boolean = false,
+    preserveReusableCache: Boolean = false,
   ): Long {
     val nextSession =
       if (requestedSessionId != null) {
@@ -176,8 +179,17 @@ class AudioSynthesisQueue(
       } else {
         activeSessionId.incrementAndGet()
       }
+    val bookChanged = bookId != null && sanitizeBookId(bookId) != currentBookId
     if (bookId != null) {
       currentBookId = sanitizeBookId(bookId)
+    }
+
+    val shouldPreserve = preserveReusableCache && !deleteAllFiles && !bookChanged
+    if (shouldPreserve) {
+      stashCachedItemsForReuse()
+    } else {
+      cacheGeneration.incrementAndGet()
+      clearReusableSentenceFiles()
     }
 
     isPaused = true
@@ -232,6 +244,7 @@ class AudioSynthesisQueue(
     index: Int,
     sessionId: Long? = null,
     fastStart: Boolean = true,
+    preserveReusableCache: Boolean = false,
   ) {
     val snapshot = chunks
     if (snapshot.isEmpty()) {
@@ -246,7 +259,12 @@ class AudioSynthesisQueue(
     // If caller started a new seek/play session, tear down any stale worker/channel/files first.
     val effectiveSession =
       if (sessionId != null && sessionId != activeSessionId.get()) {
-        startNewSession(bookId = currentBookId, requestedSessionId = sessionId, deleteAllFiles = false)
+        startNewSession(
+          bookId = currentBookId,
+          requestedSessionId = sessionId,
+          deleteAllFiles = false,
+          preserveReusableCache = preserveReusableCache,
+        )
       } else {
         activeSessionId.get()
       }
@@ -272,6 +290,9 @@ class AudioSynthesisQueue(
 
     val existing =
       cachedItems[startSlot]?.takeIf { it.sessionId == effectiveSession && it.wavFile.isFile }
+        ?: slots.getOrNull(startSlot)?.let { slot ->
+          tryPromoteReusableSlot(slot, effectiveSession)?.also { cachedItems[startSlot] = it }
+        }
     if (existing != null) {
       _state.value =
         QueueState.Ready(
@@ -529,6 +550,16 @@ class AudioSynthesisQueue(
               continue
             }
 
+            val promoted = tryPromoteReusableSlot(slot, sessionForWorker)
+            if (promoted != null) {
+              cachedItems[targetSlotIdx] = promoted
+              if (!isPaused && sessionForWorker == activeSessionId.get()) {
+                if (targetSlotIdx == activeSlotIndex) emitReady(promoted)
+                _itemReadyEvents.tryEmit(promoted)
+              }
+              continue
+            }
+
             val wavFile = synthesizeSlotToWav(slot, sessionForWorker)
             if (sessionForWorker != activeSessionId.get()) {
               runCatching { wavFile?.delete() }
@@ -681,6 +712,7 @@ class AudioSynthesisQueue(
     val tmpFile = File(sessionDir, "$baseName.tmp")
     val finalFile = File(sessionDir, "$baseName.wav")
     val isActive: (Long) -> Boolean = { sid -> sid == activeSessionId.get() }
+    val genAtStart = cacheGeneration.get()
 
     return try {
       val isLastSub = slot.chunkIndex == slot.totalChunksInSentence - 1
@@ -730,8 +762,18 @@ class AudioSynthesisQueue(
           }
         }
       if (sessionId != activeSessionId.get()) {
-        runCatching { tmpFile.delete() }
-        runCatching { finalFile.delete() }
+        if (
+          genAtStart == cacheGeneration.get() &&
+            slot.totalChunksInSentence == 1 &&
+            generated != null &&
+            generated.isFile &&
+            generated.length() > 44L
+        ) {
+          stashReusableFile(slot.parentSentenceIndex, generated)
+        } else {
+          runCatching { tmpFile.delete() }
+          runCatching { finalFile.delete() }
+        }
         return null
       }
       if (generated != null && generated.isFile && generated.length() > 44L) {
@@ -771,6 +813,80 @@ class AudioSynthesisQueue(
     }
   }
 
+  private fun reusableDirectory(): File = File(cacheDir, REUSABLE_DIR_NAME)
+
+  private fun stashCachedItemsForReuse() {
+    for (item in cachedItems.values) {
+      if (item.totalChunksInSentence == 1 && item.wavFile.isFile && item.wavFile.length() > 44L) {
+        stashReusableFile(item.parentSentenceIndex, item.wavFile)
+      }
+    }
+  }
+
+  private fun stashReusableFile(parentSentenceIndex: Int, sourceFile: File) {
+    if (!sourceFile.isFile || sourceFile.length() <= 44L) return
+    val dir = reusableDirectory().apply { mkdirs() }
+    val dest = File(dir, "reuse_${cacheGeneration.get()}_${currentBookId}_$parentSentenceIndex.wav")
+    if (dest.absolutePath == sourceFile.absolutePath) {
+      reusableSentenceFiles[parentSentenceIndex] = dest
+      return
+    }
+    val moved =
+      runCatching {
+        if (dest.exists()) dest.delete()
+        sourceFile.renameTo(dest) ||
+          sourceFile.copyTo(dest, overwrite = true).also { sourceFile.delete() }.exists()
+      }.getOrDefault(false)
+    if (moved && dest.isFile) {
+      reusableSentenceFiles[parentSentenceIndex] = dest
+      trimReusableMapIfNeeded()
+    }
+  }
+
+  private fun trimReusableMapIfNeeded() {
+    if (reusableSentenceFiles.size <= MAX_REUSABLE_FILES) return
+    val extras =
+      reusableSentenceFiles.entries
+        .sortedBy { it.value.lastModified() }
+        .take(reusableSentenceFiles.size - MAX_REUSABLE_FILES)
+    for ((idx, file) in extras) {
+      if (reusableSentenceFiles.remove(idx, file)) {
+        runCatching { file.delete() }
+      }
+    }
+  }
+
+  private fun tryPromoteReusableSlot(slot: SynthSlot, sessionId: Long): SynthesizedItem? {
+    if (slot.totalChunksInSentence != 1) return null
+    val reused = reusableSentenceFiles.remove(slot.parentSentenceIndex) ?: return null
+    if (!reused.isFile || reused.length() <= 44L) return null
+    val sessionDir = sessionDirectory(sessionId).apply { mkdirs() }
+    val baseName = buildCacheFileBaseName(slot.bookId, sessionId, slot.parentSentenceIndex, slot.chunkIndex)
+    val finalFile = File(sessionDir, "$baseName.wav")
+    val moved =
+      runCatching {
+        if (finalFile.exists()) finalFile.delete()
+        reused.renameTo(finalFile) ||
+          reused.copyTo(finalFile, overwrite = true).also { reused.delete() }.exists()
+      }.getOrDefault(false)
+    if (!moved || !finalFile.isFile || finalFile.length() <= 44L) return null
+    return SynthesizedItem(
+      slotIndex = slot.slotIndex,
+      itemId = slot.itemId,
+      parentSentenceIndex = slot.parentSentenceIndex,
+      chunkIndex = slot.chunkIndex,
+      totalChunksInSentence = slot.totalChunksInSentence,
+      wavFile = finalFile,
+      bookId = slot.bookId,
+      sessionId = slot.sessionId,
+    )
+  }
+
+  private fun clearReusableSentenceFiles() {
+    reusableSentenceFiles.clear()
+    runCatching { reusableDirectory().deleteRecursively() }
+  }
+
   private fun deleteStaleSessionFiles(keepSessionId: Long) {
     val entries = cacheDir.listFiles() ?: return
     val keepDirName = "$SESSION_DIR_PREFIX$keepSessionId"
@@ -795,6 +911,7 @@ class AudioSynthesisQueue(
   }
 
   private fun deleteCacheFolderContents() {
+    clearReusableSentenceFiles()
     cacheDir.listFiles()?.forEach { entry ->
       runCatching {
         if (entry.isDirectory) entry.deleteRecursively() else entry.delete()
@@ -809,6 +926,8 @@ class AudioSynthesisQueue(
     const val FAST_START_WORD_THRESHOLD = 13
     const val CACHE_FOLDER_NAME = "tts_cache"
     const val SESSION_DIR_PREFIX = "s_"
+    private const val REUSABLE_DIR_NAME = "reusable"
+    private const val MAX_REUSABLE_FILES = 16
     const val MAX_TTS_CACHE_BYTES = 150L * 1024L * 1024L
     private const val SUB_CHUNK_PAUSE_MS = 45L
 

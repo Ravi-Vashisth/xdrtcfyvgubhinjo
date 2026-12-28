@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import com.example.SessionTraceLogger
+import com.example.engine.speech.FolioBooksLoader
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -233,6 +234,11 @@ object PdfCleanExtractor {
       var ocrSuccessCount = 0
       var ocrAttemptCount = 0
       val ocrExtractor = OcrPageExtractor()
+      if (OcrPageExtractor.getInstalledOcrRepair() == null) {
+        val loaded =
+          FolioBooksLoader.getCachedSpeechBooks() ?: FolioBooksLoader.loadSpeechBooks(appContext)
+        OcrPageExtractor.installOcrRepair(loaded.ocrRepair)
+      }
 
       try {
         pfd =

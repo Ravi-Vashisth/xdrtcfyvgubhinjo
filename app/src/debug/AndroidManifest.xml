@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity
+            android:name="com.example.voicelab.VoiceLabActivity"
+            android:exported="false"
+            android:label="Voice Lab"
+            android:theme="@style/Theme.AudioReader"
+            android:windowSoftInputMode="adjustResize" />
+    </application>
+
+</manifest>

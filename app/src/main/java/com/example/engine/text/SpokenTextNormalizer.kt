@@ -225,7 +225,9 @@ object SpokenTextNormalizer {
   }
   private val ocrZoomRegex by lazy { Regex("""\bZ00m\b""") }
   private val ocrH20Regex by lazy { Regex("""(?<![A-Za-z0-9])H20(?![A-Za-z0-9])""") }
-  private val ocrRupeeGrRegex by lazy { Regex("""(?<=₹\s?\d{1,6}(?:\.\d{1,3})?)\s+Gr\b""") }
+  private val ocrRupeeGrRegex by lazy {
+    Regex("""((?:₹|(?i:(?<![A-Za-z])Rs\.?))\s*(?:\d{1,3}(?:,\d{2,3})+|\d+)(?:\.\d{1,3})?)\s+Gr\b""")
+  }
   private val ocrDevaRaRupeeRegex by lazy { Regex("""(?<![\u0900-\u097F])र(?=\s*\d)""") }
   private val ocrHashPlusMinusUnitRegex by lazy {
     Regex("""#(?=\d+(?:\.\d+)?\s*(?:mm|cm|m|km|kg|mg|g|ml|mL|L|%|°))""")
@@ -320,6 +322,9 @@ object SpokenTextNormalizer {
   private val shortDecadeRegex by lazy { Regex("""(?<![A-Za-z0-9])['\u2018\u2019]([0-9]0)s\b""") }
   private val emDashRegex by lazy { Regex("""[ \t]*\u2014[ \t]*""") }
   private val enDashWordRegex by lazy { Regex("""(?<!\d)[ \t]*\u2013[ \t]*|[ \t]*\u2013[ \t]*(?!\d)""") }
+  private val leadingListHyphenRegex by lazy { Regex("""(?m)^\s*-\s+(?=\S)""") }
+  private val leadingGluedHyphenRegex by lazy { Regex("""(?m)^\s*-(?=[A-Za-z\u0900-\u097F])""") }
+  private val spacedInlineHyphenRegex by lazy { Regex("""(?<=\S)[ \t]+-[ \t]+(?=\S)""") }
   private val ellipsisEndRegex by lazy { Regex("""(?:\.\.\.|\u2026)(?=[ \t]*(?:\n|$))""") }
   private val ellipsisMidRegex by lazy { Regex("""(?:\.\.\.|\u2026)[ \t]*""") }
   private val romanChapterRegex by lazy {
@@ -645,6 +650,7 @@ object SpokenTextNormalizer {
     text = expandDecades(text, effectiveLocale)
     text = expandShortDecades(text, effectiveLocale)
     text = expandSlashes(text, effectiveLocale)
+    text = expandUnits(text, effectiveLocale)
     text = expandEmails(text, effectiveLocale)
     text = expandSymbols(text, effectiveLocale)
     text = stripFootnoteMarkers(text)
@@ -652,9 +658,13 @@ object SpokenTextNormalizer {
     text = separateAlphanumericTokens(text, effectiveLocale)
     text = expandNumbers(text, effectiveLocale)
     text = unwrapSpokenPunctuation(text)
+    text = stripLeadingListHyphens(text)
     text = normalizeDialoguePauses(text)
     return cleanWhitespace(text)
   }
+
+  internal fun stripLeadingListHyphens(input: String): String =
+    leadingListHyphenRegex.replace(input, "")
 
   /**
    * Pure-Kotlin (no `android.icu` dependency) symbol expansion fallback called by [KokoroTokenizer]
@@ -813,6 +823,8 @@ object SpokenTextNormalizer {
   private fun normalizeDialoguePauses(input: String): String {
     var text = emDashRegex.replace(input, ", ")
     text = enDashWordRegex.replace(text, ", ")
+    text = leadingGluedHyphenRegex.replace(text, "")
+    text = spacedInlineHyphenRegex.replace(text, ", ")
     text = ellipsisEndRegex.replace(text, ".")
     text = ellipsisMidRegex.replace(text, ", ")
     text = duplicateCommaRegex.replace(text, ",")
@@ -1188,18 +1200,29 @@ object SpokenTextNormalizer {
       val spokenUnit =
         when (unitRaw) {
           "L" -> {
-            val windowStart = (match.range.first - 60).coerceAtLeast(0)
-            val windowEnd = (match.range.last + 60).coerceAtMost(input.length)
-            val window = input.substring(windowStart, windowEnd)
-            val after = input.substring((match.range.last + 1).coerceAtMost(input.length))
-            val isPunctBound = literPunctBoundaryRegex.containsMatchIn(after)
-            if (financeCueRegex.containsMatchIn(window)) {
+            val beforeStart = (match.range.first - 10).coerceAtLeast(0)
+            val beforeImmediate = input.substring(beforeStart, match.range.first)
+            if (currencyBeforeLRegex.containsMatchIn(beforeImmediate)) {
               return@replace match.value
             }
-            if (liquidCueRegex.containsMatchIn(window) || isPunctBound) {
+            val afterStart = (match.range.last + 1).coerceAtMost(input.length)
+            val after = input.substring(afterStart)
+            val afterImmediate = input.substring(afterStart, (afterStart + 30).coerceAtMost(input.length))
+            if (immediateLiquidAfterRegex.containsMatchIn(afterImmediate)) {
               if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
             } else {
-              return@replace match.value
+              val windowStart = (match.range.first - 60).coerceAtLeast(0)
+              val windowEnd = (match.range.last + 60).coerceAtMost(input.length)
+              val window = input.substring(windowStart, windowEnd)
+              val isPunctBound = literPunctBoundaryRegex.containsMatchIn(after)
+              if (financeCueRegex.containsMatchIn(window)) {
+                return@replace match.value
+              }
+              if (liquidCueRegex.containsMatchIn(window) || isPunctBound) {
+                if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
+              } else {
+                return@replace match.value
+              }
             }
           }
           "KB" -> if (isSingular) "kilobyte" else "kilobytes"
@@ -1509,6 +1532,12 @@ object SpokenTextNormalizer {
   }
 
   private val literPunctBoundaryRegex by lazy { Regex("""^\s*(?:[),.;:!?]|$)""") }
+  private val currencyBeforeLRegex by lazy { Regex("""(?i)(?:₹|\bRs\.?|\brupees?)\s*$""") }
+  private val immediateLiquidAfterRegex by lazy {
+    Regex(
+      """(?i)^\s*(?:of\s+)?(?:water|milk|oil|petrol|diesel|fuel|juice|paint|solution|liquid|drink|दूध|पानी|तेल|पेट्रोल|डीज़ल|ईंधन)\b""",
+    )
+  }
 
   private val danglingUrlPrepositionRegex by lazy {
     Regex("""(?i)\s+\b(?:at|on|in|via|from|to)\s*([.!?])""")
@@ -1686,7 +1715,9 @@ object SpokenTextNormalizer {
     var text = input
     if (text.contains("Z00m")) text = ocrZoomRegex.replace(text, "Zoom")
     if (text.contains("H20")) text = ocrH20Regex.replace(text, "H2O")
-    if (text.contains('₹') && text.contains("Gr")) text = ocrRupeeGrRegex.replace(text, " Cr")
+    if (text.contains("Gr") && (text.contains('₹') || text.contains("Rs", ignoreCase = true))) {
+      text = ocrRupeeGrRegex.replace(text, "$1 Cr")
+    }
     if (text.contains('र')) text = ocrDevaRaRupeeRegex.replace(text, "₹")
     if (text.contains('#')) text = ocrHashPlusMinusUnitRegex.replace(text, "±")
     if (text.contains('&')) text = gluedAmpersandLetterRegex.replace(text, "& ")

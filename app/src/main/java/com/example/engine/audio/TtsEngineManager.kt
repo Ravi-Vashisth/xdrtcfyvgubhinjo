@@ -368,6 +368,16 @@ class TtsEngineManager(
       if (ok) {
         _numSpeakers.value = ttsWrapper.numSpeakers
         voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)
+        com.example.SessionTraceLogger.setActiveVoicePackInfo(
+          com.example.data.VoicePackState.Ready,
+          ttsWrapper.numSpeakers,
+        )
+        com.example.SessionTraceLogger.ttsEvent(
+          "kokoro_initialized",
+          "speakers" to ttsWrapper.numSpeakers,
+          "threads" to ttsWrapper.activeNumThreads,
+          "tier" to ttsWrapper.activeMemoryTier.name,
+        )
         Log.i(
           TAG,
           "Kokoro-82M ORT initialized (threads=${ttsWrapper.activeNumThreads}, tier=${ttsWrapper.activeMemoryTier}, speakers=${ttsWrapper.numSpeakers}, lexicon=${config.lexiconPath.isNotEmpty()})",

@@ -458,6 +458,8 @@ class KokoroOrtEngine(
     hiSpeakerId: Int = DEFAULT_HINDI_SPEAKER_ID,
     enSpeakerId: Int? = null,
     blendEnabled: Boolean = false,
+    blendComponents: List<Pair<Int, Float>>? = null,
+    traceBlendKey: String? = null,
     speed: Float = KOKORO_SPEED,
     traceChunkIndex: Int = -1,
     traceRawText: String? = null,
@@ -491,26 +493,49 @@ class KokoroOrtEngine(
 
       val safeHiSid = hiSpeakerId.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
       val safeEnSid = enSpeakerId?.takeIf { it in 0 until detectedSpeakerCount }
+      val useCustomBlend = blendComponents != null && blendComponents.size >= 2
       val startNs = System.nanoTime()
       val parts = ArrayList<FloatArray>(chunks.size)
       for (chunkIds in chunks) {
         val styleOverride =
-          if (blendEnabled && safeEnSid != null && safeEnSid != safeHiSid) {
-            val cacheKey = "$safeHiSid|$safeEnSid|${chunkIds.size.coerceIn(0, STYLE_ROWS - 1)}"
-            blendedStyleCache[cacheKey]
-              ?: run {
-                val hiVec = readStyleVector(raf.channel, voicesFileLength, safeHiSid, chunkIds.size)
-                val enVec = readStyleVector(raf.channel, voicesFileLength, safeEnSid, chunkIds.size)
-                if (hiVec == null || enVec == null) {
-                  return@withLock null
+          when {
+            useCustomBlend -> {
+              val row = chunkIds.size.coerceIn(0, STYLE_ROWS - 1)
+              val cacheKey =
+                blendComponents.joinToString(",") { "${it.first}:${it.second}" } + "|$row"
+              blendedStyleCache[cacheKey]
+                ?: run {
+                  val vectorsWithWeights =
+                    blendComponents.map { (sid, w) ->
+                      val safeSid = sid.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+                      readStyleVector(raf.channel, voicesFileLength, safeSid, chunkIds.size) to w
+                    }
+                  val primaryVec = vectorsWithWeights.firstOrNull()?.first
+                  val blended =
+                    com.example.engine.speech.kokoro.VoiceStyleBlender.blendOrFallback(
+                      components = vectorsWithWeights,
+                      primaryFallback = primaryVec,
+                    ) ?: return@withLock null
+                  blendedStyleCache[cacheKey] = blended
+                  blended
                 }
-                val blended = blendStyleVectors(hiVec, enVec, BLEND_HI_WEIGHT, BLEND_EN_WEIGHT)
-                  ?: return@withLock null
-                blendedStyleCache[cacheKey] = blended
-                blended
-              }
-          } else {
-            null
+            }
+            blendEnabled && safeEnSid != null && safeEnSid != safeHiSid -> {
+              val cacheKey = "$safeHiSid|$safeEnSid|${chunkIds.size.coerceIn(0, STYLE_ROWS - 1)}"
+              blendedStyleCache[cacheKey]
+                ?: run {
+                  val hiVec = readStyleVector(raf.channel, voicesFileLength, safeHiSid, chunkIds.size)
+                  val enVec = readStyleVector(raf.channel, voicesFileLength, safeEnSid, chunkIds.size)
+                  if (hiVec == null || enVec == null) {
+                    return@withLock null
+                  }
+                  val blended = blendStyleVectors(hiVec, enVec, BLEND_HI_WEIGHT, BLEND_EN_WEIGHT)
+                    ?: return@withLock null
+                  blendedStyleCache[cacheKey] = blended
+                  blended
+                }
+            }
+            else -> null
           }
         val samples =
           runSingleChunkLocked(
@@ -530,7 +555,11 @@ class KokoroOrtEngine(
       val conv = audio?.let { convertFloatSamplesToPcmWithStats(it) }
       val pcm = conv?.pcm
       val voiceLabel =
-        if (blendEnabled && safeEnSid != null) "blend:$safeHiSid+$safeEnSid" else "sid:$safeHiSid"
+        when {
+          useCustomBlend && !traceBlendKey.isNullOrBlank() -> traceBlendKey
+          blendEnabled && safeEnSid != null -> "blend:$safeHiSid+$safeEnSid"
+          else -> "sid:$safeHiSid"
+        }
       logRtf(
         chars = codepoints.size,
         startNs = startNs,
@@ -540,7 +569,7 @@ class KokoroOrtEngine(
         voiceId = voiceLabel,
         style = traceStyle,
         speed = traceSpeed,
-        lang = if (blendEnabled) "hi_en_blend" else "hi_en_unified",
+        lang = if (useCustomBlend || blendEnabled) "hi_en_blend" else "hi_en_unified",
         rawText = traceRawText,
         normalizedText = traceNormalizedText ?: traceRawText,
         droppedChars = droppedChars,
