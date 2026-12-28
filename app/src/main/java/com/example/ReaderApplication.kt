@@ -29,13 +29,17 @@ class ReaderApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     LocalCrashLogger.install(this)
-    SessionTraceLogger.init(this)
+    if (BuildConfig.DEBUG) {
+      SessionTraceLogger.init(this)
+    }
     startupIoScope.launch {
       runCatching { AudioSynthesisQueue.pruneTtsCacheLru(this@ReaderApplication) }
-      runCatching {
-        val prefs = readerPreferences.prefsFlow.first()
-        if (prefs.sessionTraceEnabled) {
-          SessionTraceLogger.setEnabled(true, this@ReaderApplication)
+      if (BuildConfig.DEBUG) {
+        runCatching {
+          val prefs = readerPreferences.prefsFlow.first()
+          if (prefs.sessionTraceEnabled) {
+            SessionTraceLogger.setEnabled(true, this@ReaderApplication)
+          }
         }
       }
     }

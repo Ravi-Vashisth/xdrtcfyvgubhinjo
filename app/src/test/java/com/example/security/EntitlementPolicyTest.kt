@@ -11,14 +11,15 @@ import org.junit.Test
 class EntitlementPolicyTest {
 
   @Test
-  fun `dev safety unlocks Pro in debug or unconfigured builds and strictly enforces in release`() {
+  fun `dev safety unlocks Pro only in debug builds and strictly enforces in release`() {
     // Debug build unlocks even with valid key
     assertTrue(EntitlementPolicy.isDevPreviewUnlocked(isDebugBuild = true, hasConfiguredBillingKey = true))
     assertTrue(EntitlementPolicy.hasProAccess(isPro = false, isDebugBuild = true, hasConfiguredBillingKey = true))
+    assertTrue(EntitlementPolicy.isDevPreviewUnlocked(isDebugBuild = true, hasConfiguredBillingKey = false))
 
-    // Unconfigured key unlocks even in release preview
-    assertTrue(EntitlementPolicy.isDevPreviewUnlocked(isDebugBuild = false, hasConfiguredBillingKey = false))
-    assertTrue(EntitlementPolicy.hasProAccess(isPro = false, isDebugBuild = false, hasConfiguredBillingKey = false))
+    // Release build fails closed even when billing key is unconfigured
+    assertFalse(EntitlementPolicy.isDevPreviewUnlocked(isDebugBuild = false, hasConfiguredBillingKey = false))
+    assertFalse(EntitlementPolicy.hasProAccess(isPro = false, isDebugBuild = false, hasConfiguredBillingKey = false))
 
     // Release build with configured key strictly enforces isPro
     assertFalse(EntitlementPolicy.isDevPreviewUnlocked(isDebugBuild = false, hasConfiguredBillingKey = true))

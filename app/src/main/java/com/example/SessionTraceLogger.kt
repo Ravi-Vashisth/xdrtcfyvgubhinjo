@@ -83,7 +83,12 @@ object SessionTraceLogger {
     enabled: Boolean,
     context: Context? = null,
     voicePackSummary: String? = null,
+    isDebugBuild: Boolean = BuildConfig.DEBUG,
   ) {
+    if (enabled && !isDebugBuild) {
+      isEnabled = false
+      return
+    }
     if (context != null) {
       appContext = context.applicationContext
     }

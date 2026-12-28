@@ -285,13 +285,14 @@ object HindiDevanagariG2p {
   }
 
   /**
-   * Converts Hindi Devanagari text into Kokoro/eSpeak-compatible IPA string.
+   * Converts Hindi Devanagari text into a Standard / Kokoro-compatible IPA string.
    * Pass [supportedCodepoints] from `tokens.txt` to guarantee zero unknown symbols reach ONNX.
    */
   fun toIpa(
     text: String,
     supportedCodepoints: Set<Int>? = null,
     englishLexicon: Map<String, String> = emptyMap(),
+    englishWordToIpa: ((String) -> String)? = null,
   ): String {
     if (text.isBlank()) return ""
     val hasDevanagari = containsDevanagari(text)
@@ -331,8 +332,9 @@ object HindiDevanagariG2p {
           while (i < text.length && (text[i] in 'a'..'z' || text[i] in 'A'..'Z')) i++
           val latinWord = text.substring(start, i)
           val ipa =
-            EnglishOovG2p.toIpa(latinWord, englishLexicon)
-              .ifEmpty { englishLexicon[latinWord.lowercase(java.util.Locale.ROOT)] ?: EnglishOovG2p.wordToIpa(latinWord) }
+            englishWordToIpa?.invoke(latinWord)?.takeIf { it.isNotBlank() }
+              ?: EnglishOovG2p.toIpa(latinWord, englishLexicon)
+                .ifEmpty { englishLexicon[latinWord.lowercase(java.util.Locale.ROOT)] ?: EnglishOovG2p.wordToIpa(latinWord) }
           out.append(ipa)
         }
         ch.isDigit() || ch in 'a'..'z' || ch in 'A'..'Z' -> {
@@ -375,8 +377,15 @@ object HindiDevanagariG2p {
     supportedCodepoints: Set<Int>? = null,
     maxCodepoints: Int = MAX_PHONEME_CODEPOINTS,
     englishLexicon: Map<String, String> = emptyMap(),
+    englishWordToIpa: ((String) -> String)? = null,
   ): List<IntArray> {
-    val ipa = toIpa(text, supportedCodepoints, englishLexicon = englishLexicon)
+    val ipa =
+      toIpa(
+        text = text,
+        supportedCodepoints = supportedCodepoints,
+        englishLexicon = englishLexicon,
+        englishWordToIpa = englishWordToIpa,
+      )
     if (ipa.isBlank()) return emptyList()
     val limit = maxCodepoints.coerceIn(16, MAX_PHONEME_CODEPOINTS)
     val allPoints = toCodepointArray(ipa)

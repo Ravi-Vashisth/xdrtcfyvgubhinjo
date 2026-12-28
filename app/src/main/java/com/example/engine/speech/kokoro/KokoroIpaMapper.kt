@@ -42,7 +42,7 @@ object KokoroIpaMapper {
       'ð'.code to "d",
       'ŋ'.code to "n",
       'ə'.code to "a",
-      'ʌ'.code to "a",
+      'ʌ'.code to "ə",
       'ɪ'.code to "i",
       'ʊ'.code to "u",
       'ɛ'.code to "e",

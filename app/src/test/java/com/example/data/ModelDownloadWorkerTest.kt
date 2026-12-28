@@ -3,6 +3,8 @@ package com.example.data
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetAddress
+import java.net.URL
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
@@ -15,7 +17,7 @@ import org.junit.Test
 class ModelDownloadWorkerTest {
 
   @Test
-  fun `computeSha256 and verifyExpectedSha256 validate digests and allow blank opt-in pin`() {
+  fun `computeSha256 and verifyExpectedSha256 validate digests and fail closed on blank pin in release`() {
     val temp = Files.createTempFile("sha_test", ".bin").toFile()
     try {
       val payload = "folio-voice-model-bytes".toByteArray()
@@ -25,9 +27,10 @@ class ModelDownloadWorkerTest {
           .digest(payload)
           .joinToString("") { "%02x".format(it) }
       assertEquals(expected, ModelDownloadWorker.computeSha256(temp))
-      assertTrue(ModelDownloadWorker.verifyExpectedSha256(temp, expected))
-      assertTrue(ModelDownloadWorker.verifyExpectedSha256(temp, ""))
-      assertFalse(ModelDownloadWorker.verifyExpectedSha256(temp, "0".repeat(64)))
+      assertTrue(ModelDownloadWorker.verifyExpectedSha256(temp, expected, isDebugBuild = false))
+      assertTrue(ModelDownloadWorker.verifyExpectedSha256(temp, "", isDebugBuild = true))
+      assertFalse(ModelDownloadWorker.verifyExpectedSha256(temp, "", isDebugBuild = false))
+      assertFalse(ModelDownloadWorker.verifyExpectedSha256(temp, "0".repeat(64), isDebugBuild = true))
     } finally {
       temp.delete()
     }
@@ -160,5 +163,40 @@ class ModelDownloadWorkerTest {
         hasRetried416 = true,
       )
     assertTrue(failSecond416 is ModelDownloadWorker.DownloadResponseAction.Fail)
+  }
+
+  @Test
+  fun `validatePublicHttpsUrl blocks http private loopback link-local IPs and allows public HTTPS IPs`() {
+    fun assertBlocked(url: String, resolvedIpBytes: ByteArray? = null) {
+      val failed =
+        try {
+          ModelDownloadWorker.validatePublicHttpsUrl(URL(url)) {
+            if (resolvedIpBytes != null) {
+              arrayOf(InetAddress.getByAddress(resolvedIpBytes))
+            } else {
+              emptyArray()
+            }
+          }
+          false
+        } catch (_: Throwable) {
+          true
+        }
+      assertTrue("Expected blocked URL: $url", failed)
+    }
+
+    assertBlocked("http://example.com/model.zip", byteArrayOf(93.toByte(), 184.toByte(), 216.toByte(), 34))
+    assertBlocked("https://localhost/model.zip", byteArrayOf(127, 0, 0, 1))
+    assertBlocked("https://internal.local/model.zip", byteArrayOf(10, 0, 0, 1))
+    assertBlocked("https://redirect.example/model.zip", byteArrayOf(127, 0, 0, 1))
+    assertBlocked("https://redirect.example/model.zip", byteArrayOf(10, 0, 0, 5))
+    assertBlocked("https://redirect.example/model.zip", byteArrayOf(172.toByte(), 16, 0, 1))
+    assertBlocked("https://redirect.example/model.zip", byteArrayOf(192.toByte(), 168.toByte(), 1, 10))
+    assertBlocked("https://redirect.example/model.zip", byteArrayOf(169.toByte(), 254.toByte(), 169.toByte(), 254.toByte()))
+    assertBlocked("https://redirect.example/model.zip", ByteArray(16).apply { this[15] = 1 }) // ::1
+
+    // Public IP over HTTPS passes cleanly
+    ModelDownloadWorker.validatePublicHttpsUrl(URL("https://github.com/folio/pack.zip")) {
+      arrayOf(InetAddress.getByAddress(byteArrayOf(93.toByte(), 184.toByte(), 216.toByte(), 34)))
+    }
   }
 }

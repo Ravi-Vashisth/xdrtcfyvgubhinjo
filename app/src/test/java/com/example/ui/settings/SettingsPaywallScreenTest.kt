@@ -16,6 +16,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
 import com.example.SessionTraceLogger
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.FolioVoiceTheme
@@ -30,6 +32,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+import android.app.Application
+import android.content.Intent
+import org.robolectric.Shadows
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SettingsPaywallScreenTest {
@@ -41,6 +47,9 @@ class SettingsPaywallScreenTest {
   @Before
   fun setUp() {
     context = ApplicationProvider.getApplicationContext()
+    if (!WorkManager.isInitialized()) {
+      WorkManager.initialize(context, Configuration.Builder().build())
+    }
     SessionTraceLogger.resetForTests()
     SessionTraceLogger.getLogFile(context)?.delete()
   }
@@ -126,5 +135,35 @@ class SettingsPaywallScreenTest {
     composeRule.onNodeWithTag("settings_trace_log_size").assertTextContains("OFF")
     composeRule.onNodeWithTag("settings_export_log_button").assertIsNotEnabled()
     composeRule.onNodeWithTag("settings_clear_log_button").assertIsNotEnabled()
+  }
+
+  @Test
+  fun privacyPolicyUrlValidationAndButtonDispatch() {
+    assertFalse(isValidPrivacyPolicyUrl(""))
+    assertFalse(isValidPrivacyPolicyUrl("   "))
+    assertFalse(isValidPrivacyPolicyUrl("http://foliovoice.app/privacy"))
+    assertFalse(isValidPrivacyPolicyUrl("javascript:alert(1)"))
+    assertFalse(isValidPrivacyPolicyUrl("https://foliovoice.app/my privacy"))
+    assertFalse(isValidPrivacyPolicyUrl("https://localhost"))
+    assertTrue(isValidPrivacyPolicyUrl("https://foliovoice.app/privacy"))
+
+    var url by mutableStateOf("")
+    composeRule.setContent {
+      FolioVoiceTheme {
+        PrivacyPolicyButton(url = url)
+      }
+    }
+    composeRule.onNodeWithTag("privacy_policy_button").assertDoesNotExist()
+
+    url = "https://foliovoice.app/privacy"
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("privacy_policy_button").assertIsDisplayed().performClick()
+
+    val launched = Shadows.shadowOf(context as Application).nextStartedActivity
+    assertTrue("Expected ACTION_VIEW intent", launched?.action == Intent.ACTION_VIEW)
+    assertTrue(
+      "Expected privacy URL URI",
+      launched?.data?.toString() == "https://foliovoice.app/privacy",
+    )
   }
 }

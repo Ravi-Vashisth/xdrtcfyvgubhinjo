@@ -701,18 +701,14 @@ class CharacterCastEngine {
       )
 
     val CAST_VOICE_PRESETS: List<CastVoicePreset> =
-      listOf(
-        CastVoicePreset("af_heart"),
-        CastVoicePreset("af_bella"),
-        CastVoicePreset("bf_emma"),
-        CastVoicePreset("af_sarah"),
-        CastVoicePreset("af_aoede", fallbackV019Key = "af_bella"),
-        CastVoicePreset("am_michael"),
-        CastVoicePreset("am_fenrir", fallbackV019Key = "am_michael"),
-        CastVoicePreset("am_puck", fallbackV019Key = "am_michael"),
-        CastVoicePreset("bm_george"),
-        CastVoicePreset("bm_fable", fallbackV019Key = "bm_george"),
-      )
+      (KokoroVoiceCatalog.CURATED_FEATURED_KEYS + KokoroVoiceCatalog.CURATED_SECONDARY_KEYS)
+        .distinct()
+        .map { key ->
+          CastVoicePreset(
+            key = key,
+            fallbackV019Key = KokoroVoiceCatalog.v019FallbackKeyFor(key),
+          )
+        }
 
     fun isFullCastSuggested(readingStyle: ReadingStyle): Boolean =
       readingStyle == ReadingStyle.STORYTELLER

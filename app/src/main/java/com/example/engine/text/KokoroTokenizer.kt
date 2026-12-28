@@ -116,6 +116,7 @@ object KokoroTokenizer {
     englishLexicon: Map<String, String> = emptyMap(),
     maxInnerTokens: Int = MAX_INNER_TOKENS,
     onDroppedChars: ((String) -> Unit)? = null,
+    englishWordToIpa: ((String) -> String)? = null,
   ): List<LongArray> {
     if (text.isBlank() || tokenToId.isEmpty()) return emptyList()
     val normalized =
@@ -128,6 +129,7 @@ object KokoroTokenizer {
         text = normalized,
         supportedCodepoints = tokenToId.keys,
         englishLexicon = englishLexicon,
+        englishWordToIpa = englishWordToIpa,
       )
     return tokenizeIpaToChunks(ipa, tokenToId, maxInnerTokens, onDroppedChars)
   }

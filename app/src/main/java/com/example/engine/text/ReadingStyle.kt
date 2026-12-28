@@ -1,7 +1,6 @@
 package com.example.engine.text
 
 import com.example.engine.audio.KokoroVoiceCatalog
-import java.util.Locale
 
 /**
  * Document-aware narration profiles mapping detected or user-chosen genres
@@ -118,29 +117,21 @@ object ReadingStyleEngine {
     Regex("""(?i)\b(bedtime|sleep|lullaby|peaceful|calm|drift\s+off)\b|निद्रा|शांति""")
 
   val VOICE_OPTIONS: List<KokoroVoiceOption> =
-    listOf(
-      KokoroVoiceOption("af_heart"),
-      KokoroVoiceOption("af_bella"),
-      KokoroVoiceOption("bf_emma"),
-      KokoroVoiceOption("am_michael"),
-      KokoroVoiceOption("am_puck", fallbackV019Key = "am_michael"),
-      KokoroVoiceOption("am_fenrir", fallbackV019Key = "am_michael"),
-      KokoroVoiceOption("bm_george"),
-      KokoroVoiceOption("bm_fable", fallbackV019Key = "bm_george"),
-      KokoroVoiceOption("af_sarah"),
-      KokoroVoiceOption("af_nicole"),
-    )
-
-  private val LEGACY_VOICE_KEY_FALLBACK: Map<String, String> =
-    mapOf("am_adam" to "am_michael")
+    (KokoroVoiceCatalog.CURATED_FEATURED_KEYS + KokoroVoiceCatalog.CURATED_SECONDARY_KEYS)
+      .distinct()
+      .map { key ->
+        KokoroVoiceOption(
+          key = key,
+          fallbackV019Key = KokoroVoiceCatalog.v019FallbackKeyFor(key),
+        )
+      }
 
   /**
    * Resolves a stored voice key safely against [VOICE_OPTIONS], remapping deprecated keys such as
    * `"am_adam"` to `"am_michael"` and falling back to `"af_heart"` when unknown.
    */
   fun voiceOptionForKey(key: String?): KokoroVoiceOption {
-    val normalized = key?.trim()?.lowercase(Locale.ROOT)
-    val targetKey = LEGACY_VOICE_KEY_FALLBACK[normalized] ?: normalized
+    val targetKey = KokoroVoiceCatalog.resolveLegacyVoiceKey(key)
     return VOICE_OPTIONS.firstOrNull { it.key == targetKey } ?: VOICE_OPTIONS.first()
   }
 

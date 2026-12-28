@@ -4,12 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.example.BuildConfig
 import com.example.engine.speech.contract.MoodHint
-import com.example.engine.speech.contract.VoiceBlendComponent
+import java.io.FileNotFoundException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 
 data class ProsodyStyleConfig(
@@ -77,48 +77,6 @@ data class ProsodyBook(
   }
 }
 
-data class CuratedVoiceEntry(
-  val key: String,
-  val name: String,
-  val accent: String,
-  val gender: String,
-  val language: String,
-  val isBeta: Boolean = false,
-  val isDefault: Boolean = false,
-  val subtitle: String? = null,
-)
-
-data class SignatureBlendEntry(
-  val key: String,
-  val name: String,
-  val language: String,
-  val gender: String,
-  val isBeta: Boolean,
-  val subtitle: String?,
-  val components: List<VoiceBlendComponent>,
-)
-
-data class CuratedVoiceCatalogBook(
-  val schemaVersion: Int,
-  val packId: String,
-  val defaultVoiceKey: String,
-  val featuredEnglish: List<CuratedVoiceEntry>,
-  val secondaryEnglish: List<CuratedVoiceEntry>,
-  val hindiVoices: List<CuratedVoiceEntry>,
-  val signatureBlends: List<SignatureBlendEntry>,
-  val hiddenVoiceKeys: Set<String>,
-  val hiddenLanguagePrefixes: List<String>,
-  val legacyFallbacks: Map<String, String>,
-) {
-  val allVisibleSingleKeys: Set<String>
-    get() =
-      buildSet {
-        featuredEnglish.forEach { add(it.key) }
-        secondaryEnglish.forEach { add(it.key) }
-        hindiVoices.forEach { add(it.key) }
-      }
-}
-
 data class FolioBookFileMeta(
   val name: String,
   val bytes: Long,
@@ -144,7 +102,6 @@ object FolioBooksLoader {
   const val BASE_ASSET_PATH = "folio_books/v1"
   const val MANIFEST_ASSET = "$BASE_ASSET_PATH/manifest.json"
   const val PROSODY_ASSET = "$BASE_ASSET_PATH/prosody_styles.json"
-  const val VOICE_CATALOG_ASSET = "$BASE_ASSET_PATH/voice_catalog.json"
   const val LEXICON_CORE_ASSET = "$BASE_ASSET_PATH/lexicon_en_core.fdict"
   const val LEXICON_GB_DELTA_ASSET = "$BASE_ASSET_PATH/lexicon_en_gb_delta.fdict"
   const val NAMES_ASSET = "$BASE_ASSET_PATH/names_global_in.tsv"
@@ -161,7 +118,6 @@ object FolioBooksLoader {
   private const val TAG = "FolioBooksLoader"
 
   @Volatile private var cachedProsodyBook: ProsodyBook? = null
-  @Volatile private var cachedVoiceCatalog: CuratedVoiceCatalogBook? = null
   @Volatile private var cachedManifest: FolioBooksManifest? = null
   @Volatile private var cachedSpeechBooks: LoadedSpeechBooks? = null
   @Volatile var lastSpeechBooksLoadMs: Long = -1L
@@ -177,21 +133,12 @@ object FolioBooksLoader {
       cachedProsodyBook
         ?: runCatching {
           context.assets.open(PROSODY_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.map { parseProsodyBookJson(it) }
+        }.mapCatching { parseProsodyBookJson(it) }
+          .onFailure { t ->
+            if (BuildConfig.DEBUG) Log.w(TAG, "Failed to load $PROSODY_ASSET; using defaults: ${t::class.simpleName}")
+          }
           .getOrDefault(ProsodyBook.DEFAULT)
           .also { cachedProsodyBook = it }
-    }
-  }
-
-  suspend fun loadVoiceCatalog(context: Context): CuratedVoiceCatalogBook? {
-    cachedVoiceCatalog?.let { return it }
-    return withContext(Dispatchers.IO) {
-      cachedVoiceCatalog
-        ?: runCatching {
-          context.assets.open(VOICE_CATALOG_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.mapCatching { parseVoiceCatalogJson(it) }
-          .getOrNull()
-          ?.also { cachedVoiceCatalog = it }
     }
   }
 
@@ -202,6 +149,9 @@ object FolioBooksLoader {
         ?: runCatching {
           context.assets.open(MANIFEST_ASSET).bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.mapCatching { parseManifestJson(it) }
+          .onFailure { t ->
+            if (BuildConfig.DEBUG) Log.w(TAG, "Failed to load $MANIFEST_ASSET: ${t::class.simpleName}")
+          }
           .getOrNull()
           ?.also { cachedManifest = it }
     }
@@ -215,29 +165,36 @@ object FolioBooksLoader {
       speechBooksMutex.withLock {
         cachedSpeechBooks?.let { return@withLock it }
         val startNs = System.nanoTime()
-        val core = runCatching { FdictReader.openAssetBlocking(appCtx, LEXICON_CORE_ASSET) }.getOrNull()
-        val gbDelta = runCatching { FdictReader.openAssetBlocking(appCtx, LEXICON_GB_DELTA_ASSET) }.getOrNull()
+        val core = openFdictOrNull(appCtx, LEXICON_CORE_ASSET)
+        val gbDelta = openFdictOrNull(appCtx, LEXICON_GB_DELTA_ASSET)
         val layered = LayeredEnglishLexicon(core, gbDelta)
 
-        val names = readAssetTextOrNull(appCtx, NAMES_ASSET)?.let { runCatching { NamesBook.parseTsv(it) }.getOrNull() } ?: NamesBook.EMPTY
-        val heteronyms = readAssetTextOrNull(appCtx, HETERONYMS_ASSET)?.let { runCatching { HeteronymBook.parseJson(it) }.getOrNull() } ?: HeteronymBook.EMPTY
-        val abbrevEn = readAssetTextOrNull(appCtx, ABBREV_EN_ASSET)?.let { runCatching { AbbrevBook.parseJson(it) }.getOrNull() } ?: AbbrevBook.EMPTY
-        val abbrevHi = readAssetTextOrNull(appCtx, ABBREV_HI_ASSET)?.let { runCatching { AbbrevBook.parseJson(it) }.getOrNull() } ?: AbbrevBook.EMPTY
-        val acronyms = readAssetTextOrNull(appCtx, ACRONYMS_ASSET)?.let { runCatching { AcronymsBook.parseJson(it) }.getOrNull() } ?: AcronymsBook.EMPTY
+        val names = parseAssetOrDefault(appCtx, NAMES_ASSET, NamesBook.EMPTY, NamesBook::parseTsv)
+        val heteronyms = parseAssetOrDefault(appCtx, HETERONYMS_ASSET, HeteronymBook.EMPTY, HeteronymBook::parseJson)
+        val abbrevEn = parseAssetOrDefault(appCtx, ABBREV_EN_ASSET, AbbrevBook.EMPTY, AbbrevBook::parseJson)
+        val abbrevHi = parseAssetOrDefault(appCtx, ABBREV_HI_ASSET, AbbrevBook.EMPTY, AbbrevBook::parseJson)
+        val acronyms = parseAssetOrDefault(appCtx, ACRONYMS_ASSET, AcronymsBook.EMPTY, AcronymsBook::parseJson)
         val confusables =
-          readAssetTextOrNull(appCtx, OCR_CONFUSABLES_ASSET)?.let { runCatching { OcrConfusablesBook.parseJson(it) }.getOrNull() }
-            ?: OcrConfusablesBook.EMPTY
+          parseAssetOrDefault(appCtx, OCR_CONFUSABLES_ASSET, OcrConfusablesBook.EMPTY, OcrConfusablesBook::parseJson)
         val hinglish =
-          readAssetTextOrNull(appCtx, HINGLISH_CORE_ASSET)?.let { runCatching { HinglishCoreBook.parseTsv(it) }.getOrNull() }
-            ?: HinglishCoreBook.EMPTY
+          parseAssetOrDefault(appCtx, HINGLISH_CORE_ASSET, HinglishCoreBook.EMPTY, HinglishCoreBook::parseTsv)
         val dialogueVerbs =
-          readAssetTextOrNull(appCtx, DIALOGUE_VERBS_ASSET)?.let { runCatching { DialogueVerbsBook.parseJson(it) }.getOrNull() }
-            ?: DialogueVerbsBook.EMPTY
+          parseAssetOrDefault(appCtx, DIALOGUE_VERBS_ASSET, DialogueVerbsBook.EMPTY, DialogueVerbsBook::parseJson)
         val shield =
-          runCatching { appCtx.assets.open(PROPER_NOUN_SHIELD_ASSET).use(PackedWordSet::fromGzipWords) }
+          runCatching {
+            openPackagedOrPlainAsset(appCtx, PROPER_NOUN_SHIELD_ASSET).use(PackedWordSet::fromAutoWords)
+          }
+            .onFailure { t ->
+              if (BuildConfig.DEBUG) Log.w(TAG, "Failed to load $PROPER_NOUN_SHIELD_ASSET: ${t::class.simpleName}")
+            }
             .getOrDefault(PackedWordSet.EMPTY)
         val freq =
-          runCatching { appCtx.assets.open(OCR_FREQ_ASSET).use(PackedWordSet::fromGzipFreqTable) }
+          runCatching {
+            openPackagedOrPlainAsset(appCtx, OCR_FREQ_ASSET).use(PackedWordSet::fromAutoFreqTable)
+          }
+            .onFailure { t ->
+              if (BuildConfig.DEBUG) Log.w(TAG, "Failed to load $OCR_FREQ_ASSET: ${t::class.simpleName}")
+            }
             .getOrDefault(PackedWordSet.EMPTY)
 
         val loaded =
@@ -275,9 +232,44 @@ object FolioBooksLoader {
     }
   }
 
+  private fun openFdictOrNull(context: Context, assetPath: String): FdictReader? =
+    runCatching { FdictReader.openAssetBlocking(context, assetPath) }
+      .onFailure { t ->
+        if (BuildConfig.DEBUG) Log.w(TAG, "Failed to open $assetPath: ${t::class.simpleName}")
+      }
+      .getOrNull()
+
+  private inline fun <T> parseAssetOrDefault(
+    context: Context,
+    assetPath: String,
+    fallback: T,
+    parser: (String) -> T,
+  ): T {
+    val raw = readAssetTextOrNull(context, assetPath) ?: return fallback
+    return runCatching { parser(raw) }
+      .onFailure { t ->
+        if (BuildConfig.DEBUG) Log.w(TAG, "Failed to parse $assetPath: ${t::class.simpleName}")
+      }
+      .getOrDefault(fallback)
+  }
+
+  internal fun openPackagedOrPlainAsset(context: Context, gzAssetPath: String): InputStream =
+    try {
+      context.assets.open(gzAssetPath)
+    } catch (e: FileNotFoundException) {
+      val strippedPath = gzAssetPath.removeSuffix(".gz")
+      if (strippedPath != gzAssetPath) {
+        context.assets.open(strippedPath)
+      } else {
+        throw e
+      }
+    }
+
   private fun readAssetTextOrNull(context: Context, assetPath: String): String? =
     runCatching {
       context.assets.open(assetPath).bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.onFailure { t ->
+      if (BuildConfig.DEBUG) Log.w(TAG, "Failed to read $assetPath: ${t::class.simpleName}")
     }.getOrNull()
 
   /** Parses `prosody_styles.json`, falling back safely to [ProsodyBook.DEFAULT] on any parse error. */
@@ -334,45 +326,6 @@ object FolioBooksLoader {
     }.getOrDefault(ProsodyBook.DEFAULT)
   }
 
-  fun parseVoiceCatalogJson(rawJson: String): CuratedVoiceCatalogBook {
-    val root = JSONObject(rawJson)
-    val hiddenKeys = HashSet<String>()
-    root.optJSONArray("hiddenVoiceKeys")?.let { arr ->
-      for (i in 0 until arr.length()) {
-        val k = arr.optString(i).trim()
-        if (k.isNotEmpty()) hiddenKeys.add(k)
-      }
-    }
-    val hiddenPrefixes = ArrayList<String>()
-    root.optJSONArray("hiddenLanguagePrefixes")?.let { arr ->
-      for (i in 0 until arr.length()) {
-        val p = arr.optString(i).trim()
-        if (p.isNotEmpty()) hiddenPrefixes.add(p)
-      }
-    }
-    val legacyFallbacks = LinkedHashMap<String, String>()
-    root.optJSONObject("legacyFallbacks")?.let { obj ->
-      val keys = obj.keys()
-      while (keys.hasNext()) {
-        val k = keys.next()
-        val target = obj.optString(k).trim()
-        if (k.isNotEmpty() && target.isNotEmpty()) legacyFallbacks[k] = target
-      }
-    }
-    return CuratedVoiceCatalogBook(
-      schemaVersion = root.optInt("schemaVersion", 1),
-      packId = root.optString("packId", "folio-core-en-hi"),
-      defaultVoiceKey = root.optString("defaultVoiceKey", "af_heart"),
-      featuredEnglish = parseVoiceEntries(root.optJSONArray("featuredEnglish")),
-      secondaryEnglish = parseVoiceEntries(root.optJSONArray("secondaryEnglish")),
-      hindiVoices = parseVoiceEntries(root.optJSONArray("hindiVoices")),
-      signatureBlends = parseBlendEntries(root.optJSONArray("signatureBlends")),
-      hiddenVoiceKeys = hiddenKeys,
-      hiddenLanguagePrefixes = hiddenPrefixes,
-      legacyFallbacks = legacyFallbacks,
-    )
-  }
-
   fun parseManifestJson(rawJson: String): FolioBooksManifest {
     val root = JSONObject(rawJson)
     val files = ArrayList<FolioBookFileMeta>()
@@ -405,60 +358,5 @@ object FolioBooksLoader {
       phonemeAlphabet = root.optString("phonemeAlphabet"),
       files = files,
     )
-  }
-
-  private fun parseVoiceEntries(arr: JSONArray?): List<CuratedVoiceEntry> {
-    if (arr == null) return emptyList()
-    val out = ArrayList<CuratedVoiceEntry>(arr.length())
-    for (i in 0 until arr.length()) {
-      val obj = arr.optJSONObject(i) ?: continue
-      val key = obj.optString("key").trim()
-      if (key.isEmpty()) continue
-      out.add(
-        CuratedVoiceEntry(
-          key = key,
-          name = obj.optString("name", key),
-          accent = obj.optString("accent", "US"),
-          gender = obj.optString("gender", "Female"),
-          language = obj.optString("language", "en-US"),
-          isBeta = obj.optBoolean("isBeta", false),
-          isDefault = obj.optBoolean("isDefault", false),
-          subtitle = obj.optString("subtitle").takeIf { it.isNotBlank() },
-        ),
-      )
-    }
-    return out
-  }
-
-  private fun parseBlendEntries(arr: JSONArray?): List<SignatureBlendEntry> {
-    if (arr == null) return emptyList()
-    val out = ArrayList<SignatureBlendEntry>(arr.length())
-    for (i in 0 until arr.length()) {
-      val obj = arr.optJSONObject(i) ?: continue
-      val key = obj.optString("key").trim()
-      val compArr = obj.optJSONArray("components") ?: continue
-      val comps = ArrayList<VoiceBlendComponent>(compArr.length())
-      for (j in 0 until compArr.length()) {
-        val cObj = compArr.optJSONObject(j) ?: continue
-        val vk = cObj.optString("voiceKey").trim()
-        val w = cObj.optDouble("weight", 0.0).toFloat()
-        if (vk.isNotEmpty() && w.isFinite() && w > 0f) {
-          comps.add(VoiceBlendComponent(vk, w))
-        }
-      }
-      if (key.isEmpty() || comps.size < 2) continue
-      out.add(
-        SignatureBlendEntry(
-          key = key,
-          name = obj.optString("name", key),
-          language = obj.optString("language", "en-US"),
-          gender = obj.optString("gender", "Female"),
-          isBeta = obj.optBoolean("isBeta", false),
-          subtitle = obj.optString("subtitle").takeIf { it.isNotBlank() },
-          components = comps,
-        ),
-      )
-    }
-    return out
   }
 }

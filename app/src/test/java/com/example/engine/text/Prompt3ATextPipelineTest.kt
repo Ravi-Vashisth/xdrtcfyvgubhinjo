@@ -137,12 +137,12 @@ class Prompt3ATextPipelineTest {
     assertTrue("RBI's should end in aɪz: $nris", nris.contains("ɑːr biː aɪz"))
 
     val known = EnglishOovG2p.toIpa("UNESCO UNICEF COVID AADHAAR NASA SEBI", lex)
-    assertTrue("UNESCO: $known", known.contains("juːnɛskoʊ"))
-    assertTrue("UNICEF: $known", known.contains("juːnɪsɛf"))
-    assertTrue("COVID: $known", known.contains("koʊvɪd"))
-    assertTrue("AADHAAR: $known", known.contains("ɑːdɑːr"))
+    assertTrue("UNESCO: $known", known.contains("juːˈnɛskoʊ"))
+    assertTrue("UNICEF: $known", known.contains("ˈjuːnɪsɛf"))
+    assertTrue("COVID: $known", known.contains("ˈkoʊvɪd"))
+    assertTrue("AADHAAR: $known", known.contains("ˈɑːdɑːr"))
     assertTrue("NASA: $known", known.contains("næsə"))
-    assertTrue("SEBI: $known", known.contains("sɛbi"))
+    assertTrue("SEBI: $known", known.contains("ˈseɪbi"))
 
     val mixed = EnglishOovG2p.toIpa("The US and WHO met in Portland, OR.", lex)
     assertTrue("US should spell in mixed-case: $mixed", mixed.contains("juː ɛs"))

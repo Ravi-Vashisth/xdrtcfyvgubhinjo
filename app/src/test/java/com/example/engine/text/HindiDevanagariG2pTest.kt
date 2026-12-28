@@ -200,4 +200,20 @@ class HindiDevanagariG2pTest {
     assertEquals("AI audio reader", multiWordEnglish[1].text)
     assertFalse(multiWordEnglish[1].isDevanagari)
   }
+
+  @Test
+  fun phonemizeToChunksForwardsUnifiedEnglishResolver() {
+    val resolvedWords = mutableListOf<String>()
+    val chunks =
+      HindiDevanagariG2p.phonemizeToChunks(
+        text = "मैं Bengaluru जा रहा हूँ।",
+        englishWordToIpa = { word ->
+          resolvedWords += word
+          if (word.equals("Bengaluru", ignoreCase = true)) "ˈbɛŋɡəluːruː" else ""
+        },
+      )
+    assertTrue("Expected Bengaluru passed to englishWordToIpa", resolvedWords.any { it == "Bengaluru" })
+    val combined = chunks.joinToString(" ") { String(it, 0, it.size) }
+    assertTrue("Expected resolved Bengaluru IPA in '$combined'", combined.contains("bɛŋɡəluːruː"))
+  }
 }

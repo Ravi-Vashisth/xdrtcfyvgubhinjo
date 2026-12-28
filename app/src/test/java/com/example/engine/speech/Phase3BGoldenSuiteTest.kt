@@ -282,10 +282,10 @@ class Phase3BGoldenSuiteTest {
   }
 
   @Test
-  fun `5 manifest covers all 14 assets with matching SHA-256 and bytes`() {
+  fun `5 manifest covers all 13 assets with matching SHA-256 and bytes`() {
     val assetsDir = assetFile(FolioBooksLoader.MANIFEST_ASSET).parentFile!!
     val manifest = FolioBooksLoader.parseManifestJson(assetFile(FolioBooksLoader.MANIFEST_ASSET).readText(Charsets.UTF_8))
-    assertEquals(14, manifest.files.size)
+    assertEquals(13, manifest.files.size)
     assertEquals(assetsDir.listFiles()!!.map { it.name }.toSet() - "manifest.json", manifest.files.map { it.name }.toSet())
     for (meta in manifest.files) {
       val f = File(assetsDir, meta.name)

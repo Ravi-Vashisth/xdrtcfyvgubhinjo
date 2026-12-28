@@ -187,16 +187,37 @@ fun AllStudioVoicesSheet(
       ) {
         if (selectedGroupFilter == null && blends.isNotEmpty() && onSelectBlend != null) {
           item(key = "header_blends") {
-            Row(
+            Column(
               modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 2.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.all_voices_blends_header),
+                  style = MaterialTheme.typography.labelLarge,
+                  fontWeight = FontWeight.Bold,
+                  color = accentColor,
+                )
+                Surface(
+                  color = accentColor.copy(alpha = 0.14f),
+                  shape = RoundedCornerShape(6.dp),
+                ) {
+                  Text(
+                    text = stringResource(R.string.all_voices_blends_badge, blends.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = accentColor,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                  )
+                }
+              }
               Text(
-                text = "Signature Blends",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = accentColor,
+                text = stringResource(R.string.all_voices_blends_caption),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.65f),
               )
             }
           }

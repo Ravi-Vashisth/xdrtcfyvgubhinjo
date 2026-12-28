@@ -33,9 +33,9 @@ enum class ProFeature(val label: String, val benefitSummary: String) {
 /**
  * Single source of truth for Free vs Pro feature gating.
  *
- * Dev safety: Debug builds or builds without a valid RevenueCat `goog_...` key keep Pro checks
- * unlocked for testing (surfaced via [isDevPreviewUnlocked] banner). Release builds with a valid
- * `goog_...` key strictly enforce [isPro].
+ * Dev safety: Debug builds unlock Pro checks for local testing (surfaced via
+ * [isDevPreviewUnlocked] banner). Release builds always strictly enforce [isPro] and fail
+ * closed even if no RevenueCat key is configured.
  */
 object EntitlementPolicy {
 
@@ -50,7 +50,7 @@ object EntitlementPolicy {
   fun isDevPreviewUnlocked(
     isDebugBuild: Boolean = BuildConfig.DEBUG,
     hasConfiguredBillingKey: Boolean = IntegrityAndBillingManager.hasConfiguredApiKey(),
-  ): Boolean = isDebugBuild || !hasConfiguredBillingKey
+  ): Boolean = isDebugBuild
 
   fun hasProAccess(
     isPro: Boolean,

@@ -1,6 +1,8 @@
 package com.example.engine.audio
 
 import android.content.Context
+import android.util.Log
+import com.example.BuildConfig
 import com.example.engine.text.CastSegment
 import com.example.engine.text.SpeechChunk
 import java.io.File
@@ -291,7 +293,7 @@ class AudioSynthesisQueue(
 
   /**
    * Called by ExoPlayer `onMediaItemTransition` as playback moves seamlessly between items.
-   * Shifts the rolling 3-item lookahead window forward immediately without interrupting playback.
+   * Shifts the rolling 5-item lookahead window forward immediately without interrupting playback.
    */
   fun onItemStarted(itemId: String, sessionId: Long? = null) {
     val activeSession = activeSessionId.get()
@@ -572,6 +574,9 @@ class AudioSynthesisQueue(
         } catch (_: CancellationException) {
           // Normal cancellation on book switch/seek/voice switch/pause
         } catch (t: Throwable) {
+          if (BuildConfig.DEBUG) {
+            Log.w(TAG, "Queue worker error at sentence=${parentIndexOfActiveSlot()}: ${t::class.simpleName}")
+          }
           if (sessionForWorker == activeSessionId.get()) {
             _state.value =
               QueueState.Error(
@@ -744,7 +749,10 @@ class AudioSynthesisQueue(
       runCatching { tmpFile.delete() }
       runCatching { finalFile.delete() }
       null
-    } catch (_: Throwable) {
+    } catch (t: Throwable) {
+      if (BuildConfig.DEBUG) {
+        Log.w(TAG, "Slot synthesis failed at sentence=${slot.parentSentenceIndex}; using fallback: ${t::class.simpleName}")
+      }
       runCatching { tmpFile.delete() }
       runCatching { finalFile.delete() }
       if (sessionId != activeSessionId.get() || slotSynthesizer != null) {
@@ -795,6 +803,7 @@ class AudioSynthesisQueue(
   }
 
   companion object {
+    private const val TAG = "AudioSynthesisQueue"
     const val PREFETCH_AHEAD = 5
     const val EVICT_BEHIND = 5
     const val FAST_START_WORD_THRESHOLD = 13

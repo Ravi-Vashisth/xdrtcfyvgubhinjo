@@ -616,7 +616,8 @@ private fun StudioAiVoicePackCard(
 
         VoicePackState.Ready -> {
           Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            val browseCount = if (speakerCount > 0) speakerCount else KokoroVoiceCatalog.V1_VOICES.size
+            val rawCount = if (speakerCount > 0) speakerCount else KokoroVoiceCatalog.V1_VOICES.size
+            val browseCount = KokoroVoiceCatalog.curatedTotalCount(rawCount, includeBlends = true)
             Button(
               onClick = onBrowseAllVoices,
               modifier =

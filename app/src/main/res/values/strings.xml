@@ -3,17 +3,12 @@
     <string name="playback_notification_channel_name">Audio Playback</string>
     <string name="playback_notification_channel_description">Controls for offline AI narration</string>
     <string name="reader_ready_title">Folio Voice</string>
-    <string name="reader_ready_subtitle">Offline AI Audio Reader ready. Open a PDF or share a web link to begin listening.</string>
-    <string name="intent_received_pdf">Loaded PDF source</string>
-    <string name="intent_received_link">Loaded web link</string>
 
     <string name="cd_play">Play narration</string>
     <string name="cd_pause">Pause narration</string>
     <string name="cd_rewind_10s">Rewind 10 seconds</string>
-    <string name="cd_playback_speed">Adjust playback speed</string>
     <string name="cd_sleep_timer">Sleep timer</string>
     <string name="cd_bookmark_quote">Bookmark active quote</string>
-    <string name="cd_toggle_crop_guides">Toggle header and footer crop guides</string>
     <string name="crop_top_label">Top crop: %1$d%%</string>
     <string name="crop_bottom_label">Bottom crop: %1$d%%</string>
     <string name="sleep_timer_title">Sleep Timer</string>
@@ -30,9 +25,7 @@
     <string name="quote_unbookmarked">Bookmark removed</string>
 
     <string name="library_title">Library</string>
-    <string name="simple_mode_label">Simple Mode</string>
     <string name="cd_simple_mode_toggle">Toggle Simple Mode high-contrast large layout</string>
-    <string name="cd_delete_document">Delete %1$s</string>
     <string name="cd_play_document">Listen to %1$s</string>
     <string name="cd_import_menu">Open import actions</string>
     <string name="cd_close_import_menu">Close import actions</string>
@@ -70,12 +63,7 @@
     <string name="voice_pack_download">Download</string>
     <string name="voice_pack_cancel">Cancel</string>
     <string name="voice_pack_delete">Delete Pack</string>
-    <string name="voice_pack_installed">Installed (%1$s)</string>
     <string name="voice_pack_downloading">Downloading %1$d%%</string>
-    <string name="voice_pack_verifying">Verifying &amp; unpacking…</string>
-    <string name="voice_pack_size_est">~%1$d MB</string>
-    <string name="voice_pack_failed">Download failed. Tap to retry.</string>
-    <string name="voice_pack_deleted_msg">Deleted %1$s voice pack</string>
 
     <string name="settings_title">Settings &amp; Pro</string>
     <string name="pro_status_active">Folio Voice Pro Active</string>
@@ -101,6 +89,7 @@
     <string name="dictionary_empty">No custom pronunciation rules yet.</string>
     <string name="cd_delete_rule">Delete rule for %1$s</string>
     <string name="about_licenses_button">Open-Source Licenses</string>
+    <string name="about_privacy_policy_button">Privacy Policy</string>
     <string name="about_licenses_title">Open-Source Licenses</string>
     <string name="about_licenses_body">Folio Voice is a 100% offline, privacy-first AI Audio Reader. Documents and audio never leave your device.</string>
     <string name="licenses_audit_note">Zero GPL, zero LGPL, zero AGPL, zero CC-BY-NC, zero CC-BY-SA, zero Samanantar, zero Dakshina.</string>
@@ -131,16 +120,7 @@
     <string name="now_playing_badge">NOW PLAYING</string>
     <string name="cd_switch_to_shelf_view">Switch to bookshelf view</string>
     <string name="cd_switch_to_list_view">Switch to list view</string>
-    <string name="import_sheet_title">Add to Library</string>
-    <string name="import_pdf_epub">Import PDF / EPUB</string>
-    <string name="import_pdf_epub_subtitle">Open a local book, paper, or document offline</string>
-    <string name="paste_web_subtitle">Clean reader view via Readability4J</string>
-    <string name="camera_scan_subtitle">Snap a physical page with on-device OCR</string>
     <string name="importing_document">Importing document…</string>
-    <string name="cd_rewind_30s">Rewind 30 seconds</string>
-    <string name="cd_forward_10s">Fast forward 10 seconds</string>
-    <string name="cd_forward_30s">Fast forward 30 seconds</string>
-    <string name="sentence_progress_label">Sentence %1$d of %2$d</string>
 
     <string name="studio_voice_title">Studio AI Voice (~85 MB) • Offline &amp; Private</string>
     <string name="studio_voice_subtitle">Upgrade from system voice to lifelike on-device Kokoro narration.</string>
@@ -190,13 +170,20 @@
     <string name="cast_role_male_lead">Male Lead</string>
     <string name="cast_role_supporting_female">Supporting Female</string>
     <string name="cast_role_supporting_male">Supporting Male</string>
-    <string name="cast_preview_button">Preview</string>
     <string name="cast_reset_default">Default</string>
     <string name="cd_preview_cast_voice">Preview %1$s voice</string>
     <string name="full_cast_preview_failed">Could not play voice preview right now.</string>
-    <string name="view_all_voices_button">View all %1$d voices</string>
-    <string name="all_voices_sheet_title">All Studio Voices (%1$d)</string>
+    <string name="view_all_voices_button">Browse %1$d curated voices</string>
+    <string name="all_voices_sheet_title">Curated Studio Voices (%1$d)</string>
     <string name="all_voices_sheet_subtitle">Tap a voice to select for %1$s or tap the speaker to preview.</string>
+    <string name="settings_voice_blends_title">Narration Voice &amp; Signature Blends</string>
+    <string name="settings_voice_blends_subtitle">12 English, 4 Hindi (Beta) &amp; 5 Signature Blends — listen and pick in one tap.</string>
+    <string name="settings_voice_blends_not_installed">Download the Studio AI Voice Pack above to unlock curated narrators and all 5 Signature Blends.</string>
+    <string name="settings_voice_blends_current">Active: %1$s</string>
+    <string name="settings_voice_blends_open_button">Browse Voices &amp; Blends (%1$d)</string>
+    <string name="all_voices_blends_header">Signature Blends</string>
+    <string name="all_voices_blends_badge">%1$d mixes</string>
+    <string name="all_voices_blends_caption">Zero-disk studio blends ready to preview and use.</string>
     <string name="all_voices_target_narrator">Narrator</string>
     <string name="voice_beta_badge">Beta quality</string>
     <string name="voice_selected_feedback">Selected %1$s</string>
@@ -231,7 +218,6 @@
     <string name="reader_finished">Finished</string>
     <string name="reader_remaining_time_finish">%1$d min remaining • Finishes ~%2$s</string>
     <string name="cd_stop_voice_preview">Stop voice preview</string>
-    <string name="shelf_source_classic">Folio Classic</string>
     <string name="shelf_source_web">Web Article</string>
     <string name="shelf_source_note">Saved Note</string>
     <string name="shelf_source_scanned">Scanned Page</string>

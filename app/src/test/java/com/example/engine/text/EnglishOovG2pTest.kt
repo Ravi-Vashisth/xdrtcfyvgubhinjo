@@ -104,6 +104,14 @@ class EnglishOovG2pTest {
     val acronym = EnglishOovG2p.resolve("UPSC PDF", lexicon)
     assertTrue(acronym is EnglishOovG2p.Resolution.NativeText)
     assertEquals("U P S C P D F", (acronym as EnglishOovG2p.Resolution.NativeText).text)
+
+    val extendedAcronymPlural = EnglishOovG2p.resolve("EBITDA\u2019s", mapOf("e" to "iː", "b" to "biː", "i" to "aɪ", "t" to "tiː", "d" to "diː", "a" to "eɪ"))
+    assertTrue(extendedAcronymPlural is EnglishOovG2p.Resolution.PhonemeFallback)
+    assertEquals("iː biː aɪ tiː diː eɪz", (extendedAcronymPlural as EnglishOovG2p.Resolution.PhonemeFallback).ipa)
+
+    assertEquals("ˈseɪbi", EnglishOovG2p.toIpa("SEBI", emptyMap()))
+    assertEquals("ˈjuːnɪsɛf", EnglishOovG2p.toIpa("UNICEF", emptyMap()))
+    assertEquals("juːˈnɛskoʊ", EnglishOovG2p.toIpa("UNESCO", emptyMap()))
   }
 
   @Test

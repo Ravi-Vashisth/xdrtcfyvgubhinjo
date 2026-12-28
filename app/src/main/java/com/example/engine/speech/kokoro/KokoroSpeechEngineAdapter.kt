@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
 /**
  * [SpeechEngine] adapter wrapping [KokoroOrtEngine] without modifying existing `VoiceEngineRouter`
  * synthesis paths. Routes blended [VoiceProfile] components through [VoiceStyleBlender] and
- * preserves `-1.5 dBFS` (`MAX_PEAK = 0.84f`) linear peak-safe headroom on every returned buffer.
+ * preserves `-4.0 dBFS` (`MAX_PEAK = 0.63f`) linear peak-safe headroom on every returned buffer.
  */
 class KokoroSpeechEngineAdapter(
   private val engine: KokoroOrtEngine,
@@ -104,7 +104,7 @@ class KokoroSpeechEngineAdapter(
       )
 
     /**
-     * Applies DC removal, `NaN`/`Inf` zeroing, and pure linear `-1.5 dBFS` peak limiting so
+     * Applies DC removal, `NaN`/`Inf` zeroing, and pure linear `-4.0 dBFS` peak limiting so
      * [AudioBuffer] outputs never clip or distort downstream.
      */
     internal fun limitFloatBufferPeakSafe(

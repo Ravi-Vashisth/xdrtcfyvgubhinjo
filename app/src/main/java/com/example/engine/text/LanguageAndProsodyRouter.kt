@@ -55,16 +55,11 @@ object LanguageAndProsodyRouter {
   private val protectedAbbreviations =
     TextCleanupHelper.protectedAbbrevSet +
       setOf(
-        "u.s.", "u.k.", "inc.", "ltd.", "pvt.", "co.", "corp.", "rev.", "gen.", "col.",
-        "lt.", "sgt.", "capt.", "gov.", "sen.", "rep.", "pres.", "maj.", "adm.", "hon.",
-        "adv.", "ed.", "est.", "govt.", "assoc.", "univ.", "intl.", "misc.", "ref.", "nos.",
-        "p.a.", "w.r.t.", "a.k.a.", "viz.", "cf.", "op.", "cit.",
-        "smt.", "shri.", "kum.", "pt.", "er.", "c.a.", "c.s.", "rs.", "cr.", "lk.",
+        "u.s.", "u.k.", "inc.", "co.", "corp.", "gen.", "col.",
+        "lt.", "sgt.", "capt.", "gov.", "sen.", "rep.", "pres.",
         "jan.", "feb.", "mar.", "apr.", "jun.", "jul.", "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
         // Hindi / Indian abbreviations
-        "श्री.", "डॉ.", "प्रो.", "ई.", "पू.", "रु.", "पृ.", "सं.", "कि.मी.", "कि.म.", "से.मी.", "मि.ली.",
-        "क्र.", "उदा.", "स्व.", "ई.पू.", "पं.", "श्रीमती.", "सुश्री.", "दि.", "ता.", "मि.",
-        "ग्रा.", "कि.ग्रा.", "पृ.सं.", "अनु.",
+        "श्री.", "डॉ.", "प्रो.", "ई.", "रु.", "पृ.", "सं.", "कि.मी.", "से.मी.", "मि.ली.",
       )
 
   private val singleInitialRegex = Regex("""^[A-Z]\.$""")

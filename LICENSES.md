@@ -5,12 +5,15 @@
 ## Core Runtime & Document Libraries
 - **ONNX Runtime Android** (`onnxruntime-android:1.32.0`) — MIT License.
 - **PdfBox-Android** (`2.0.27.0`) — Apache-2.0 License. (MuPDF/PyMuPDF are NOT used.)
-- **AndroidX Media3 (ExoPlayer / MediaSessionService), Room, WorkManager, Compose, CameraX** — Apache-2.0 License.
+- **AndroidX Media3 (ExoPlayer / MediaSessionService), Room, WorkManager, Compose, CameraX, Core KTX (`1.18.0`), DataStore** — Apache-2.0 License.
+- **Kotlinx Coroutines** (`1.10.2`) — Apache-2.0 License.
 - **Google ML Kit Text Recognition** — Google APIs Terms of Service.
+- **Google Play In-App Review SDK** (`play-review-ktx:2.0.2`) — Google Play Core / Google APIs Terms of Service.
+- **RevenueCat Purchases Android SDK** (`11.2.1`) — MIT License.
 - **Jsoup / Readability4J** — MIT / Apache-2.0 License.
 
 ## First-Party Folio Books Assets (`app/src/main/assets/folio_books/v1/`)
-- `prosody_styles.json`, `voice_catalog.json`, `heteronyms_en.json`, `abbrev_en.json`, `abbrev_hi.json`, `acronyms_caps.json`, `ocr_confusables.json` — First-party Folio Voice authored rules (Apache-2.0).
+- `prosody_styles.json`, `heteronyms_en.json`, `abbrev_en.json`, `abbrev_hi.json`, `acronyms_caps.json`, `ocr_confusables.json`, `dialogue_verbs.json` — First-party Folio Voice authored rules (`Folio-FirstParty`, Apache-2.0 compatible).
 - `names_global_in.tsv`, `hinglish_core.tsv` — First-party hand-curated everyday vocabulary (`Folio-FirstParty`). Zero Samanantar, zero Dakshina, zero scraped datasets.
 
 ---

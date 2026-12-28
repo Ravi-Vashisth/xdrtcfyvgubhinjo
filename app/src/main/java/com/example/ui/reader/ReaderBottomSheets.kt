@@ -304,8 +304,13 @@ internal fun AppearanceBottomSheet(
             onClick = { showAllVoicesForRole = false to null },
             modifier = Modifier.heightIn(min = 48.dp).testTag("reader_view_all_voices_button"),
           ) {
+            val curatedCount =
+              KokoroVoiceCatalog.curatedTotalCount(
+                numSpeakers = effectiveSpeakerCount,
+                includeBlends = onBlendSelected != null,
+              )
             Text(
-              text = stringResource(R.string.view_all_voices_button, effectiveSpeakerCount),
+              text = stringResource(R.string.view_all_voices_button, curatedCount),
               style = MaterialTheme.typography.labelMedium,
               fontWeight = FontWeight.SemiBold,
               color = themeState.mode.accentColor,
@@ -944,8 +949,10 @@ internal fun CastRoleVoiceRow(
         HorizontalDivider()
         DropdownMenuItem(
           text = {
+            val curatedCastCount =
+              KokoroVoiceCatalog.curatedTotalCount(numSpeakers = numSpeakers, includeBlends = false)
             Text(
-              text = stringResource(R.string.view_all_voices_button, numSpeakers),
+              text = stringResource(R.string.view_all_voices_button, curatedCastCount),
               fontWeight = FontWeight.SemiBold,
               color = accentColor,
             )

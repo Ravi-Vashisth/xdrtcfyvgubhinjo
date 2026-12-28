@@ -236,8 +236,9 @@ class AcronymsBook(
         root.optJSONObject("speakAsWord")?.let { obj ->
           val keys = obj.keys()
           while (keys.hasNext()) {
-            val k = keys.next().uppercase(Locale.ROOT)
-            val v = Normalizer.normalize(obj.optString(k).trim(), Normalizer.Form.NFC)
+            val rawKey = keys.next()
+            val k = rawKey.trim().uppercase(Locale.ROOT)
+            val v = Normalizer.normalize(obj.optString(rawKey).trim(), Normalizer.Form.NFC)
             if (k.isNotEmpty() && v.isNotEmpty()) speakMap[k] = v
           }
         }
@@ -334,7 +335,7 @@ class HinglishCoreBook(val entries: Map<String, HinglishEntry>) {
     return entry.devanagari
   }
 
-  /** Detects whether a token sequence carries strong Hinglish context (Devanagari or >=1 unambiguous token). */
+  /** Detects whether a token sequence carries strong Hinglish context (Devanagari or >=2 unambiguous tokens). */
   fun hasStrongHinglishContext(text: String): Boolean {
     if (text.any { it in '\u0900'..'\u097F' }) return true
     var unambiguous = 0
@@ -342,7 +343,7 @@ class HinglishCoreBook(val entries: Map<String, HinglishEntry>) {
       val entry = entries[m.value.lowercase(Locale.ROOT)]
       if (entry != null && !entry.collisionSensitive) {
         unambiguous++
-        if (unambiguous >= 1) return true
+        if (unambiguous >= 2) return true
       }
     }
     return false
@@ -389,6 +390,11 @@ class DialogueVerbsBook(val entries: Map<String, DialogueVerbEntry>) {
       .filter { it.lang == "hi" && ' ' in it.verb }
       .sortedByDescending { it.verb.length }
 
+  private val multiWordHindiMatchers: List<Pair<DialogueVerbEntry, Regex>> =
+    multiWordHindiVerbs.map { mw ->
+      mw to Regex("""([\u0900-\u0963\u0966-\u097F]{2,20})\s+(?:ने\s+)?${Regex.escape(mw.verb)}""")
+    }
+
   private val enVerbs: Set<String> =
     entries.values.filter { it.lang == "en" }.mapTo(HashSet()) { it.verb }
 
@@ -431,8 +437,8 @@ class DialogueVerbsBook(val entries: Map<String, DialogueVerbEntry>) {
    */
   fun findHindiAttribution(context: String): Pair<String, DialogueVerbEntry>? {
     if (entries.isEmpty() || context.isBlank()) return null
-    for (mw in multiWordHindiVerbs) {
-      val match = Regex("""([\u0900-\u0963\u0966-\u097F]{2,20})\s+(?:ने\s+)?${Regex.escape(mw.verb)}""").find(context)
+    for ((mw, regex) in multiWordHindiMatchers) {
+      val match = regex.find(context)
       if (match != null) {
         return match.groupValues[1].trim() to mw
       }
@@ -522,7 +528,6 @@ class LoadedSpeechBooks(
     domainPackLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
     oovG2pLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): IpaOverrideResolver {
-    val wordRegex = Regex("""[\p{L}\p{M}]+""")
     val namesAndHeteronymsLayer = IpaLookupLayer { text, language ->
       if (!language.startsWith("en", ignoreCase = true)) return@IpaLookupLayer emptyList()
       val out = ArrayList<IpaSpan>()
@@ -532,7 +537,7 @@ class LoadedSpeechBooks(
         out.add(span)
         for (i in span.start until span.end) covered.add(i)
       }
-      for (m in wordRegex.findAll(text)) {
+      for (m in WORD_REGEX.findAll(text)) {
         if (m.range.first in covered) continue
         val nameIpa = namesBook.lookupIpa(m.value) ?: continue
         out.add(IpaSpan(m.range.first, m.range.last + 1, nameIpa))
@@ -543,7 +548,7 @@ class LoadedSpeechBooks(
     val coreLexiconLayer = IpaLookupLayer { text, language ->
       if (!language.startsWith("en", ignoreCase = true)) return@IpaLookupLayer emptyList()
       val out = ArrayList<IpaSpan>()
-      for (m in wordRegex.findAll(text)) {
+      for (m in WORD_REGEX.findAll(text)) {
         val ipa = lexicon.lookupIpa(m.value, language) ?: continue
         out.add(IpaSpan(m.range.first, m.range.last + 1, ipa))
       }
@@ -586,6 +591,10 @@ class LoadedSpeechBooks(
         (hinglishCore.size * 96L) +
         (dialogueVerbs.size * 96L) +
         32_768L
+
+  companion object {
+    private val WORD_REGEX = Regex("""[\p{L}\p{M}]+""")
+  }
 }
 
 private fun jsonStringSet(arr: JSONArray?): Set<String> {

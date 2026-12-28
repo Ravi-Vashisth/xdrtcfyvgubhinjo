@@ -870,6 +870,15 @@ private fun FolioVoiceAppShell(
         systemHindiVoiceStatus = readerUiState.systemHindiVoiceStatus,
         onSelectHindiVoiceEngine = readerViewModel::onHindiVoiceEngineSelected,
         onRefreshSystemHindiVoices = readerViewModel::onRefreshSystemHindiVoices,
+        selectedSpeakerId = readerUiState.manualSpeakerId,
+        previewingSpeakerId = readerUiState.previewingSpeakerId,
+        activeBlendKey = readerUiState.activeBlendKey,
+        previewingBlendKey = readerUiState.previewingBlendKey,
+        onSelectNarratorVoice = readerViewModel::onSpeakerOverrideSelected,
+        onPreviewVoice = { sid -> readerViewModel.onPreviewVoiceBySpeakerId(sid) },
+        onSelectBlend = readerViewModel::onBlendSelected,
+        onPreviewBlend = readerViewModel::onPreviewBlend,
+        onStopPreview = readerViewModel::onStopVoicePreview,
         onNavigateBack = {
           SessionTraceLogger.ui("back", "from" to "Settings")
           currentScreen = AppScreen.Library

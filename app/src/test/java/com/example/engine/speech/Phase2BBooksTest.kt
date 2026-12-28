@@ -170,6 +170,10 @@ class Phase2BBooksTest {
     try {
       assertEquals(AcronymsBook.AcronymKind.SPEAK_AS_WORD, books.acronyms.classify("NASA"))
       assertEquals(AcronymsBook.AcronymKind.SPELL_LETTERS, books.acronyms.classify("RBI"))
+      assertEquals(AcronymsBook.AcronymKind.SPELL_LETTERS, books.acronyms.classify("CAGR"))
+      assertEquals(null, books.namesBook.lookupIpa("cagr"))
+      assertEquals("ˈjuːnɪsɛf", books.acronyms.wordIpa("UNICEF"))
+      assertEquals("ˈjuːnɪsɛf", books.namesBook.lookupIpa("unicef"))
       assertEquals(AcronymsBook.AcronymKind.SPELL_LETTERS, books.acronyms.classify("US"))
       assertEquals(AcronymsBook.AcronymKind.NONE, books.acronyms.classify("us"))
       assertEquals(AcronymsBook.AcronymKind.SPELL_LETTERS, books.acronyms.classify("PDFs"))
@@ -183,6 +187,21 @@ class Phase2BBooksTest {
 
       val rupeeNorm = SpokenTextNormalizer.normalize("₹12.5 Cr", Locale.forLanguageTag("en-IN"), preserveQuotes = false)
       assertTrue("Expected crore expansion, got '$rupeeNorm'", rupeeNorm.lowercase(Locale.ROOT).contains("crore"))
+
+      // Verify PackedWordSet.fromAuto* handles both gzipped and AAPT2-decompressed plain UTF-8 streams
+      val plainWords = PackedWordSet.fromAutoWords("Bengaluru\nWorcester\n".byteInputStream(Charsets.UTF_8))
+      assertTrue(plainWords.contains("bengaluru"))
+      val plainFreq = PackedWordSet.fromAutoFreqTable("report 900000\nthe 23000000\n".byteInputStream(Charsets.UTF_8))
+      assertEquals(900_000L, plainFreq.frequencyOf("report"))
+      val gzShield = assetFile(FolioBooksLoader.PROPER_NOUN_SHIELD_ASSET).inputStream().use(PackedWordSet::fromAutoWords)
+      assertTrue(gzShield.contains("bengaluru"))
+
+      val customAcronyms =
+        AcronymsBook.parseJson(
+          """{"speakAsWord":{"nasa":"ˈnæsə"},"spellLetters":["RBI"]}""",
+        )
+      assertEquals(AcronymsBook.AcronymKind.SPEAK_AS_WORD, customAcronyms.classify("NASA"))
+      assertEquals("ˈnæsə", customAcronyms.wordIpa("NASA"))
     } finally {
       books.lexicon.close()
     }
@@ -231,6 +250,9 @@ class Phase2BBooksTest {
     for (collision in listOf("in", "to", "he", "me", "man")) {
       assertNull("Collision word '$collision' must not convert in English context", book.transliterateIfSafe(collision, hasHinglishContext = false))
     }
+
+    // Single unambiguous Hinglish token is insufficient (< 2 threshold, aligned with SpokenTextNormalizer).
+    assertFalse(book.hasStrongHinglishContext("He said namaste to me"))
 
     val hinglishSentence = "namaste bhai, kya haal hai?"
     assertTrue(book.hasStrongHinglishContext(hinglishSentence))

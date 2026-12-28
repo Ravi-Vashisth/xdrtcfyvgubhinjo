@@ -1,6 +1,8 @@
 package com.example.engine.audio
 
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -9,15 +11,16 @@ import kotlin.math.sqrt
  */
 object AudioDspProcessor {
 
-  const val MAX_PEAK = 0.84f // -1.5 dBFS safe headroom ceiling
-  const val MAX_PEAK_SHORT = 27524 // (0.84f * 32767f).roundToInt()
+  const val MAX_PEAK = 0.63f // -4.0 dBFS safe headroom ceiling for BT full-volume + EQ + ambience
+  const val MAX_PEAK_SHORT = 20643 // (0.63f * 32767f).roundToInt()
+  const val DEFAULT_TARGET_RMS_RATIO = 0.14f // -17 dBFS natural audiobook RMS
   const val DC_OFFSET_THRESHOLD = 0.005f
 
   private const val WAV_HEADER_BYTES = 44
   private const val CHANNELS_MONO: Short = 1
   private const val BITS_PER_SAMPLE: Short = 16
   private const val PCM_FORMAT_CODE: Short = 1
-  private const val MAX_UPWARD_GAIN = 8.0
+  internal const val MAX_UPWARD_GAIN = 4.0
   private const val FULL_SCALE_FLOAT = 32767.0
 
   fun applyBoundaryFade(
@@ -31,11 +34,12 @@ object AudioDspProcessor {
     val fadeSamples = minOf(requestedSamples, pcmData.size / 2)
     if (fadeSamples <= 0) return pcmData
 
-    val denom = fadeSamples.toFloat()
+    val denom = fadeSamples.toDouble()
     val lastIndex = pcmData.size - 1
 
     for (i in 0 until fadeSamples) {
-      val gain = i / denom
+      val t = i.toDouble() / denom
+      val gain = 0.5 * (1.0 - cos(PI * t))
       pcmData[i] = (pcmData[i] * gain).roundToInt().toShort()
       val tailIdx = lastIndex - i
       pcmData[tailIdx] = (pcmData[tailIdx] * gain).roundToInt().toShort()
@@ -50,7 +54,7 @@ object AudioDspProcessor {
 
   fun normalizeLoudness(
     pcmData: ShortArray,
-    targetRmsRatio: Float = 0.2f,
+    targetRmsRatio: Float = DEFAULT_TARGET_RMS_RATIO,
   ): ShortArray {
     if (pcmData.isEmpty() || targetRmsRatio <= 0f) return pcmData
 
@@ -68,7 +72,7 @@ object AudioDspProcessor {
 
   private fun computeNormalizationParams(
     pcmData: ShortArray,
-    targetRmsRatio: Float = 0.2f,
+    targetRmsRatio: Float = DEFAULT_TARGET_RMS_RATIO,
     maxPeak: Float = MAX_PEAK,
   ): NormalizationParams {
     if (pcmData.isEmpty() || targetRmsRatio <= 0f) return NormalizationParams(1.0, 0.0)
@@ -293,7 +297,7 @@ object AudioDspProcessor {
     sampleRate: Int,
     prePauseMs: Long = 0L,
     postPauseMs: Long = 0L,
-    targetRmsRatio: Float = 0.2f,
+    targetRmsRatio: Float = DEFAULT_TARGET_RMS_RATIO,
     fadeDurationMs: Int = 5,
   ) {
     val safeRate = sampleRate.coerceAtLeast(8000)
@@ -362,7 +366,7 @@ object AudioDspProcessor {
     prePauseMs: Long = 0L,
     postPauseMs: Long = 0L,
     applyInlineDsp: Boolean = false,
-    targetRmsRatio: Float = 0.2f,
+    targetRmsRatio: Float = DEFAULT_TARGET_RMS_RATIO,
     fadeDurationMs: Int = 5,
   ) {
     val safeRate = sampleRate.coerceAtLeast(8000)
@@ -459,7 +463,9 @@ object AudioDspProcessor {
       if (fadeSamples > 0) {
         val distFromEdge = minOf(i, lastIdx - i)
         if (distFromEdge < fadeSamples) {
-          sample = (sample * (distFromEdge / fadeDenom)).roundToInt().toDouble()
+          val t = distFromEdge.toDouble() / fadeDenom
+          val fade = 0.5 * (1.0 - cos(PI * t))
+          sample = (sample * fade).roundToInt().toDouble()
         }
       }
       val v = sample.roundToInt().coerceIn(-maxSampleBound, maxSampleBound)

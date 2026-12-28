@@ -1,7 +1,9 @@
 package com.example.data
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
+import com.example.BuildConfig
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -9,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.example.engine.text.EpubAndWebExtractor
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -17,6 +20,7 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.security.MessageDigest
 import java.util.Locale
@@ -231,9 +235,7 @@ class ModelDownloadWorker(
 
     try {
       while (true) {
-        if (!currentUrl.protocol.equals("https", ignoreCase = true)) {
-          error("Only HTTPS redirects are permitted")
-        }
+        validatePublicHttpsUrl(currentUrl)
         val conn = (currentUrl.openConnection() as HttpURLConnection).apply {
           connectTimeout = CONNECT_TIMEOUT_MS
           readTimeout = READ_TIMEOUT_MS
@@ -383,6 +385,7 @@ class ModelDownloadWorker(
     const val STAGE_EXTRACTING = "extracting"
     const val STAGE_READY = "ready"
 
+    private const val TAG = "ModelDownloadWorker"
     const val TAG_VOICE_DOWNLOAD = "voice_pack_download"
 
     const val KOKORO_PACK_ID = "kokoro"
@@ -542,6 +545,23 @@ class ModelDownloadWorker(
       }
     }
 
+    internal fun validatePublicHttpsUrl(
+      url: URL,
+      hostResolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+    ) {
+      if (!url.protocol.equals("https", ignoreCase = true)) {
+        error("Only HTTPS URLs are permitted")
+      }
+      val host = url.host
+      if (EpubAndWebExtractor.isBlockedHostLiteral(host)) {
+        throw SecurityException("Blocked private or local download host: $host")
+      }
+      val addresses = hostResolver(host)
+      if (addresses.isEmpty() || addresses.any { EpubAndWebExtractor.isBlockedIpAddress(it) }) {
+        throw SecurityException("Blocked private or non-routable download IP for host: $host")
+      }
+    }
+
     internal fun computeSha256(file: File): String {
       val digest = MessageDigest.getInstance("SHA-256")
       val buffer = ByteArray(IO_BUFFER_SIZE)
@@ -555,9 +575,24 @@ class ModelDownloadWorker(
       return digest.digest().toHexString()
     }
 
-    internal fun verifyExpectedSha256(file: File, expectedSha256: String): Boolean {
+    internal fun verifyExpectedSha256(
+      file: File,
+      expectedSha256: String,
+      isDebugBuild: Boolean = BuildConfig.DEBUG,
+    ): Boolean {
       val trimmed = expectedSha256.trim()
-      if (trimmed.isEmpty()) return true
+      if (trimmed.isEmpty()) {
+        if (!isDebugBuild) {
+          runCatching {
+            Log.e(TAG, "SHA-256 integrity pin is blank in release build; rejecting archive")
+          }
+          return false
+        }
+        runCatching {
+          Log.w(TAG, "EXPECTED_KOKORO_SHA256 is blank; skipping SHA-256 verification in debug build only")
+        }
+        return true
+      }
       return computeSha256(file).equals(trimmed, ignoreCase = true)
     }
 

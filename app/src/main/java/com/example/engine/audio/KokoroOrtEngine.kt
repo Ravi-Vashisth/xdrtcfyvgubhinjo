@@ -9,6 +9,7 @@ import ai.onnxruntime.OrtSession.SessionOptions.OptLevel
 import android.app.ActivityManager
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import com.example.SessionTraceLogger
 import com.example.data.ModelDownloadWorker
 import com.example.data.VoicePackManager
@@ -107,6 +108,13 @@ class KokoroOrtEngine(
 
   fun setSpeechBooks(books: LoadedSpeechBooks?) {
     cachedSpeechBooks = books
+    if (books != null && books.lexicon.core != null) {
+      nativeMutex.withLock {
+        if (cachedEnglishLexicon.isNotEmpty()) {
+          cachedEnglishLexicon = emptyMap()
+        }
+      }
+    }
   }
 
   val activeNumThreads: Int
@@ -149,8 +157,9 @@ class KokoroOrtEngine(
     }
     val supportedCps = parsedTokens.keys.toSet()
 
+    val hasFdictCore = cachedSpeechBooks?.lexicon?.core != null
     val loadedLexicon =
-      if (config.lexiconPath.isNotBlank()) {
+      if (!hasFdictCore && config.lexiconPath.isNotBlank()) {
         val lexFile = validateOptionalFile(config.lexiconPath, allowedRootDir)
         if (lexFile != null) {
           EnglishOovG2p.loadLexicon(lexFile, supportedCps)
@@ -275,6 +284,14 @@ class KokoroOrtEngine(
         } else {
           null
         }
+      val books = cachedSpeechBooks
+      val embeddedEnResolver =
+        if (books != null && books.hasAnyLoadedData) {
+          val langTag = resolveEnglishLanguageTag(safeSpeakerId, detectedSpeakerCount)
+          buildEmbeddedEnglishResolver(books, langTag, tokenToId.keys, userCustomLayer)
+        } else {
+          null
+        }
       val chunks =
         if (isHindi) {
           KokoroTokenizer.tokenizeHindiToChunks(
@@ -283,6 +300,7 @@ class KokoroOrtEngine(
             englishLexicon = cachedEnglishLexicon,
             maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
             onDroppedChars = droppedCallback,
+            englishWordToIpa = embeddedEnResolver,
           )
         } else {
           tokenizeEnglishWithBooksLocked(
@@ -539,7 +557,7 @@ class KokoroOrtEngine(
    * voice keys/speaker IDs (0 MB extra disk cost). Falls back cleanly to the first component if
    * any secondary vector is missing or invalid.
    *
-   * Output floats are DC-centered and linearly peak-limited to [MAX_PEAK] (`0.84f` ≈ `-1.5 dBFS`)
+   * Output floats are DC-centered and linearly peak-limited to [MAX_PEAK] (`0.63f` ≈ `-4.0 dBFS`)
    * with zero hard-clipping.
    */
   internal fun synthesizeWithBlend(
@@ -548,6 +566,7 @@ class KokoroOrtEngine(
     components: List<Pair<Int, Float>>,
     speed: Float = KOKORO_SPEED,
     userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
+    onDroppedChars: ((String) -> Unit)? = null,
   ): FloatArray? {
     if (text.isBlank() || components.isEmpty()) return null
     val isHindi =
@@ -562,6 +581,25 @@ class KokoroOrtEngine(
       if (tokenToId.isEmpty() || detectedSpeakerCount <= 0) return@withLock null
 
       val primarySid = components[0].first.coerceIn(0, (detectedSpeakerCount - 1).coerceAtLeast(0))
+      val books = cachedSpeechBooks
+      val embeddedEnResolver =
+        if (books != null && books.hasAnyLoadedData) {
+          val langTag = resolveEnglishLanguageTag(primarySid, detectedSpeakerCount)
+          buildEmbeddedEnglishResolver(books, langTag, tokenToId.keys, userCustomLayer)
+        } else {
+          null
+        }
+      val droppedCallback: ((String) -> Unit)? =
+        if (onDroppedChars != null || BuildConfig.DEBUG || SessionTraceLogger.isEnabled) {
+          { dropped ->
+            onDroppedChars?.invoke(dropped)
+            if (BuildConfig.DEBUG && dropped.isNotEmpty()) {
+              runCatching { Log.d(TAG, "blend droppedCharsCount=${dropped.length} chars=$dropped") }
+            }
+          }
+        } else {
+          null
+        }
       val chunks =
         if (isHindi) {
           KokoroTokenizer.tokenizeHindiToChunks(
@@ -569,13 +607,15 @@ class KokoroOrtEngine(
             tokenToId = tokenToId,
             englishLexicon = cachedEnglishLexicon,
             maxInnerTokens = KokoroTokenizer.MAX_INNER_TOKENS,
+            onDroppedChars = droppedCallback,
+            englishWordToIpa = embeddedEnResolver,
           )
         } else {
           tokenizeEnglishWithBooksLocked(
             text = text,
             speakerId = primarySid,
             userCustomLayer = userCustomLayer,
-            onDroppedChars = null,
+            onDroppedChars = droppedCallback,
           )
         }
       if (chunks.isEmpty()) return@withLock null
@@ -624,8 +664,8 @@ class KokoroOrtEngine(
   }
 
   /**
-   * Synthesizes text with a Signature Blend into DC-centered, peak-safe (`-1.5 dBFS`, zero clipping)
-   * mono 16-bit PCM while logging `FolioRTF` / `[TTS]` trace metrics with `peak=` and `clipped=`.
+   * Synthesizes text with a Signature Blend into DC-centered, peak-safe (`-4.0 dBFS`, zero clipping)
+   * mono 16-bit PCM while logging `FolioRTF` / `[TTS]` trace metrics with `peak=`, `clipped=`, and `droppedChars=`.
    */
   fun synthesizePcmWithBlend(
     text: String,
@@ -640,6 +680,7 @@ class KokoroOrtEngine(
     userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
   ): ShortArray? {
     val startNs = System.nanoTime()
+    var droppedChars: String? = null
     val samples =
       synthesizeWithBlend(
         text = text,
@@ -647,6 +688,7 @@ class KokoroOrtEngine(
         components = components,
         speed = speed,
         userCustomLayer = userCustomLayer,
+        onDroppedChars = { dropped -> droppedChars = dropped },
       ) ?: return null
     val conv = convertFloatSamplesToPcmWithStats(samples) ?: return null
     logRtf(
@@ -661,6 +703,7 @@ class KokoroOrtEngine(
       lang = if (languageHint.lowercase(Locale.ROOT).startsWith("hi")) "hi_blend" else "en_blend",
       rawText = traceRawText ?: text,
       normalizedText = text,
+      droppedChars = droppedChars,
       peak = conv.peak,
       clipped = conv.clippedCount,
     )
@@ -1039,34 +1082,33 @@ class KokoroOrtEngine(
       val mean = (sum / finiteCount).toFloat()
       val removeDc = kotlin.math.abs(mean) >= DC_OFFSET_THRESHOLD
       var peakAfterDc = 0f
+      var rawClippedCount = 0
       for (raw in floatSamples) {
         if (!raw.isFinite()) continue
         val centered = if (removeDc) raw - mean else raw
         val absVal = kotlin.math.abs(centered)
+        if (absVal > 1.0f) rawClippedCount++
         if (absVal > peakAfterDc) peakAfterDc = absVal
       }
       val gain = if (peakAfterDc > maxPeak && peakAfterDc > 0f) maxPeak / peakAfterDc else 1.0f
       var postPeak = 0f
-      var clippedCount = 0
       for (raw in floatSamples) {
         if (!raw.isFinite()) continue
         val centered = if (removeDc) raw - mean else raw
-        val scaled = centered * gain
-        val absScaled = kotlin.math.abs(scaled)
-        if (absScaled > 1.0f) clippedCount++
-        val clamped = scaled.coerceIn(-maxPeak, maxPeak)
+        val clamped = (centered * gain).coerceIn(-maxPeak, maxPeak)
         val absClamped = kotlin.math.abs(clamped)
         if (absClamped > postPeak) postPeak = absClamped
       }
-      return FloatPeakStats(peak = postPeak, clippedCount = clippedCount)
+      return FloatPeakStats(peak = postPeak, clippedCount = rawClippedCount)
     }
 
     /**
      * Converts raw ONNX float audio samples into peak-safe mono 16-bit PCM:
      * - Guards `NaN` / `±Infinity` safely (replaced with `0`; aborts if `> 5%` bad samples).
      * - Subtracts DC offset if significant (`|mean| >= DC_OFFSET_THRESHOLD`).
-     * - Applies linear peak-safe gain limiting to [maxPeak] (`0.84f` ≈ `-1.5 dBFS`) with zero
+     * - Applies linear peak-safe gain limiting to [maxPeak] (`0.63f` ≈ `-4.0 dBFS`) with zero
      *   hard-clipping and zero `Short` wraparound.
+     * - Reports `clippedCount` as the count of raw pre-gain samples exceeding `1.0f` after DC centering.
      */
     internal fun convertFloatSamplesToPcmWithStats(
       floatSamples: FloatArray,
@@ -1089,10 +1131,12 @@ class KokoroOrtEngine(
       val dcOffset = (sum / finiteCount).toFloat()
       val removeDc = kotlin.math.abs(dcOffset) >= DC_OFFSET_THRESHOLD
       var peakAfterDc = 0f
+      var rawClippedCount = 0
       for (raw in floatSamples) {
         if (!raw.isFinite()) continue
         val centered = if (removeDc) raw - dcOffset else raw
         val absVal = kotlin.math.abs(centered)
+        if (absVal > 1.0f) rawClippedCount++
         if (absVal > peakAfterDc) peakAfterDc = absVal
       }
       if (peakAfterDc <= 1e-6f) return null
@@ -1101,7 +1145,6 @@ class KokoroOrtEngine(
       val pcm = ShortArray(floatSamples.size)
       var nonZeroCount = 0
       var postPeak = 0f
-      var clippedCount = 0
       val maxShortBound = (maxPeak * SHORT_MAX_FLOAT).roundToInt().coerceIn(1, Short.MAX_VALUE.toInt())
 
       for (i in floatSamples.indices) {
@@ -1111,9 +1154,7 @@ class KokoroOrtEngine(
           continue
         }
         val centered = if (removeDc) raw - dcOffset else raw
-        val scaled = centered * gain
-        if (kotlin.math.abs(scaled) > 1.0f) clippedCount++
-        val clamped = scaled.coerceIn(-maxPeak, maxPeak)
+        val clamped = (centered * gain).coerceIn(-maxPeak, maxPeak)
         val absClamped = kotlin.math.abs(clamped)
         if (absClamped > postPeak) postPeak = absClamped
         val sampleShort =
@@ -1125,7 +1166,7 @@ class KokoroOrtEngine(
       return PcmConversionResult(
         pcm = pcm,
         peak = postPeak,
-        clippedCount = clippedCount,
+        clippedCount = rawClippedCount,
         dcOffset = if (removeDc) dcOffset else 0f,
       )
     }
@@ -1175,6 +1216,12 @@ class KokoroOrtEngine(
     ): String {
       if (runs.isEmpty()) return ""
       val sb = StringBuilder()
+      val embeddedEnResolver =
+        if (speechBooks != null && speechBooks.hasAnyLoadedData) {
+          buildEmbeddedEnglishResolver(speechBooks, englishLanguageTag, supportedCodepoints, userCustomLayer)
+        } else {
+          null
+        }
       for (run in runs) {
         val normalized = normalizeRun(run).trim()
         if (normalized.isEmpty()) continue
@@ -1184,6 +1231,7 @@ class KokoroOrtEngine(
               text = normalized,
               supportedCodepoints = supportedCodepoints,
               englishLexicon = englishLexicon,
+              englishWordToIpa = embeddedEnResolver,
             )
           } else if (speechBooks != null && speechBooks.hasAnyLoadedData) {
             EnglishOovG2p.toKokoroIpaWithBooks(
@@ -1212,6 +1260,22 @@ class KokoroOrtEngine(
         sb.append(clean)
       }
       return sb.toString().trim()
+    }
+
+    internal fun buildEmbeddedEnglishResolver(
+      books: LoadedSpeechBooks,
+      englishLanguageTag: String,
+      supportedCodepoints: Set<Int>?,
+      userCustomLayer: IpaLookupLayer = IpaOverrideResolver.EmptyLayer,
+    ): (String) -> String = { word ->
+      EnglishOovG2p.toKokoroIpaWithBooks(
+        text = word,
+        language = englishLanguageTag,
+        books = books,
+        legacyLexicon = emptyMap(),
+        supportedCodepoints = supportedCodepoints,
+        userCustomLayer = userCustomLayer,
+      )
     }
 
     private fun obtainEnvironment(): OrtEnvironment {

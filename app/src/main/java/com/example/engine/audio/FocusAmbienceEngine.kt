@@ -13,7 +13,7 @@ import kotlin.random.Random
 
 /**
  * Pure-Kotlin 0 KB ambient sound engine using a tiny hardware-looped static PCM AudioTrack
- * (~132 KB RAM for a 3-second 22050 Hz mono 16-bit seamless buffer, near-zero CPU).
+ * (~144 KB RAM for a 3-second 24000 Hz mono 16-bit seamless buffer, matching Kokoro natively).
  */
 class FocusAmbienceEngine {
 
@@ -158,10 +158,10 @@ class FocusAmbienceEngine {
   }
 
   companion object {
-    const val SAMPLE_RATE_HZ = 22_050
+    const val SAMPLE_RATE_HZ = 24_000
     const val LOOP_DURATION_SECONDS = 3
     const val LOOP_FRAME_COUNT = SAMPLE_RATE_HZ * LOOP_DURATION_SECONDS
-    private const val CROSSFADE_SAMPLES = 2_205 // 100ms seamless boundary crossfade
+    private const val CROSSFADE_SAMPLES = 2_400 // 100ms seamless boundary crossfade at 24 kHz
 
     /**
      * Generates a seamless looping soft brown-noise buffer (leaky-integrated white noise,
@@ -186,7 +186,7 @@ class FocusAmbienceEngine {
         if (a > maxAbs) maxAbs = a
       }
 
-      // Keep summed peak with -1.5 dBFS speech (0.84) + max ambience (0.25 * 0.55 = 0.1375) <= 0.98.
+      // Worst-case: 0.63 (-4 dBFS) * 1.1885 (+1.5 dB EQ) + (0.25 * 0.55 = 0.1375) = 0.886 (-1.05 dBFS).
       val norm = 0.55f / maxAbs
       val loop = FloatArray(safeCount)
       for (i in 0 until safeCount) {

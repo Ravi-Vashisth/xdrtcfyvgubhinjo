@@ -7,6 +7,8 @@ import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
+import com.example.BuildConfig
 import com.example.SessionTraceLogger
 import com.example.data.HindiVoiceEngine
 import com.example.data.MixedVoiceMode
@@ -161,7 +163,8 @@ class VoiceEngineRouter(
           }
         }
         textToSpeech = tts
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS init failed: ${t::class.simpleName}")
         isTtsInitializing.set(false)
         isTtsFailed.set(true)
         _systemHindiVoiceStatus.value = SystemHindiVoiceStatus(isChecked = true)
@@ -183,6 +186,9 @@ class VoiceEngineRouter(
     }
     val voices =
       runCatching { tts.voices }
+        .onFailure { t ->
+          if (BuildConfig.DEBUG) Log.w(TAG, "Failed to query Android TTS voices: ${t::class.simpleName}")
+        }
         .getOrNull()
         .orEmpty()
         .filterNotNull()
@@ -441,6 +447,7 @@ class VoiceEngineRouter(
                   index = index * 100 + segIdx,
                   forceKokoroHindi = false,
                   allowActiveBlend = !segment.isDialogue,
+                  normalizeSubRuns = false,
                   sessionId = sessionId,
                   isSessionActive = isSessionActive,
                 )
@@ -491,13 +498,16 @@ class VoiceEngineRouter(
         }
 
         if (pcmSegments.isNotEmpty()) {
+          val isMultiSegment = pcmSegments.size > 1
+          val finalSegments =
+            if (isMultiSegment) matchRmsAndCrossfade(pcmSegments, targetSampleRate) else pcmSegments
           AudioDspProcessor.writeMultiSegmentWav(
             target = tmpFile,
-            segments = pcmSegments,
+            segments = finalSegments,
             sampleRate = targetSampleRate,
             prePauseMs = chunk.prePauseMs,
             postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
-            applyInlineDsp = true,
+            applyInlineDsp = !isMultiSegment,
           )
           if (tmpFile.renameTo(targetFile) ||
             tmpFile.copyTo(targetFile, overwrite = true).also { tmpFile.delete() }.exists()
@@ -510,6 +520,7 @@ class VoiceEngineRouter(
           null
         }
       } catch (t: Throwable) {
+        if (BuildConfig.DEBUG) Log.w(TAG, "Full Cast synthesis failed at idx=$index: ${t::class.simpleName}")
         SessionTraceLogger.error("Tts", t, detail = "segments_idx=$index")
         runCatching { tmpFile.delete() }
         null
@@ -656,6 +667,7 @@ class VoiceEngineRouter(
     forceKokoroHindi: Boolean,
     blendKeyOverride: String? = null,
     allowActiveBlend: Boolean = true,
+    normalizeSubRuns: Boolean = true,
     sessionId: Long,
     isSessionActive: (Long) -> Boolean,
   ): List<AudioDspProcessor.PcmSegment> {
@@ -885,11 +897,24 @@ class VoiceEngineRouter(
         } else {
           // Reserve ICU MessageFormat Hindi spellout strictly for Kokoro Hindi Beta.
           val normalizedRun = SpokenTextNormalizer.normalize(run.text)
+          val activeBooks = ttsWrapper.speechBooks ?: speechBooks
+          val embeddedEnResolver =
+            if (activeBooks != null && activeBooks.hasAnyLoadedData) {
+              KokoroOrtEngine.buildEmbeddedEnglishResolver(
+                books = activeBooks,
+                englishLanguageTag = KokoroOrtEngine.resolveEnglishLanguageTag(pairedEnSid, ttsWrapper.numSpeakers),
+                supportedCodepoints = supported,
+                userCustomLayer = userIpaLayer,
+              )
+            } else {
+              null
+            }
           val phonemeChunks =
             HindiDevanagariG2p.phonemizeToChunks(
               text = normalizedRun,
               supportedCodepoints = supported,
               englishLexicon = ttsWrapper.englishLexicon,
+              englishWordToIpa = embeddedEnResolver,
             )
           for (chunkPoints in phonemeChunks) {
             if (!isSessionActive(sessionId)) return emptyList()
@@ -933,7 +958,7 @@ class VoiceEngineRouter(
         prevWasDevanagari = false
       }
     }
-    return if (segments.size > 1 && hasBothScripts) {
+    return if (normalizeSubRuns && segments.size > 1) {
       matchRmsAndCrossfade(segments, sampleRate)
     } else {
       segments
@@ -1018,7 +1043,7 @@ class VoiceEngineRouter(
       val segRms = sqrt(sumSq / pcm.size)
       val rawGain =
         if (segRms > 50.0) (targetRms / segRms).toFloat().coerceIn(0.45f, 2.2f) else 1.0f
-      // Peak-safe headroom cap: never push loud waveform peaks above MAX_PEAK (-1.5 dBFS).
+      // Peak-safe headroom cap: never push loud waveform peaks above MAX_PEAK (-4.0 dBFS).
       val peakNorm = (peakAbs / 32767.0).toFloat()
       val gain =
         if (peakNorm > 0f && rawGain * peakNorm > AudioDspProcessor.MAX_PEAK) {
@@ -1106,7 +1131,7 @@ class VoiceEngineRouter(
           sampleRate = sampleRate,
           prePauseMs = chunk.prePauseMs,
           postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
-          applyInlineDsp = true,
+          applyInlineDsp = false,
         )
       }
 
@@ -1120,6 +1145,7 @@ class VoiceEngineRouter(
         null
       }
     } catch (t: Throwable) {
+      if (BuildConfig.DEBUG) Log.w(TAG, "Hybrid/Kokoro synthesis failed at idx=$index: ${t::class.simpleName}")
       SessionTraceLogger.error("Tts", t, detail = "hybrid_or_kokoro_idx=$index")
       runCatching { tmpFile.delete() }
       null
@@ -1167,6 +1193,7 @@ class VoiceEngineRouter(
         targetSampleRate = targetSampleRate,
       )
     } catch (t: Throwable) {
+      if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS PCM synthesis failed at idx=$index: ${t::class.simpleName}")
       SessionTraceLogger.error("Tts", t, detail = "android_tts_pcm_idx=$index")
       runCatching { rawTtsFile.delete() }
       null
@@ -1236,6 +1263,7 @@ class VoiceEngineRouter(
         null
       }
     } catch (t: Throwable) {
+      if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS WAV synthesis failed at idx=$index: ${t::class.simpleName}")
       SessionTraceLogger.error("Tts", t, detail = "android_tts_wav_idx=$index")
       runCatching { rawTtsFile.delete() }
       runCatching { tmpFile.delete() }
@@ -1283,12 +1311,16 @@ class VoiceEngineRouter(
                 tts.language = locale
               }
               tts.setSpeechRate(1.0f)
+            }.onFailure { t ->
+              if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS voice/rate config failed: ${t::class.simpleName}")
             }
             val params = Bundle().apply {
               putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
             }
             runCatching {
               tts.synthesizeToFile(preparedText, params, rawTtsFile, utteranceId)
+            }.onFailure { t ->
+              if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS synthesizeToFile threw: ${t::class.simpleName}")
             }.getOrDefault(TextToSpeech.ERROR)
           }
 
@@ -1313,6 +1345,7 @@ class VoiceEngineRouter(
         }
         valid
       } catch (t: Throwable) {
+        if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS raw wait failed at idx=$index: ${t::class.simpleName}")
         SessionTraceLogger.error("Tts", t, detail = "android_tts_raw_idx=$index")
         pendingUtterances.remove(utteranceId)
         runCatching { rawTtsFile.delete() }
@@ -1361,6 +1394,7 @@ class VoiceEngineRouter(
   }
 
   companion object {
+    private const val TAG = "VoiceEngineRouter"
     val HINDI_INDIA_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     const val MIN_LATIN_WORDS_FOR_KOKORO_SPLIT = 2
     const val KOKORO_HINDI_PAIRED_SPEED = 1.12f
@@ -1447,7 +1481,8 @@ class VoiceEngineRouter(
       try {
         textToSpeech?.stop()
         textToSpeech?.shutdown()
-      } catch (_: Throwable) {
+      } catch (t: Throwable) {
+        if (BuildConfig.DEBUG) Log.w(TAG, "Android TTS shutdown error: ${t::class.simpleName}")
       } finally {
         textToSpeech = null
         isTtsReady.set(false)

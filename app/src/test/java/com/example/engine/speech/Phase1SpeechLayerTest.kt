@@ -140,10 +140,8 @@ class Phase1SpeechLayerTest {
   }
 
   @Test
-  fun `voice catalog asset and KokoroVoiceCatalog curate exact voices hide low grades and verify manifest SHA256`() {
+  fun `KokoroVoiceCatalog curates exact voices hides low grades and verifies manifest SHA256`() {
     val manifestFile = assetFile(FolioBooksLoader.MANIFEST_ASSET)
-    val prosodyFile = assetFile(FolioBooksLoader.PROSODY_ASSET)
-    val catalogFile = assetFile(FolioBooksLoader.VOICE_CATALOG_ASSET)
 
     val manifest = FolioBooksLoader.parseManifestJson(manifestFile.readText(Charsets.UTF_8))
     assertEquals(1, manifest.schemaVersion)
@@ -152,7 +150,7 @@ class Phase1SpeechLayerTest {
     assertTrue("Expected at least 2 manifest files", manifest.files.size >= 2)
     val names = manifest.files.map { it.name }.toSet()
     assertTrue("prosody_styles.json" in names)
-    assertTrue("voice_catalog.json" in names)
+    assertFalse("voice_catalog.json" in names)
 
     for (meta in manifest.files) {
       val actualFile = assetFile("${FolioBooksLoader.BASE_ASSET_PATH}/${meta.name}")
@@ -160,26 +158,29 @@ class Phase1SpeechLayerTest {
       assertEquals("SHA-256 mismatch for ${meta.name}", sha256Hex(actualFile), meta.sha256)
     }
 
-    val catalog = FolioBooksLoader.parseVoiceCatalogJson(catalogFile.readText(Charsets.UTF_8))
-    assertEquals("af_heart", catalog.defaultVoiceKey)
-    assertEquals(6, catalog.featuredEnglish.size)
-    assertEquals(6, catalog.secondaryEnglish.size)
-    assertEquals(4, catalog.hindiVoices.size)
-    assertEquals(5, catalog.signatureBlends.size)
+    assertEquals(6, KokoroVoiceCatalog.CURATED_FEATURED_KEYS.size)
+    assertEquals(6, KokoroVoiceCatalog.CURATED_SECONDARY_KEYS.size)
+    assertEquals(4, KokoroVoiceCatalog.CURATED_HINDI_KEYS.size)
+    assertEquals(5, KokoroVoiceCatalog.SIGNATURE_BLENDS.size)
     assertEquals(
       "Bedtime / Soft Whisper",
-      catalog.secondaryEnglish.first { it.key == "af_nicole" }.subtitle,
+      KokoroVoiceCatalog.voiceByKey("af_nicole", 53)?.subtitle,
     )
-    assertTrue(catalog.signatureBlends.first { it.key == "blend_hinglish_smooth" }.isBeta)
+    assertTrue(KokoroVoiceCatalog.SIGNATURE_BLENDS.first { it.id == "blend_hinglish_smooth" }.isBeta)
 
     // Verify UI-visible KokoroVoiceCatalog excludes all hidden/low-grade/non-V1.0 voices
+    val expectedVisibleKeys =
+      (
+        KokoroVoiceCatalog.CURATED_FEATURED_KEYS +
+          KokoroVoiceCatalog.CURATED_SECONDARY_KEYS +
+          KokoroVoiceCatalog.CURATED_HINDI_KEYS
+        ).toSet()
     val visibleKeys = KokoroVoiceCatalog.groupedVoices(53).flatMap { it.second }.map { it.key }.toSet()
-    assertEquals(catalog.allVisibleSingleKeys, visibleKeys)
+    assertEquals(expectedVisibleKeys, visibleKeys)
     assertFalse("am_adam" in visibleKeys)
     assertFalse("am_santa" in visibleKeys)
     assertFalse("af_alloy" in visibleKeys)
     assertFalse("ff_siwis" in visibleKeys)
-    assertEquals("Bedtime / Soft Whisper", KokoroVoiceCatalog.voiceByKey("af_nicole", 53)?.subtitle)
 
     // Legacy saved IDs fall back safely without crashing
     assertEquals(16, KokoroVoiceCatalog.safeSelectableSpeakerId(11, 53)) // am_adam -> am_michael

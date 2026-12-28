@@ -97,7 +97,7 @@ class Prompt3BStressAndRulesTest {
     assertFalse(r4, r4.contains("PDF URL"))
     assertFalse(r4, r4.contains("https://"))
     assertTrue(r4Ipa, r4Ipa.contains("næsə"))
-    assertTrue(r4Ipa, r4Ipa.contains("sɛbi"))
+    assertTrue(r4Ipa, r4Ipa.contains("ˈseɪbi"))
 
     // 5
     val s5 = "Mr. Rao smiled. \"Let's begin,\" Priya whispered."

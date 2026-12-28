@@ -399,4 +399,10 @@ class LanguageAndProsodyRouterTest {
     assertEquals(10, jumpTarget?.chunkIndex)
     assertEquals("Chapter 1: Into the Valley", jumpTarget?.title)
   }
+
+  @Test
+  fun `protected abbreviations keep month country title and Hindi abbreviations unsplit`() {
+    assertEquals(1, LanguageAndProsodyRouter.route("Jan. 5 report on u.s. policy arrived.").size)
+    assertEquals(1, LanguageAndProsodyRouter.route("Dr. Rao checked पृ.सं. 4 yesterday.").size)
+  }
 }

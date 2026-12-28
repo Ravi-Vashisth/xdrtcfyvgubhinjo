@@ -11,7 +11,7 @@
       "entries": 57,
       "sha256": "3bf1073fb46de50d2acf6dbf757e74935725097ccb487f860c2aab79e6bef054",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
@@ -20,16 +20,16 @@
       "entries": 22,
       "sha256": "199df7aa4c61e8bf39caee0f5523a465fa8d6535b6d12b1c60886d469b98fc79",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
       "name": "acronyms_caps.json",
       "bytes": 1931,
       "entries": 121,
-      "sha256": "10e553bfc2e90eb1c88cebca5941e57d6e46ab8fc9b3597486ed69542f3a7840",
+      "sha256": "a5c190411a706a9034622a8e873a32a92bba1c372a6f85827246eab6b1143ad4",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
@@ -38,7 +38,7 @@
       "entries": 60,
       "sha256": "018d098e396007cbc5a247982a7f655adb2c2eb0b29751ac6e83caa4e06a9634",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
@@ -47,7 +47,7 @@
       "entries": 121,
       "sha256": "b87c8d87a7bf89cb49500332412fd5ade222dd5cf87efea476326496bb40293e",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
@@ -80,9 +80,9 @@
     },
     {
       "name": "names_global_in.tsv",
-      "bytes": 3731,
-      "entries": 84,
-      "sha256": "b80e96b492e5faafd99a107c485d01821c5ee9b3a56473ea94ff453bce9f87f2",
+      "bytes": 3689,
+      "entries": 83,
+      "sha256": "3f4ea92fd1f503161e986f666d4845282aa40c641df72e206afc977fd17922c3",
       "licenseIds": [
         "Folio-FirstParty"
       ]
@@ -93,7 +93,7 @@
       "entries": 16,
       "sha256": "fe7a978e6da8e8d61134224a998ec5774e8d6da9fe576a36f99e0f0c293b7b35",
       "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     },
     {
@@ -122,16 +122,7 @@
       "entries": 6,
       "sha256": "c00430ca1c566e15a43698d58df02e3dc82bd402764cddcefb1e2fd84e2c748b",
       "licenseIds": [
-        "Apache-2.0"
-      ]
-    },
-    {
-      "name": "voice_catalog.json",
-      "bytes": 4068,
-      "entries": 21,
-      "sha256": "231671105217f3dc677a5a604895779755a4f61c5bce4296ae22e6cf1edb9998",
-      "licenseIds": [
-        "Apache-2.0"
+        "Folio-FirstParty"
       ]
     }
   ]

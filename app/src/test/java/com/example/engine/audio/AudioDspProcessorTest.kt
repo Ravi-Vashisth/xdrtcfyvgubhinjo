@@ -19,15 +19,17 @@ class AudioDspProcessorTest {
     assertTrue("Midpoint should stay unattenuated", pcm[500] == 10000.toShort())
     assertTrue("Fade-in should rise monotonically", pcm[60] > pcm[10])
     assertTrue("Fade-out should fall monotonically", pcm[pcm.size - 61] > pcm[pcm.size - 11])
+    // Raised-cosine S-curve at 25% of fade length: 0.5 * (1 - cos(PI * 0.25)) ≈ 0.146 (linear would be 0.25).
+    assertTrue("Expected raised-cosine curve at 25% (~1464), got ${pcm[30]}", pcm[30] in 1350..1600)
   }
 
   @Test
   fun `normalizeLoudness boosts quiet audio without clipping`() {
     val pcm = ShortArray(500) { idx -> if (idx % 2 == 0) 1500 else -1500 }
-    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = 0.2f)
+    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO)
 
     val maxPeak = pcm.maxOf { abs(it.toInt()) }
-    assertTrue("Expected louder peak, got $maxPeak", maxPeak in 6000..32767)
+    assertTrue("Expected louder peak, got $maxPeak", maxPeak in 4000..AudioDspProcessor.MAX_PEAK_SHORT)
 
     // Verify bright peaks don't clip above Short.MAX_VALUE
     val hot = ShortArray(200) { idx -> if (idx == 0) 32000 else 1000 }
@@ -135,7 +137,7 @@ class AudioDspProcessorTest {
         sampleRate = 24000,
         prePauseMs = 10L,
         postPauseMs = 10L,
-        targetRmsRatio = 0.2f,
+        targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
         fadeDurationMs = 5,
       )
 
@@ -152,7 +154,7 @@ class AudioDspProcessorTest {
       assertEquals(0.toShort(), parsed.pcm[240 + 2399])
       // Middle sample should be boosted without clipping
       val peak = parsed.pcm.maxOf { abs(it.toInt()) }
-      assertTrue("Expected normalized peak in 6000..32767, got $peak", peak in 6000..32767)
+      assertTrue("Expected normalized peak in 4000..${AudioDspProcessor.MAX_PEAK_SHORT}, got $peak", peak in 4000..AudioDspProcessor.MAX_PEAK_SHORT)
     } finally {
       tempFile.delete()
     }
@@ -196,17 +198,17 @@ class AudioDspProcessorTest {
   }
 
   @Test
-  fun `peak-safe limiter caps loud transient linearly at -1_5 dBFS headroom without clipping or distortion`() {
+  fun `peak-safe limiter caps loud transient linearly at -4_0 dBFS headroom without clipping or distortion`() {
     val pcm = ShortArray(400) { idx -> if (idx == 10) 32000 else if (idx % 2 == 0) 1200 else -1200 }
-    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = 0.2f)
+    AudioDspProcessor.normalizeLoudness(pcm, targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO)
 
-    // Linear peak-safe gain caps the 32000 spike to MAX_PEAK_SHORT (27524, ~0.84f) and scales body linearly.
+    // Linear peak-safe gain caps the 32000 spike to MAX_PEAK_SHORT (20643, ~0.63f) and scales body linearly.
     val maxSample = pcm.maxOf { abs(it.toInt()) }
     assertTrue(
-      "Expected max peak <= ${AudioDspProcessor.MAX_PEAK_SHORT} (0.84f), got $maxSample",
+      "Expected max peak <= ${AudioDspProcessor.MAX_PEAK_SHORT} (0.63f), got $maxSample",
       maxSample <= AudioDspProcessor.MAX_PEAK_SHORT,
     )
-    assertTrue("Expected spike attenuated cleanly <= 27524, got ${pcm[10]}", pcm[10] in 27400..AudioDspProcessor.MAX_PEAK_SHORT)
+    assertTrue("Expected spike attenuated cleanly <= 20643, got ${pcm[10]}", pcm[10] in 20500..AudioDspProcessor.MAX_PEAK_SHORT)
     // Ratio between spike and body is preserved linearly (32000 / 1200 = 26.67).
     val ratio = pcm[10].toDouble() / abs(pcm[100].toInt()).toDouble()
     assertTrue("Expected linear dynamic ratio ~26.7, got $ratio", ratio in 25.5..27.8)

@@ -3,6 +3,8 @@ package com.example.ui.settings
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
@@ -76,6 +79,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import com.example.BuildConfig
 import com.example.R
 import com.example.ReaderApplication
 import com.example.SessionTraceLogger
@@ -85,7 +89,10 @@ import com.example.data.LibraryRepository
 import com.example.data.PronunciationRuleEntity
 import com.example.data.ReaderPreferences
 import com.example.data.VoicePackManager
+import com.example.data.VoicePackState
+import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.audio.SystemHindiVoiceStatus
+import com.example.engine.speech.contract.VoiceProfile
 import com.example.security.EntitlementUiState
 import com.example.security.IntegrityAndBillingManager
 import androidx.compose.foundation.lazy.LazyRow
@@ -94,6 +101,7 @@ import com.example.engine.text.ReadingStyle
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.LocalAppTheme
 import com.example.ui.theme.ThemeState
+import com.example.ui.voices.AllStudioVoicesSheet
 import com.example.ui.voices.HindiVoiceEngineCard
 import com.example.ui.voices.StudioVoiceDownloadBanner
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +120,15 @@ fun SettingsPaywallScreen(
   systemHindiVoiceStatus: SystemHindiVoiceStatus = SystemHindiVoiceStatus(),
   onSelectHindiVoiceEngine: (HindiVoiceEngine) -> Unit = {},
   onRefreshSystemHindiVoices: () -> Unit = {},
+  selectedSpeakerId: Int? = null,
+  previewingSpeakerId: Int? = null,
+  activeBlendKey: String? = null,
+  previewingBlendKey: String? = null,
+  onSelectNarratorVoice: (Int?) -> Unit = {},
+  onPreviewVoice: (Int) -> Unit = {},
+  onSelectBlend: ((VoiceProfile) -> Unit)? = null,
+  onPreviewBlend: ((VoiceProfile) -> Unit)? = null,
+  onStopPreview: () -> Unit = {},
 ) {
   BackHandler(onBack = onNavigateBack)
 
@@ -150,19 +167,20 @@ fun SettingsPaywallScreen(
         ?: ReaderPreferences(context.applicationContext)
     }
   val prefsOrNull by readerPreferences.prefsFlow.collectAsStateWithLifecycle(initialValue = null)
-  var traceLogEnabled by remember { mutableStateOf(SessionTraceLogger.isEnabled) }
-  LaunchedEffect(prefsOrNull) {
-    prefsOrNull?.let { loadedPrefs ->
-      traceLogEnabled = loadedPrefs.sessionTraceEnabled
-    }
-  }
+  var traceLogEnabled by remember { mutableStateOf(false) }
   var traceLogSizeBytes by remember { mutableStateOf(0L) }
-
-  LaunchedEffect(traceLogEnabled) {
-    traceLogSizeBytes = withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-    while (traceLogEnabled) {
-      delay(2_000L)
+  if (BuildConfig.DEBUG) {
+    LaunchedEffect(prefsOrNull) {
+      prefsOrNull?.let { loadedPrefs ->
+        traceLogEnabled = loadedPrefs.sessionTraceEnabled
+      }
+    }
+    LaunchedEffect(traceLogEnabled) {
       traceLogSizeBytes = withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+      while (traceLogEnabled) {
+        delay(2_000L)
+        traceLogSizeBytes = withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+      }
     }
   }
 
@@ -171,8 +189,47 @@ fun SettingsPaywallScreen(
   var isRegexInput by remember { mutableStateOf(false) }
   var editingRule by remember { mutableStateOf<PronunciationRuleEntity?>(null) }
   var showLicensesDialog by remember { mutableStateOf(false) }
+  var showAllVoicesSheet by remember { mutableStateOf(false) }
   var pendingProFeaturePrompt by remember { mutableStateOf<com.example.security.ProFeature?>(null) }
   val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+
+  if (showAllVoicesSheet) {
+    val countForSheet = if (detectedSpeakers > 0) detectedSpeakers else KokoroVoiceCatalog.V1_VOICES.size
+    AllStudioVoicesSheet(
+      numSpeakers = countForSheet,
+      selectedSpeakerId = selectedSpeakerId,
+      previewingSpeakerId = previewingSpeakerId,
+      targetLabel = stringResource(R.string.all_voices_target_narrator),
+      onSelectVoice = { sid ->
+        onSelectNarratorVoice(sid)
+        val label = KokoroVoiceCatalog.displayLabelFor(sid, countForSheet)
+        onStopPreview()
+        showAllVoicesSheet = false
+        coroutineScope.launch {
+          snackbarHostState.showSnackbar(context.getString(R.string.voice_selected_feedback, label))
+        }
+      },
+      onPreviewVoice = onPreviewVoice,
+      selectedBlendKey = activeBlendKey,
+      previewingBlendKey = previewingBlendKey,
+      onSelectBlend =
+        onSelectBlend?.let { callback ->
+          { blend ->
+            callback(blend)
+            onStopPreview()
+            showAllVoicesSheet = false
+            coroutineScope.launch {
+              snackbarHostState.showSnackbar(
+                context.getString(R.string.voice_selected_feedback, blend.displayName),
+              )
+            }
+          }
+        },
+      onPreviewBlend = onPreviewBlend,
+      onStopPreview = onStopPreview,
+      onDismiss = { showAllVoicesSheet = false },
+    )
+  }
 
   LaunchedEffect(manager) {
     manager.fetchOfferings()
@@ -235,42 +292,57 @@ fun SettingsPaywallScreen(
           )
         }
 
-        item(key = "diagnostics_log_card") {
-          DiagnosticsLogCard(
-            enabled = traceLogEnabled,
-            logSizeBytes = traceLogSizeBytes,
-            onToggle = { enable ->
-              traceLogEnabled = enable
-              SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
-              SessionTraceLogger.setEnabled(enable, context)
-              coroutineScope.launch {
-                readerPreferences.setSessionTraceEnabled(enable)
-                withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
-                traceLogSizeBytes =
-                  withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-              }
-            },
-            onExport = {
-              coroutineScope.launch {
-                val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
-                if (!ok) {
-                  snackbarHostState.showSnackbar(
-                    context.getString(R.string.diagnostics_log_export_failed),
-                  )
+        if (BuildConfig.DEBUG) {
+          item(key = "diagnostics_log_card") {
+            DiagnosticsLogCard(
+              enabled = traceLogEnabled,
+              logSizeBytes = traceLogSizeBytes,
+              onToggle = { enable ->
+                traceLogEnabled = enable
+                SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
+                SessionTraceLogger.setEnabled(enable, context)
+                coroutineScope.launch {
+                  readerPreferences.setSessionTraceEnabled(enable)
+                  withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
+                  traceLogSizeBytes =
+                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
                 }
-              }
-            },
-            onClear = {
-              coroutineScope.launch {
-                withContext(Dispatchers.IO) {
-                  SessionTraceLogger.clear(context)
-                  SessionTraceLogger.flush()
+              },
+              onExport = {
+                coroutineScope.launch {
+                  val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
+                  if (!ok) {
+                    snackbarHostState.showSnackbar(
+                      context.getString(R.string.diagnostics_log_export_failed),
+                    )
+                  }
                 }
-                traceLogSizeBytes =
-                  withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-                snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
-              }
-            },
+              },
+              onClear = {
+                coroutineScope.launch {
+                  withContext(Dispatchers.IO) {
+                    SessionTraceLogger.clear(context)
+                    SessionTraceLogger.flush()
+                  }
+                  traceLogSizeBytes =
+                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                  snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
+                }
+              },
+            )
+          }
+        }
+
+        item(key = "narration_voice_blends_card") {
+          val speakerCountForUi =
+            if (detectedSpeakers > 0) detectedSpeakers else KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT
+          NarrationVoiceAndBlendsCard(
+            studioReady = studioVoiceState is VoicePackState.Ready,
+            numSpeakers = speakerCountForUi,
+            selectedSpeakerId = selectedSpeakerId,
+            activeBlendKey = activeBlendKey,
+            hasBlendAction = onSelectBlend != null,
+            onOpenVoicesSheet = { showAllVoicesSheet = true },
           )
         }
 
@@ -382,6 +454,10 @@ fun SettingsPaywallScreen(
 
         item(key = "about_licenses") {
           HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+          if (isValidPrivacyPolicyUrl(PRIVACY_POLICY_URL)) {
+            PrivacyPolicyButton(url = PRIVACY_POLICY_URL)
+            Spacer(modifier = Modifier.height(10.dp))
+          }
           OutlinedButton(
             onClick = { showLicensesDialog = true },
             modifier =
@@ -477,7 +553,7 @@ fun SettingsPaywallScreen(
     com.example.ui.common.ProUpgradeDialog(
       feature = promptedFeature,
       onOpenPaywall = {
-        coroutineScope.launch { listState.animateScrollToItem(6) }
+        coroutineScope.launch { listState.animateScrollToItem(if (BuildConfig.DEBUG) 6 else 5) }
       },
       onDismiss = { pendingProFeaturePrompt = null },
     )
@@ -1075,6 +1151,141 @@ internal fun DiagnosticsLogCard(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun NarrationVoiceAndBlendsCard(
+  studioReady: Boolean,
+  numSpeakers: Int,
+  selectedSpeakerId: Int?,
+  activeBlendKey: String?,
+  hasBlendAction: Boolean,
+  onOpenVoicesSheet: () -> Unit,
+) {
+  val activeBlend = remember(activeBlendKey) { KokoroVoiceCatalog.blendByKey(activeBlendKey) }
+  val activeVoiceLabel =
+    remember(activeBlend, selectedSpeakerId, numSpeakers) {
+      when {
+        activeBlend != null -> activeBlend.displayName
+        selectedSpeakerId != null -> KokoroVoiceCatalog.displayLabelFor(selectedSpeakerId, numSpeakers)
+        else -> KokoroVoiceCatalog.displayLabelFor(KokoroVoiceCatalog.DEFAULT_ENGLISH_SPEAKER_ID, numSpeakers)
+      }
+    }
+  val curatedCount =
+    remember(numSpeakers, hasBlendAction) {
+      KokoroVoiceCatalog.curatedTotalCount(numSpeakers, includeBlends = hasBlendAction)
+    }
+
+  Card(
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    shape = RoundedCornerShape(16.dp),
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    modifier = Modifier.fillMaxWidth().testTag("settings_narration_voice_blends_card"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(16.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.RecordVoiceOver,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+          modifier = Modifier.size(22.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = stringResource(R.string.settings_voice_blends_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+          Text(
+            text =
+              if (studioReady) {
+                stringResource(R.string.settings_voice_blends_subtitle)
+              } else {
+                stringResource(R.string.settings_voice_blends_not_installed)
+              },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      if (studioReady) {
+        Surface(
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+          shape = RoundedCornerShape(10.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.settings_voice_blends_current, activeVoiceLabel),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+          )
+        }
+        Button(
+          onClick = onOpenVoicesSheet,
+          modifier =
+            Modifier.fillMaxWidth()
+              .heightIn(min = 48.dp)
+              .testTag("settings_open_voices_blends_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.RecordVoiceOver,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(text = stringResource(R.string.settings_voice_blends_open_button, curatedCount))
+        }
+      }
+    }
+  }
+}
+
+internal const val PRIVACY_POLICY_URL = ""
+
+internal fun isValidPrivacyPolicyUrl(url: String): Boolean {
+  val trimmed = url.trim()
+  if (!trimmed.startsWith("https://")) return false
+  if (trimmed.any { it.isWhitespace() }) return false
+  val hostAndPath = trimmed.removePrefix("https://")
+  val host = hostAndPath.substringBefore('/').substringBefore('?').substringBefore('#')
+  return host.isNotEmpty() && '.' in host && !host.startsWith('.') && !host.endsWith('.')
+}
+
+@Composable
+internal fun PrivacyPolicyButton(url: String, modifier: Modifier = Modifier) {
+  val context = LocalContext.current
+  val trimmed = url.trim()
+  if (!isValidPrivacyPolicyUrl(trimmed)) return
+  OutlinedButton(
+    onClick = {
+      runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(trimmed)).apply {
+          if (context.findActivity() == null) {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }
+        }
+        context.startActivity(intent)
+      }
+    },
+    modifier = modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("privacy_policy_button"),
+  ) {
+    Icon(
+      imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+      contentDescription = null,
+      modifier = Modifier.size(20.dp),
+    )
+    Spacer(modifier = Modifier.width(8.dp))
+    Text(text = stringResource(R.string.about_privacy_policy_button))
   }
 }
 

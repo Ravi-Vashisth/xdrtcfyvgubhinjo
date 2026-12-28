@@ -64,13 +64,13 @@ class AudioClippingFixesTest {
         )
 
       assertEquals(2, matched.size)
-      val maxAllowedShort = (0.845f * 32767f).roundToInt()
+      val maxAllowedShort = (0.635f * 32767f).roundToInt()
       for ((idx, seg) in matched.withIndex()) {
         val peakShort = seg.pcm.maxOf { abs(it.toInt()) }
         val peakNorm = peakShort / 32767f
         val clippedCount = seg.pcm.count { abs(it.toInt()) >= Short.MAX_VALUE.toInt() - 1 }
         assertTrue(
-          "Segment $idx exceeded 0.845f ceiling: peak=$peakNorm ($peakShort > $maxAllowedShort)",
+          "Segment $idx exceeded 0.635f ceiling: peak=$peakNorm ($peakShort > $maxAllowedShort)",
           peakShort <= maxAllowedShort,
         )
         assertEquals("Segment $idx must have 0 hard-clipped samples", 0, clippedCount)
@@ -104,11 +104,12 @@ class AudioClippingFixesTest {
     assertEquals(0.toShort(), conv.pcm[3])
     assertEquals(0.toShort(), conv.pcm[4])
 
-    // 1.5f and -1.5f must keep polarity and sit at <= 0.84f headroom (never wrap to opposite sign).
+    // 1.5f and -1.5f must keep polarity and sit at <= 0.63f headroom (never wrap to opposite sign),
+    // while clippedCount accurately reports the 2 raw pre-gain samples exceeding 1.0f.
     assertTrue("Expected positive peak for +1.5f, got ${conv.pcm[0]}", conv.pcm[0] > 0)
     assertTrue("Expected negative peak for -1.5f, got ${conv.pcm[1]}", conv.pcm[1] < 0)
-    assertTrue("Expected peak <= 0.845f, got ${conv.peak}", conv.peak <= 0.845f)
-    assertEquals(0, conv.clippedCount)
+    assertTrue("Expected peak <= 0.635f, got ${conv.peak}", conv.peak <= 0.635f)
+    assertEquals(2, conv.clippedCount)
 
     val maxShort = conv.pcm.maxOf { abs(it.toInt()) }
     assertTrue("PCM16 peak $maxShort must stay <= ${AudioDspProcessor.MAX_PEAK_SHORT}", maxShort <= AudioDspProcessor.MAX_PEAK_SHORT)
@@ -155,7 +156,7 @@ class AudioClippingFixesTest {
     val pcmWithDc = ShortArray(1000) { i ->
       (6000 + if (i % 2 == 0) 2000 else -2000).toShort()
     }
-    AudioDspProcessor.normalizeLoudness(pcmWithDc, targetRmsRatio = 0.2f)
+    AudioDspProcessor.normalizeLoudness(pcmWithDc, targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO)
     val pcmPostMean = pcmWithDc.map { it.toDouble() }.average()
     assertTrue("Expected PCM DC mean centered near 0, got $pcmPostMean", abs(pcmPostMean) < 20.0)
     assertTrue(pcmWithDc.maxOf { abs(it.toInt()) } <= AudioDspProcessor.MAX_PEAK_SHORT)

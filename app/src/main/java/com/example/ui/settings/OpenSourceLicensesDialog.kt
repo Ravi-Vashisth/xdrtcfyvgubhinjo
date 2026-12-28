@@ -67,9 +67,24 @@ private val RUNTIME_LICENSES =
       notice = "In-app purchase entitlement management. MIT License.",
     ),
     LicenseAttributionItem(
+      title = "AndroidX Core KTX",
+      licenseBadge = "Apache-2.0",
+      notice = "androidx.core:core-ktx 1.18.0. Apache License 2.0.",
+    ),
+    LicenseAttributionItem(
+      title = "Kotlinx Coroutines",
+      licenseBadge = "Apache-2.0",
+      notice = "kotlinx-coroutines-core & kotlinx-coroutines-android 1.10.2. Apache License 2.0.",
+    ),
+    LicenseAttributionItem(
       title = "Google ML Kit Text Recognition",
       licenseBadge = "Google Terms",
       notice = "Bundled offline OCR governed by Google APIs Terms of Service.",
+    ),
+    LicenseAttributionItem(
+      title = "Google Play In-App Review SDK",
+      licenseBadge = "Google Terms",
+      notice = "com.google.android.play:review-ktx 2.0.2 governed by Google Play Core / Google APIs Terms of Service.",
     ),
   )
 
@@ -117,14 +132,23 @@ private val DATASET_LICENSES =
           "intersected with SCOWL (Spell Checker Oriented Word Lists, Copyright 2000-2011 Kevin Atkinson, permissive license). " +
           "Filtered and gzipped for offline OCR repair.",
     ),
+    LicenseAttributionItem(
+      title = "Folio Books Asset Pack",
+      licenseBadge = "Folio-FirstParty",
+      notice =
+        "First-party Folio Voice rule books and curated tables (prosody_styles.json, " +
+          "heteronyms_en.json, abbrev_en.json, abbrev_hi.json, acronyms_caps.json, ocr_confusables.json, " +
+          "dialogue_verbs.json, names_global_in.tsv, hinglish_core.tsv). Zero Samanantar, zero Dakshina.",
+    ),
   )
 
 private const val CMUDICT_BSD_FULL =
   "Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.\n\n" +
-    "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n" +
-    "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. The contents of this file are deemed to be source code.\n" +
+    "Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:\n\n" +
+    "1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer. The contents of this file are deemed to be source code.\n\n" +
     "2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.\n\n" +
-    "THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED."
+    "This work was supported in part by funding from the Defense Advanced Research Projects Agency, the Office of Naval Research and the National Science Foundation of the United States of America, and by member companies of the Carnegie Mellon Sphinx Speech Consortium. We acknowledge the contributions of many volunteers to the expansion and improvement of this dictionary.\n\n" +
+    "THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL CARNEGIE MELLON UNIVERSITY NOR ITS EMPLOYEES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."
 
 @Composable
 internal fun OpenSourceLicensesDialog(

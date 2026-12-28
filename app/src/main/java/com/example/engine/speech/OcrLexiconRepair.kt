@@ -1,5 +1,6 @@
 package com.example.engine.speech
 
+import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.Locale
@@ -52,8 +53,20 @@ class PackedWordSet private constructor(
   companion object {
     val EMPTY = PackedWordSet(ByteArray(0), intArrayOf(0), null)
 
+    fun fromAutoWords(input: InputStream): PackedWordSet =
+      openGzipOrPlain(input).use(::fromPlainWords)
+
+    fun fromAutoFreqTable(input: InputStream): PackedWordSet =
+      openGzipOrPlain(input).use(::fromPlainFreqTable)
+
     fun fromGzipWords(input: InputStream): PackedWordSet =
-      GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { reader ->
+      GZIPInputStream(input).use(::fromPlainWords)
+
+    fun fromGzipFreqTable(input: InputStream): PackedWordSet =
+      GZIPInputStream(input).use(::fromPlainFreqTable)
+
+    internal fun fromPlainWords(input: InputStream): PackedWordSet =
+      input.bufferedReader(Charsets.UTF_8).use { reader ->
         val entries = ArrayList<String>(33_000)
         reader.forEachLine { line ->
           val w = line.trim().lowercase(Locale.ROOT)
@@ -62,8 +75,8 @@ class PackedWordSet private constructor(
         build(entries.map { it.toByteArray(Charsets.UTF_8) to 0L }, withFreqs = false)
       }
 
-    fun fromGzipFreqTable(input: InputStream): PackedWordSet =
-      GZIPInputStream(input).bufferedReader(Charsets.UTF_8).use { reader ->
+    internal fun fromPlainFreqTable(input: InputStream): PackedWordSet =
+      input.bufferedReader(Charsets.UTF_8).use { reader ->
         val entries = ArrayList<Pair<ByteArray, Long>>(84_000)
         reader.forEachLine { raw ->
           val line = raw.trim()
@@ -78,6 +91,15 @@ class PackedWordSet private constructor(
         }
         build(entries, withFreqs = true)
       }
+
+    private fun openGzipOrPlain(input: InputStream): InputStream {
+      val buffered = BufferedInputStream(input)
+      buffered.mark(4)
+      val b0 = buffered.read()
+      val b1 = buffered.read()
+      buffered.reset()
+      return if (b0 == 0x1F && b1 == 0x8B) GZIPInputStream(buffered) else buffered
+    }
 
     private fun build(
       rawEntries: List<Pair<ByteArray, Long>>,

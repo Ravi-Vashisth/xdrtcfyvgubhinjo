@@ -100,7 +100,7 @@ android {
     buildConfig = true
   }
   androidResources {
-    noCompress += "fdict"
+    noCompress += listOf("fdict", "gz")
   }
   packaging {
     jniLibs {

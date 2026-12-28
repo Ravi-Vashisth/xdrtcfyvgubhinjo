@@ -40,7 +40,7 @@ object EnglishOovG2p {
   private val wordTokenRegex = Regex("""[A-Za-z0-9]+(?:['\u2019\-][A-Za-z0-9]+)*""")
   private val alphaDigitBoundaryRegex = Regex("""(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])""")
   private val uppercaseShortAcronymRegex = Regex("""^[A-Z]{2,5}$""")
-  private val pluralOrPossessiveAcronymRegex = Regex("""^([A-Z]{2,5})('s|s)$""")
+  private val pluralOrPossessiveAcronymRegex = Regex("""^([A-Z]{2,6})('s|\u2019s|s)$""")
   private val uppercaseConsonantAcronymRegex = Regex("""^[B-DF-HJ-NP-TV-XZ]{6,12}$""")
 
   private val alwaysAcronymInMixedCase = setOf("US", "WHO", "IT", "AM", "PM")
@@ -48,24 +48,24 @@ object EnglishOovG2p {
 
   private val knownAcronymIpa: Map<String, String> =
     mapOf(
-      "unesco" to "juːnɛskoʊ",
-      "unicef" to "juːnɪsɛf",
-      "covid" to "koʊvɪd",
-      "aadhaar" to "ɑːdɑːr",
-      "isro" to "ɪsroʊ",
-      "asean" to "ɑːsiɑːn",
-      "opec" to "oʊpɛk",
+      "unesco" to "juːˈnɛskoʊ",
+      "unicef" to "ˈjuːnɪsɛf",
+      "covid" to "ˈkoʊvɪd",
+      "aadhaar" to "ˈɑːdɑːr",
+      "isro" to "ˈɪsroʊ",
+      "asean" to "ˈɑːsiɑːn",
+      "opec" to "ˈoʊpɛk",
       "nato" to "neɪtoʊ",
       "nasa" to "næsə",
       "brics" to "brɪks",
       "saarc" to "sɑːrk",
-      "sebi" to "sɛbi",
-      "niti" to "niːti",
+      "sebi" to "ˈseɪbi",
+      "niti" to "ˈniːti",
       "swot" to "swɒt",
-      "fema" to "fiːmə",
-      "laser" to "leɪzər",
-      "radar" to "reɪdɑːr",
-      "scuba" to "skuːbə",
+      "fema" to "ˈfiːmə",
+      "laser" to "ˈleɪzər",
+      "radar" to "ˈreɪdɑːr",
+      "scuba" to "ˈskuːbə",
     )
 
   private val digitWords: Map<Char, String> =
@@ -163,29 +163,6 @@ object EnglishOovG2p {
       "jewellery" to "jewelry",
       "plough" to "plow",
       "cheque" to "check",
-    )
-
-  private val ipaFallbacks: Map<Int, String> =
-    mapOf(
-      'ɡ'.code to "g",
-      'ː'.code to "",
-      'ʰ'.code to "h",
-      'ɒ'.code to "ɔ",
-      'ɔ'.code to "o",
-      'ɑ'.code to "a",
-      'æ'.code to "a",
-      'ɛ'.code to "e",
-      'ɪ'.code to "i",
-      'ʊ'.code to "u",
-      'ʌ'.code to "ə",
-      'ɜ'.code to "ə",
-      'ə'.code to "a",
-      'ʃ'.code to "s",
-      'ʒ'.code to "z",
-      'θ'.code to "t",
-      'ð'.code to "d",
-      'ŋ'.code to "n",
-      '\u032A'.code to "",
     )
 
   /**
@@ -977,29 +954,8 @@ object EnglishOovG2p {
     return filterCodepoints(normalized, supportedCodepoints)
   }
 
-  private fun filterCodepoints(ipa: String, supportedCodepoints: Set<Int>?): String {
-    if (ipa.isEmpty() || supportedCodepoints.isNullOrEmpty()) return ipa
-    val sb = StringBuilder(ipa.length)
-    var i = 0
-    while (i < ipa.length) {
-      val cp = ipa.codePointAt(i)
-      i += Character.charCount(cp)
-      if (cp in supportedCodepoints) {
-        sb.appendCodePoint(cp)
-        continue
-      }
-      val fallback = ipaFallbacks[cp] ?: continue
-      var j = 0
-      while (j < fallback.length) {
-        val fcp = fallback.codePointAt(j)
-        j += Character.charCount(fcp)
-        if (fcp in supportedCodepoints) {
-          sb.appendCodePoint(fcp)
-        }
-      }
-    }
-    return sb.toString().trim().replace(whitespaceRegex, " ")
-  }
+  private fun filterCodepoints(ipa: String, supportedCodepoints: Set<Int>?): String =
+    KokoroIpaMapper.sanitizeIpa(ipa, supportedCodepoints)
 
   private fun chunkCodepoints(ipa: String, maxCodepoints: Int): List<IntArray> {
     if (ipa.isBlank()) return emptyList()

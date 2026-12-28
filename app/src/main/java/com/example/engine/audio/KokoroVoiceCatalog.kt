@@ -1,5 +1,7 @@
 package com.example.engine.audio
 
+import java.util.Locale
+
 enum class KokoroVoiceGroup(val label: String, val badge: String? = null) {
   US_FEMALE("US Female"),
   US_MALE("US Male"),
@@ -165,7 +167,7 @@ object KokoroVoiceCatalog {
   val CURATED_HINDI_KEYS: List<String> =
     listOf("hf_alpha", "hf_beta", "hm_omega", "hm_psi")
 
-  /** Zero-disk-cost weighted style vector blends matching `folio_books/v1/voice_catalog.json`. */
+  /** Zero-disk-cost weighted style vector blends curated for Folio Voice. */
   val SIGNATURE_BLENDS: List<com.example.engine.speech.contract.VoiceProfile> =
     listOf(
       com.example.engine.speech.contract.VoiceProfile(
@@ -255,12 +257,28 @@ object KokoroVoiceCatalog {
       "bm_lewis",
     )
 
+  val V019_FALLBACK_KEYS: Map<String, String> =
+    mapOf(
+      "af_aoede" to "af_bella",
+      "af_kore" to "af_heart",
+      "am_fenrir" to "am_michael",
+      "am_puck" to "am_michael",
+      "bm_fable" to "bm_george",
+    )
+
+  fun v019FallbackKeyFor(key: String): String = V019_FALLBACK_KEYS[key] ?: key
+
   private const val LEGACY_ADAM_FALLBACK_KEY = "am_michael"
   private val LEGACY_FALLBACK_MAP: Map<String, String> =
     mapOf(
       "am_adam" to LEGACY_ADAM_FALLBACK_KEY,
       "am_santa" to LEGACY_ADAM_FALLBACK_KEY,
     )
+
+  fun resolveLegacyVoiceKey(key: String?): String? {
+    val normalized = key?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return null
+    return LEGACY_FALLBACK_MAP[normalized] ?: normalized
+  }
 
   /**
    * Returns curated single-voice sections respecting available speaker count in `voices.bin`.
@@ -324,6 +342,15 @@ object KokoroVoiceCatalog {
       val items = available.filter { it.group == group }
       if (items.isEmpty()) null else group to items
     }
+  }
+
+  fun curatedTotalCount(
+    numSpeakers: Int,
+    includeBlends: Boolean = true,
+  ): Int {
+    val singles = groupedVoices(numSpeakers).sumOf { it.second.size }
+    val blends = if (includeBlends) availableSignatureBlends(numSpeakers).size else 0
+    return singles + blends
   }
 
   fun safeSelectableSpeakerId(speakerId: Int, numSpeakers: Int): Int {

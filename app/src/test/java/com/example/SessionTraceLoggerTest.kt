@@ -180,4 +180,15 @@ class SessionTraceLoggerTest {
     assertEquals(0L, SessionTraceLogger.getLogSizeBytes(app))
     assertFalse(logFile.exists())
   }
+
+  @Test
+  fun releaseBuildRefusesEnableAndWritesNoFile() {
+    SessionTraceLogger.setEnabled(true, app, isDebugBuild = false)
+    SessionTraceLogger.ui("tap_play", "idx" to 1)
+    SessionTraceLogger.flush()
+
+    assertFalse(SessionTraceLogger.isEnabled)
+    assertFalse(logFile.exists())
+    assertEquals(0L, SessionTraceLogger.getLogSizeBytes(app))
+  }
 }

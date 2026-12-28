@@ -151,15 +151,15 @@ class PlaybackForegroundService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
 
-    val speechAttributes =
+    val mediaAttributes =
       AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
-        .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
         .build()
 
     val player =
       ExoPlayer.Builder(this)
-        .setAudioAttributes(speechAttributes, /* handleAudioFocus= */ true)
+        .setAudioAttributes(mediaAttributes, /* handleAudioFocus= */ true)
         .setHandleAudioBecomingNoisy(true)
         .setWakeMode(C.WAKE_MODE_LOCAL)
         .build()
