@@ -132,7 +132,7 @@ object VoiceLabCatalog {
         "voices.jsonl",
         "default.bin",
       ),
-      isWired = false,
+      isWired = true,
     ),
   )
 

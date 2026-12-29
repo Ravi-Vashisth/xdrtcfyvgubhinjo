@@ -1,30 +1,28 @@
 package com.example.voicelab
 
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
-import ai.onnxruntime.TensorInfo
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
+import androidx.core.content.FileProvider
 import com.example.data.ModelDownloadWorker
 import com.example.engine.audio.AudioDspProcessor
 import com.example.engine.audio.KokoroOrtEngine
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.voicelab.engines.KokoroBakeoffEngine
-import java.io.BufferedInputStream
+import com.example.voicelab.engines.PhononEnEngine
+import com.example.voicelab.engines.PhononVoiceOption
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.Locale
-import java.util.zip.GZIPInputStream
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 data class EngineFolderStatus(
   val spec: VoiceLabEngineSpec,
@@ -115,19 +113,62 @@ class VoiceLabHarness(
       }
     }
 
+  @Volatile var lastPhononDiagnostics: String = ""
+    private set
+
+  fun listPhononVoices(): List<PhononVoiceOption> = PhononEnEngine.listVoices(engineDir("phonon_en"))
+
+  fun dumpPhononTokenizerHeader(): String = PhononEnEngine.dumpTokenizerHeader(engineDir("phonon_en"))
+
   suspend fun runKokoroSuite(
     onProgress: (String) -> Unit = {},
+  ): List<BakeoffResult> =
+    runSuiteForEngine(
+      engineFactory = { KokoroBakeoffEngine(appContext) },
+      engineId = "kokoro",
+      sentences = VoiceLabCatalog.BENCHMARK_SUITE,
+      voice = "",
+      onProgress = onProgress,
+    )
+
+  suspend fun runPhononEnSuite(
+    voiceFileName: String,
+    useGaussianNoise: Boolean,
+    onProgress: (String) -> Unit = {},
   ): List<BakeoffResult> = withContext(Dispatchers.IO) {
-    // Enforce strict 1-loaded-engine-in-RAM rule before loading Kokoro.
-    switchToEngine(KokoroBakeoffEngine(appContext), engineDir("kokoro")) { msg ->
+    val enSentences = VoiceLabCatalog.BENCHMARK_SUITE.filter { it.lang.startsWith("en") }
+    val phononEngine = PhononEnEngine(useGaussianNoise = useGaussianNoise)
+    val results = runSuiteForEngine(
+      engineFactory = { phononEngine },
+      engineId = "phonon_en",
+      sentences = enSentences,
+      voice = voiceFileName,
+      onProgress = onProgress,
+    )
+    if (phononEngine.lastDiagnostics.isNotBlank()) {
+      lastPhononDiagnostics = phononEngine.lastDiagnostics
+    }
+    results
+  }
+
+  private suspend fun runSuiteForEngine(
+    engineFactory: () -> BakeoffEngine,
+    engineId: String,
+    sentences: List<BakeoffSentence>,
+    voice: String,
+    onProgress: (String) -> Unit,
+  ): List<BakeoffResult> = withContext(Dispatchers.IO) {
+    // Enforce strict 1-loaded-engine-in-RAM rule before loading the requested engine.
+    val candidate = engineFactory()
+    switchToEngine(candidate, engineDir(engineId)) { msg ->
       onProgress(msg)
     }.getOrElse { err ->
       return@withContext listOf(
         BakeoffResult(
-          engine = "kokoro",
+          engine = engineId,
           sentenceId = 0,
           bucket = "LOAD",
-          voice = "-",
+          voice = voice.ifBlank { "-" },
           synthMs = 0L,
           ttfaMs = 0L,
           audioMs = 0L,
@@ -148,8 +189,8 @@ class VoiceLabHarness(
     val outDir = outputDir(engine.id)
     val results = mutableListOf<BakeoffResult>()
 
-    for (sentence in VoiceLabCatalog.BENCHMARK_SUITE) {
-      onProgress("Kokoro: synthesizing ${sentence.id}/${VoiceLabCatalog.BENCHMARK_SUITE.size} (${sentence.bucket})…")
+    for ((idx, sentence) in sentences.withIndex()) {
+      onProgress("${engine.id}: synthesizing ${idx + 1}/${sentences.size} (S${sentence.id} ${sentence.bucket})…")
       val locale = localeForSentence(sentence.lang)
       val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
         SpokenTextNormalizer.normalize(
@@ -162,7 +203,7 @@ class VoiceLabHarness(
       val result = runCatching {
         val audio = engine.synthesize(
           text = normalized,
-          voice = "",
+          voice = voice,
           lang = sentence.lang,
         )
         val synthMs = (System.nanoTime() - t0) / 1_000_000L
@@ -206,7 +247,7 @@ class VoiceLabHarness(
           engine = engine.id,
           sentenceId = sentence.id,
           bucket = sentence.bucket,
-          voice = "-",
+          voice = voice.ifBlank { "-" },
           synthMs = synthMs,
           ttfaMs = 0L,
           audioMs = 0L,
@@ -224,97 +265,59 @@ class VoiceLabHarness(
       results += result
     }
 
-    onProgress("Kokoro suite complete (${results.count { it.error == null }}/${results.size} OK).")
+    onProgress("${engine.id} suite complete (${results.count { it.error == null }}/${results.size} OK).")
     results
   }
 
+  private fun deepInspector(): VoiceLabDeepInspector =
+    VoiceLabDeepInspector(
+      appContext = appContext,
+      rootDir = rootDir(),
+      engineDirProvider = ::engineDir,
+      unpackedDirProvider = ::unpackedDir,
+    )
+
   /**
-   * Lazily gunzips any `.onnx.gz` into `voice_lab/_unpacked/<engineId>/` (keeping originals intact),
-   * opens each ONNX graph briefly with 1 thread and NO_OPT to dump exact tensor names/shapes/types,
-   * closes immediately, and appends JSON manifest/config summaries.
+   * Generates a 100% untruncated UTF-8 deep report across all installed engines to
+   * `voice_lab/deep_inspect_report.txt` AND individual `inspect_<engineId>.txt` files.
    */
-  suspend fun inspectAllGraphs(
+  suspend fun inspectAllDeep(
     onProgress: (String) -> Unit = {},
-  ): String = withContext(Dispatchers.IO) {
+  ): DeepInspectReport = withContext(Dispatchers.IO) {
     // Release any loaded synthesis model first to keep RAM strictly bounded.
     activeEngine?.close()
     activeEngine = null
+    deepInspector().inspectAll(onProgress)
+  }
 
-    val sb = StringBuilder()
-    sb.appendLine("=== VOICE LAB GRAPH INSPECTOR ===")
-    sb.appendLine("root=${rootDir().absolutePath}")
-    sb.appendLine("rssMb=${String.format(Locale.ROOT, "%.1f", sampleRssMb())}")
+  /** Generates a standalone 100% untruncated report for a single engine (`inspect_<engineId>.txt`). */
+  suspend fun inspectEngineDeep(
+    engineId: String,
+    onProgress: (String) -> Unit = {},
+  ): DeepInspectReport = withContext(Dispatchers.IO) {
+    activeEngine?.close()
+    activeEngine = null
+    deepInspector().inspectSingle(engineId, onProgress)
+  }
 
-    val env = OrtEnvironment.getEnvironment()
-    val targets = listOf("indic_tiny_hi", "mithi_edge", "phonon_en")
-    for (engineId in targets) {
-      val dir = engineDir(engineId)
-      val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
-      sb.appendLine()
-      sb.appendLine("--- ENGINE: $engineId (${files.size} files) ---")
-      if (files.isEmpty()) {
-        sb.appendLine("  (empty folder — push or import files)")
-        continue
+  /** Copies [sourceFile] into `cacheDir/` (covered by `shared_cache` in `file_paths.xml`) and builds an ACTION_SEND intent. */
+  suspend fun buildShareReportIntent(sourceFile: File): Result<Intent> = withContext(Dispatchers.IO) {
+    runCatching {
+      require(sourceFile.isFile && sourceFile.length() > 0L) {
+        "Report file missing or empty: ${sourceFile.absolutePath}"
       }
-      for (f in files) {
-        sb.appendLine("  file: ${f.name} (${f.length()} B)")
+      val cacheCopy = File(appContext.cacheDir, sourceFile.name)
+      sourceFile.copyTo(cacheCopy, overwrite = true)
+      val authority = "${appContext.packageName}.fileprovider"
+      val uri = FileProvider.getUriForFile(appContext, authority, cacheCopy)
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "Voice Lab Deep Report (${sourceFile.name})")
+        clipData = ClipData.newRawUri(sourceFile.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-
-      val graphFiles = mutableListOf<File>()
-      for (f in files) {
-        when {
-          f.name.endsWith(".onnx", ignoreCase = true) -> graphFiles += f
-          f.name.endsWith(".onnx.gz", ignoreCase = true) -> {
-            onProgress("Unpacking ${engineId}/${f.name}…")
-            val unpacked = gunzipIfNeeded(f, engineId)
-            if (unpacked != null) {
-              graphFiles += unpacked
-            } else {
-              sb.appendLine("  ERROR unpacking ${f.name}")
-            }
-          }
-        }
-      }
-
-      for (graph in graphFiles) {
-        onProgress("Inspecting ${engineId}/${graph.name}…")
-        sb.appendLine("  [GRAPH] ${graph.name} (${graph.length()} B)")
-        try {
-          OrtSession.SessionOptions().use { opts ->
-            opts.setIntraOpNumThreads(1)
-            opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
-            opts.setCPUArenaAllocator(false)
-            opts.setMemoryPatternOptimization(false)
-            env.createSession(graph.absolutePath, opts).use { session ->
-              sb.appendLine("    inputs (${session.inputInfo.size}):")
-              for ((name, nodeInfo) in session.inputInfo) {
-                val ti = nodeInfo.info as? TensorInfo
-                val desc = if (ti != null) "${ti.type} shape=${ti.shape.contentToString()}" else nodeInfo.info.toString()
-                sb.appendLine("      - $name : $desc")
-              }
-              sb.appendLine("    outputs (${session.outputInfo.size}):")
-              for ((name, nodeInfo) in session.outputInfo) {
-                val ti = nodeInfo.info as? TensorInfo
-                val desc = if (ti != null) "${ti.type} shape=${ti.shape.contentToString()}" else nodeInfo.info.toString()
-                sb.appendLine("      - $name : $desc")
-              }
-            }
-          }
-        } catch (t: Throwable) {
-          sb.appendLine("    ERROR opening graph: ${t.javaClass.simpleName}: ${t.message}")
-        }
-      }
-
-      appendJsonDump(sb, File(dir, "onnx_manifest.json"))
-      appendJsonDump(sb, File(dir, "mithi.json"))
-      appendJsonDump(sb, File(dir, "depth.json"))
-      appendConfigTopLevelKeys(sb, File(dir, "config.json"))
-      appendVoicesJsonSummary(sb, File(dir, "voices.json"))
-      appendVoicesJsonlSummary(sb, File(dir, "voices.jsonl"))
     }
-
-    onProgress("Graph inspection complete (rss=${String.format(Locale.ROOT, "%.1f", sampleRssMb())} MB).")
-    sb.toString()
   }
 
   fun playWav(wavPath: String, onError: (String) -> Unit = {}) {
@@ -375,89 +378,7 @@ class VoiceLabHarness(
     return res
   }
 
-  private fun gunzipIfNeeded(gzFile: File, engineId: String): File? {
-    val outName = gzFile.name.removeSuffix(".gz")
-    val outFile = File(unpackedDir(engineId), outName)
-    if (outFile.isFile && outFile.length() > 0L && outFile.lastModified() >= gzFile.lastModified()) {
-      return outFile
-    }
-    return runCatching {
-      val tmp = File(outFile.parentFile, "$outName.tmp")
-      GZIPInputStream(BufferedInputStream(FileInputStream(gzFile), 32 * 1024)).use { input ->
-        BufferedOutputStream(FileOutputStream(tmp), 32 * 1024).use { output ->
-          input.copyTo(output, bufferSize = 32 * 1024)
-          output.flush()
-        }
-      }
-      if (outFile.exists()) outFile.delete()
-      check(tmp.renameTo(outFile)) { "Could not rename unpacked file $outName" }
-      outFile
-    }.getOrNull()
-  }
 
-  private fun appendJsonDump(sb: StringBuilder, file: File) {
-    if (!file.isFile || file.length() == 0L) return
-    sb.appendLine("  [JSON] ${file.name} (${file.length()} B):")
-    val text = runCatching { file.readText(Charsets.UTF_8) }.getOrElse {
-      sb.appendLine("    ERROR reading: ${it.message}")
-      return
-    }
-    val capped = if (text.length > MAX_JSON_DUMP_CHARS) {
-      text.take(MAX_JSON_DUMP_CHARS) + "\n    ... (truncated)"
-    } else {
-      text
-    }
-    capped.lines().forEach { line -> sb.appendLine("    $line") }
-  }
-
-  private fun appendConfigTopLevelKeys(sb: StringBuilder, file: File) {
-    if (!file.isFile || file.length() == 0L) return
-    sb.appendLine("  [CONFIG] ${file.name} top-level keys:")
-    runCatching {
-      val obj = JSONObject(file.readText(Charsets.UTF_8))
-      val keys = obj.keys().asSequence().toList().sorted()
-      for (k in keys) {
-        val raw = obj.opt(k)?.toString().orEmpty()
-        val preview = if (raw.length > 120) raw.take(120) + "…" else raw
-        sb.appendLine("    - $k = $preview")
-      }
-    }.onFailure {
-      sb.appendLine("    ERROR parsing config.json: ${it.message}")
-    }
-  }
-
-  private fun appendVoicesJsonSummary(sb: StringBuilder, file: File) {
-    if (!file.isFile || file.length() == 0L) return
-    runCatching {
-      val obj = JSONObject(file.readText(Charsets.UTF_8))
-      val keys = obj.keys().asSequence().toList().sorted()
-      sb.appendLine("  [VOICES] voices.json keys (${keys.size}): ${keys.take(12).joinToString(", ")}")
-    }.onFailure {
-      sb.appendLine("  [VOICES] voices.json present (${file.length()} B), parse error: ${it.message}")
-    }
-  }
-
-  private fun appendVoicesJsonlSummary(sb: StringBuilder, file: File) {
-    if (!file.isFile || file.length() == 0L) return
-    runCatching {
-      var count = 0
-      val samples = mutableListOf<String>()
-      file.forEachLine(Charsets.UTF_8) { line ->
-        val trimmed = line.trim()
-        if (trimmed.isNotEmpty()) {
-          count++
-          if (samples.size < 3) {
-            val preview = if (trimmed.length > 100) trimmed.take(100) + "…" else trimmed
-            samples += preview
-          }
-        }
-      }
-      sb.appendLine("  [VOICES] voices.jsonl entries=$count")
-      samples.forEach { sb.appendLine("    sample: $it") }
-    }.onFailure {
-      sb.appendLine("  [VOICES] voices.jsonl parse error: ${it.message}")
-    }
-  }
 
   private fun measureRawFloatStats(samples: FloatArray): Pair<Float, Int> {
     if (samples.isEmpty()) return 0f to 0
@@ -519,7 +440,4 @@ class VoiceLabHarness(
       else -> Locale.US
     }
 
-  companion object {
-    private const val MAX_JSON_DUMP_CHARS = 16_384
-  }
 }

@@ -390,7 +390,7 @@ class ModelDownloadWorker(
 
     const val KOKORO_PACK_ID = "kokoro"
     const val KOKORO_PACK_URL =
-      "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/appengine.zip"
+      "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/kok.1.zip"
     /** Optional SHA-256 hex pin for [KOKORO_PACK_URL]; verified automatically when non-blank. */
     const val EXPECTED_KOKORO_SHA256 = ""
     const val KOKORO_WORK_NAME = "voice_download_kokoro"

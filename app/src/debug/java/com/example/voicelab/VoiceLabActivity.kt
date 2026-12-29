@@ -3,12 +3,14 @@ package com.example.voicelab
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,15 +24,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,6 +63,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.FolioVoiceTheme
+import com.example.voicelab.engines.PhononVoiceOption
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -92,7 +98,7 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
 
   var statuses by remember { mutableStateOf(harness.scanEngineStatuses()) }
   var results by remember { mutableStateOf<List<BakeoffResult>>(emptyList()) }
-  var inspectReport by remember { mutableStateOf("") }
+  var inspectReport by remember { mutableStateOf<DeepInspectReport?>(null) }
   var statusMessage by remember { mutableStateOf("Ready — folder: ${harness.rootDir().name}/") }
   var isBusy by remember { mutableStateOf(false) }
   var blindMode by remember { mutableStateOf(false) }
@@ -108,6 +114,26 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
           put(spec.id, VoiceLabDownloader.loadUrl(context, spec.id))
         }
       }
+    }
+  }
+  var phononVoices by remember { mutableStateOf(harness.listPhononVoices()) }
+  var selectedPhononVoice by remember {
+    mutableStateOf(phononVoices.firstOrNull()?.fileName.orEmpty())
+  }
+  var phononUseNoise by remember { mutableStateOf(false) }
+  var phononDiag by remember { mutableStateOf(harness.dumpPhononTokenizerHeader()) }
+
+  fun refreshFolders() {
+    statuses = harness.scanEngineStatuses()
+    val voices = harness.listPhononVoices()
+    phononVoices = voices
+    if (voices.none { it.fileName == selectedPhononVoice }) {
+      selectedPhononVoice = voices.firstOrNull()?.fileName.orEmpty()
+    }
+    phononDiag = if (harness.lastPhononDiagnostics.isNotBlank()) {
+      harness.lastPhononDiagnostics
+    } else {
+      harness.dumpPhononTokenizerHeader()
     }
   }
 
@@ -147,7 +173,7 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
         actions = {
           IconButton(
             onClick = {
-              statuses = harness.scanEngineStatuses()
+              refreshFolders()
               statusMessage = "Rescanned engine folders."
             },
             modifier = Modifier.testTag("voicelab_rescan_button"),
@@ -189,6 +215,28 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
           downloadUrl = if (supportsDownload) engineUrls[engineId].orEmpty() else null,
           isDownloadingThis = downloadingEngineId == engineId,
           progress = if (downloadingEngineId == engineId) downloadProgress else null,
+          phononVoices = if (engineId == "phonon_en") phononVoices else emptyList(),
+          selectedPhononVoice = selectedPhononVoice,
+          phononUseNoise = phononUseNoise,
+          phononDiagnostics = if (engineId == "phonon_en") phononDiag else "",
+          onSelectPhononVoice = { selectedPhononVoice = it },
+          onTogglePhononNoise = { phononUseNoise = it },
+          onRunPhonon = {
+            scope.launch {
+              isBusy = true
+              revealBlind = false
+              val newRows = harness.runPhononEnSuite(
+                voiceFileName = selectedPhononVoice,
+                useGaussianNoise = phononUseNoise,
+                onProgress = { msg -> statusMessage = msg },
+              )
+              results = results.filterNot { it.engine == "phonon_en" } + newRows
+              if (harness.lastPhononDiagnostics.isNotBlank()) {
+                phononDiag = harness.lastPhononDiagnostics
+              }
+              isBusy = false
+            }
+          },
           onUrlChange = { updated ->
             engineUrls[engineId] = updated
             VoiceLabDownloader.saveUrl(context, engineId, updated)
@@ -220,7 +268,7 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
               }
               res.fold(
                 onSuccess = { count ->
-                  statuses = harness.scanEngineStatuses()
+                  refreshFolders()
                   val updated = statuses.firstOrNull { it.spec.id == engineId }
                   val mb = (updated?.totalBytes ?: 0L) / (1024f * 1024f)
                   statusMessage = String.format(
@@ -242,12 +290,21 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
           },
           onDeletePack = {
             val removed = harness.deleteEnginePack(engineId)
-            statuses = harness.scanEngineStatuses()
+            refreshFolders()
             statusMessage = "Deleted $removed item(s) from $engineId/."
           },
           onImport = {
             pendingImportEngineId = engineId
             filePicker.launch(arrayOf("*/*"))
+          },
+          onInspect = {
+            scope.launch {
+              isBusy = true
+              val report = harness.inspectEngineDeep(engineId) { msg -> statusMessage = msg }
+              inspectReport = report
+              statusMessage = "Saved ${report.file.name} (${report.bytes} B, ${report.lines} lines)."
+              isBusy = false
+            }
           },
         )
       }
@@ -259,7 +316,8 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
               scope.launch {
                 isBusy = true
                 revealBlind = false
-                results = harness.runKokoroSuite { msg -> statusMessage = msg }
+                val newRows = harness.runKokoroSuite { msg -> statusMessage = msg }
+                results = results.filterNot { it.engine == "kokoro" } + newRows
                 isBusy = false
               }
             },
@@ -276,10 +334,9 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
             onClick = {
               scope.launch {
                 isBusy = true
-                val report = harness.inspectAllGraphs { msg -> statusMessage = msg }
+                val report = harness.inspectAllDeep { msg -> statusMessage = msg }
                 inspectReport = report
-                copyText(context, "VoiceLab Graph Report", report)
-                statusMessage = "Graph report generated & copied to clipboard."
+                statusMessage = "Saved ${report.file.name} (${report.bytes} B, ${report.lines} lines)."
                 isBusy = false
               }
             },
@@ -289,9 +346,40 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
               .heightIn(min = 48.dp)
               .testTag("voicelab_inspect_graphs_button"),
           ) {
-            Icon(Icons.Default.ContentCopy, contentDescription = null)
+            Icon(Icons.Default.Refresh, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Inspect Graphs (Copy Report)")
+            Text("Inspect All Models (Save .txt)")
+          }
+
+          val currentReport = inspectReport
+          if (currentReport != null) {
+            Button(
+              onClick = {
+                scope.launch {
+                  harness.buildShareReportIntent(currentReport.file).fold(
+                    onSuccess = { shareIntent ->
+                      runCatching {
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Deep Report (.txt)"))
+                      }.onFailure { err ->
+                        statusMessage = "Share launch failed: ${err.message}"
+                      }
+                    },
+                    onFailure = { err ->
+                      statusMessage = "Share failed: ${err.message}"
+                    },
+                  )
+                }
+              },
+              enabled = !isBusy && currentReport.file.isFile,
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("voicelab_share_report_button"),
+            ) {
+              Icon(Icons.Default.Share, contentDescription = null)
+              Spacer(Modifier.width(8.dp))
+              Text("Share Deep Report (.txt)")
+            }
           }
 
           Row(
@@ -346,19 +434,40 @@ private fun VoiceLabScreen(harness: VoiceLabHarness) {
         }
       }
 
-      if (inspectReport.isNotEmpty()) {
+      val activeReport = inspectReport
+      if (activeReport != null) {
         item {
           Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(12.dp)) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
               Text(
-                text = "Graph Inspector Report",
+                text = "Deep Inspect Report — ${activeReport.label}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
               )
-              Spacer(Modifier.height(6.dp))
+              SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(
+                    text = "Saved: ${activeReport.file.absolutePath}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                  )
+                  Text(
+                    text = "Size: ${activeReport.bytes} bytes • Lines: ${activeReport.lines}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                  if (activeReport.perEngineFiles.size > 1) {
+                    Text(
+                      text = "Per-engine files: ${activeReport.perEngineFiles.values.joinToString(", ") { it.name }}",
+                      style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                }
+              }
+              Spacer(Modifier.height(4.dp))
               SelectionContainer {
                 Text(
-                  text = inspectReport,
+                  text = activeReport.preview,
                   style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                 )
               }
@@ -390,11 +499,19 @@ private fun EngineStatusCard(
   downloadUrl: String?,
   isDownloadingThis: Boolean,
   progress: DownloadProgress?,
+  phononVoices: List<PhononVoiceOption>,
+  selectedPhononVoice: String,
+  phononUseNoise: Boolean,
+  phononDiagnostics: String,
+  onSelectPhononVoice: (String) -> Unit,
+  onTogglePhononNoise: (Boolean) -> Unit,
+  onRunPhonon: () -> Unit,
   onUrlChange: (String) -> Unit,
   onDownload: () -> Unit,
   onCancelDownload: () -> Unit,
   onDeletePack: () -> Unit,
   onImport: () -> Unit,
+  onInspect: () -> Unit,
 ) {
   val sizeMb = status.totalBytes / (1024f * 1024f)
   val isInstalled = status.foundFiles.isNotEmpty()
@@ -404,7 +521,7 @@ private fun EngineStatusCard(
     status.spec.isWired && isInstalled ->
       "Ready (${status.foundFiles.size} files in voice_lab/${status.spec.id}/)"
     status.spec.isWired ->
-      "Missing Kokoro triplet — install pack or import files"
+      "Files found: 0 — download or install ${status.spec.id}"
     isInstalled ->
       "Files found: ${status.foundFiles.size} — Ready to inspect / wire"
     else ->
@@ -484,6 +601,78 @@ private fun EngineStatusCard(
             .testTag("voicelab_import_${status.spec.id}"),
         ) {
           Text("Import Files")
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        OutlinedButton(
+          onClick = onInspect,
+          enabled = enabled && !isDownloadingThis,
+          modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("voicelab_inspect_${status.spec.id}"),
+        ) {
+          Text("Inspect (.txt)")
+        }
+      }
+
+      if (status.spec.id == "phonon_en" && isInstalled && !isDownloadingThis) {
+        if (phononVoices.isNotEmpty()) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            phononVoices.forEach { v ->
+              FilterChip(
+                selected = v.fileName == selectedPhononVoice,
+                onClick = { onSelectPhononVoice(v.fileName) },
+                enabled = enabled,
+                label = { Text(v.displayName) },
+                modifier = Modifier.testTag("voicelab_phonon_voice_${v.displayName.lowercase(Locale.ROOT)}"),
+              )
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = if (phononUseNoise) "Noise: √0.3 Gaussian" else "Noise: 0.0 (deterministic)",
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Switch(
+            checked = phononUseNoise,
+            onCheckedChange = onTogglePhononNoise,
+            enabled = enabled,
+            modifier = Modifier.testTag("voicelab_phonon_noise_switch"),
+          )
+        }
+        Button(
+          onClick = onRunPhonon,
+          enabled = enabled && phononVoices.isNotEmpty(),
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag("voicelab_run_phonon_button"),
+        ) {
+          Text("Run 4 EN Sentences (Phonon)")
+        }
+        if (phononDiagnostics.isNotBlank()) {
+          SelectionContainer {
+            Text(
+              text = phononDiagnostics,
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
         }
       }
 

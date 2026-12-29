@@ -39,12 +39,20 @@ data class DownloadProgress(
 
 object VoiceLabDownloader {
   const val PREFS_NAME = "voice_lab_urls"
+  const val KOKORO_ZIP_URL =
+    "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/kok.1.zip"
   const val INDIC_TINY_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.1/in.ti.1.zip"
   const val PHONON_EN_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.2/pho1.zip"
   const val MITHI_EDGE_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.3/Mit1.zip"
+
+  private val LEGACY_DEFAULT_URLS = mapOf(
+    "kokoro" to setOf(
+      "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/appengine.zip",
+    ),
+  )
 
   private const val MAX_REDIRECTS = 8
   private const val CONNECT_TIMEOUT_MS = 20_000
@@ -53,6 +61,7 @@ object VoiceLabDownloader {
 
   fun defaultUrlFor(engineId: String): String? =
     when (engineId) {
+      "kokoro" -> KOKORO_ZIP_URL
       "indic_tiny_hi" -> INDIC_TINY_ZIP_URL
       "phonon_en" -> PHONON_EN_ZIP_URL
       "mithi_edge" -> MITHI_EDGE_ZIP_URL
@@ -62,7 +71,15 @@ object VoiceLabDownloader {
   fun loadUrl(context: Context, engineId: String): String {
     val defaultUrl = defaultUrlFor(engineId) ?: return ""
     val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getString("url_$engineId", null)?.trim()?.takeIf { it.isNotEmpty() } ?: defaultUrl
+    val saved = prefs.getString("url_$engineId", null)?.trim().orEmpty()
+    val legacyDefaults = LEGACY_DEFAULT_URLS[engineId].orEmpty()
+    if (saved.isEmpty() || saved in legacyDefaults) {
+      if (saved != defaultUrl) {
+        prefs.edit().putString("url_$engineId", defaultUrl).apply()
+      }
+      return defaultUrl
+    }
+    return saved
   }
 
   fun saveUrl(context: Context, engineId: String, url: String) {
@@ -93,8 +110,11 @@ object VoiceLabDownloader {
 
       if (!targetDir.exists()) targetDir.mkdirs()
       // Extract only after full download succeeds so cancelling a re-download preserves existing pack.
+      // Clear both targetDir and stale _unpacked/<engine>/ so updated archives on the same URL refresh cleanly.
       targetDir.listFiles()?.forEach { child -> child.deleteRecursively() }
-      unpackedDir.listFiles()?.forEach { child -> child.deleteRecursively() }
+      if (unpackedDir.exists()) {
+        unpackedDir.listFiles()?.forEach { child -> child.deleteRecursively() }
+      }
 
       val extractedCount = extractFlattenedZip(partFile, targetDir)
       if (extractedCount <= 0) {
