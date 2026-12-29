@@ -32,6 +32,12 @@ data class BlindPackExportResult(
   val clipCount: Int,
 )
 
+internal data class ClipIndexEntry(
+  val blindClip: String,
+  val labeledClip: String,
+  val result: BakeoffResult,
+)
+
 /**
  * Exports a self-contained, loudness-matched blind listening & ASR WER test pack ZIP into
  * `context.cacheDir/` and shares via existing [FileProvider] (`shared_cache`).
@@ -54,6 +60,69 @@ object BlindTestPackExporter {
       )
     }
   }
+
+  internal fun buildBlindClipPath(r: BakeoffResult, opaqueLabel: String): String {
+    val catSlug = r.bucket.lowercase(Locale.ROOT)
+    val endSuffix = if (BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)) "_endurance" else ""
+    return "clips/${opaqueLabel}_${catSlug}_${r.sentenceId}$endSuffix.wav"
+  }
+
+  internal fun buildLabeledClipPath(
+    r: BakeoffResult,
+    seenPaths: MutableSet<String>? = null,
+  ): String {
+    val engineSlug = sanitizeClipSlug(r.engine.lowercase(Locale.ROOT), fallback = "engine")
+    val rawVoice = r.voice.trim().removeSuffix(".bin").ifBlank { "default" }
+    val voiceSlug = sanitizeClipSlug(rawVoice, fallback = "default")
+    val bucketSlug = sanitizeClipSlug(r.bucket.uppercase(Locale.ROOT), fallback = "UNK")
+    val base = "labeled_clips/${engineSlug}__${voiceSlug}__${bucketSlug}__S${r.sentenceId}"
+    var candidate = "$base.wav"
+    if (seenPaths != null) {
+      var dupIdx = 2
+      while (!seenPaths.add(candidate)) {
+        candidate = "${base}__dup$dupIdx.wav"
+        dupIdx++
+      }
+    }
+    return candidate
+  }
+
+  internal fun buildClipIndexText(rows: List<ClipIndexEntry>): String = buildString {
+    appendLine("======================================================================")
+    appendLine("FOLIO VOICE — CLIP INDEX (MODEL | VOICE | ACCENT/BUCKET | SENTENCE)")
+    appendLine("======================================================================")
+    appendLine("NOTE: Browse labeled_clips/ directly by model/voice/accent without cross-checking ANSWER_KEY.")
+    appendLine("      For external blind raters, share ONLY clips/, native_rater_sheet.txt, and ground_truth.json.")
+    appendLine()
+    appendLine("model | voice | accent/bucket | sentence | labeled_clip | blind_clip | audio_ms | rtf | prompt")
+    appendLine("----------------------------------------------------------------------")
+    if (rows.isEmpty()) {
+      appendLine("(No valid audio clips were generated in this run.)")
+      return@buildString
+    }
+    val sorted = rows.sortedWith(
+      compareBy<ClipIndexEntry>(
+        { it.result.engine },
+        { it.result.voice },
+        { it.result.bucket },
+        { it.result.sentenceId },
+      ),
+    )
+    sorted.forEach { entry ->
+      val r = entry.result
+      val voiceDisplay = r.voice.ifBlank { "default" }
+      val endTag = if (BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)) " [ENDURANCE]" else ""
+      val rtfStr = String.format(Locale.ROOT, "%.2f", r.rtf)
+      val promptPreview = r.rawText.replace(Regex("\\s+"), " ").trim().take(120)
+      appendLine(
+        "${r.engine} | $voiceDisplay | ${r.bucket} | S${r.sentenceId}$endTag | " +
+          "${entry.labeledClip} | ${entry.blindClip} | ${r.audioMs} ms | RTF $rtfStr | $promptPreview",
+      )
+    }
+  }
+
+  private fun sanitizeClipSlug(raw: String, fallback: String): String =
+    raw.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifBlank { fallback }
 
   suspend fun exportZip(
     context: Context,
@@ -79,11 +148,13 @@ object BlindTestPackExporter {
       val zipFile = File(context.cacheDir, "blind_test_pack_$ts.zip")
       val tmpWav = File(context.cacheDir, "blind_norm_tmp_$ts.wav")
       val groundTruthArr = JSONArray()
+      val clipIndexRows = mutableListOf<ClipIndexEntry>()
+      val seenZipPaths = HashSet<String>()
       var clipCount = 0
 
       try {
         ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
-          // 1. Opaque loudness-matched WAV clips (`clips/Voice_A_us_en_1.wav`)
+          // 1. Opaque blind clips (`clips/Voice_A_us_en_1.wav`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
           val sortedResults = validResults.sortedWith(
             compareBy<BakeoffResult>({ labelByCandidate[it.engine to it.voice].orEmpty() }, { it.sentenceId }),
           )
@@ -100,14 +171,25 @@ object BlindTestPackExporter {
               targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
               fadeDurationMs = 5,
             )
-            val catSlug = r.bucket.lowercase(Locale.ROOT)
             val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
-            val endSuffix = if (isEndurance) "_endurance" else ""
-            val clipRelPath = "clips/${opaque}_${catSlug}_${r.sentenceId}$endSuffix.wav"
-            zos.putNextEntry(ZipEntry(clipRelPath))
+            val clipRelPath = buildBlindClipPath(r, opaque)
+            if (seenZipPaths.add(clipRelPath)) {
+              zos.putNextEntry(ZipEntry(clipRelPath))
+              tmpWav.inputStream().use { input -> input.copyTo(zos) }
+              zos.closeEntry()
+            }
+
+            val labeledRelPath = buildLabeledClipPath(r, seenZipPaths)
+            zos.putNextEntry(ZipEntry(labeledRelPath))
             tmpWav.inputStream().use { input -> input.copyTo(zos) }
             zos.closeEntry()
+
             clipCount++
+            clipIndexRows += ClipIndexEntry(
+              blindClip = clipRelPath,
+              labeledClip = labeledRelPath,
+              result = r,
+            )
 
             groundTruthArr.put(
               JSONObject().apply {
@@ -122,38 +204,45 @@ object BlindTestPackExporter {
             )
           }
 
-          // 2. native_rater_sheet.txt (blind, zero model names)
+          // 2. CLIP_INDEX.txt (clear PC browsing index: model | voice | accent/bucket | sentence)
+          writeTextEntry(
+            zos = zos,
+            name = "CLIP_INDEX.txt",
+            content = buildClipIndexText(clipIndexRows),
+          )
+
+          // 3. native_rater_sheet.txt (blind, zero model names)
           writeTextEntry(
             zos = zos,
             name = "native_rater_sheet.txt",
             content = buildNativeRaterSheet(mappings, sortedResults, labelByCandidate),
           )
 
-          // 3. ground_truth.json
+          // 4. ground_truth.json
           val gtRoot = JSONObject().apply {
             put("generatedAt", ts)
             put("clips", groundTruthArr)
           }
           writeTextEntry(zos, "ground_truth.json", gtRoot.toString(2))
 
-          // 4. scorecard_full.csv (strict RFC-4180 escaped)
+          // 5. scorecard_full.csv (strict RFC-4180 escaped)
           writeTextEntry(
             zos = zos,
             name = "scorecard_full.csv",
             content = buildScorecardCsv(results, rubrics),
           )
 
-          // 5. summary_leaderboard.md
+          // 6. summary_leaderboard.md
           writeTextEntry(
             zos = zos,
             name = "summary_leaderboard.md",
             content = buildLeaderboardMarkdown(leaderboard, suiteSummaries),
           )
 
-          // 6. whisper_eval.py (~40-line offline WER/CER helper)
+          // 7. whisper_eval.py (~40-line offline WER/CER helper)
           writeTextEntry(zos, "whisper_eval.py", WHISPER_EVAL_SCRIPT)
 
-          // 7. ANSWER_KEY_DO_NOT_SHARE.txt
+          // 8. ANSWER_KEY_DO_NOT_SHARE.txt
           writeTextEntry(
             zos = zos,
             name = "ANSWER_KEY_DO_NOT_SHARE.txt",

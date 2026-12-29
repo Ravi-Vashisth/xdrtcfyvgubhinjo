@@ -277,14 +277,22 @@ object BakeoffBenchmarkSuite {
       else -> Locale.US
     }
 
-  fun normalizeSentence(sentence: BenchmarkSentence): String =
-    SpokenTextNormalizer.stripLeadingListHyphens(
+  fun normalizeSentence(sentence: BenchmarkSentence, engineId: String = ""): String =
+    if (engineId == "phonon_en") {
       SpokenTextNormalizer.normalize(
         rawText = sentence.rawText,
         locale = localeForLang(sentence.lang),
-        preserveQuotes = false,
-      ),
-    )
+        preserveQuotes = true,
+      )
+    } else {
+      SpokenTextNormalizer.stripLeadingListHyphens(
+        SpokenTextNormalizer.normalize(
+          rawText = sentence.rawText,
+          locale = localeForLang(sentence.lang),
+          preserveQuotes = false,
+        ),
+      )
+    }
 
   fun countWords(text: String): Int =
     text.trim().split(Regex("""\s+""")).count { it.isNotEmpty() }

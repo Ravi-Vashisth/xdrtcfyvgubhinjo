@@ -141,6 +141,28 @@ object VoiceMetricsAnalyzer {
   }
 
   /**
+   * Subtracts exact float mean across finite samples before DSP normalization to eliminate DC bias.
+   */
+  fun removeExactClipMean(samples: FloatArray): FloatArray {
+    if (samples.isEmpty()) return samples
+    var sum = 0.0
+    var count = 0
+    for (s in samples) {
+      if (s.isFinite()) {
+        sum += s.toDouble()
+        count++
+      }
+    }
+    if (count == 0) return samples
+    val mean = (sum / count).toFloat()
+    if (abs(mean) <= 1e-6f) return samples
+    return FloatArray(samples.size) { i ->
+      val s = samples[i]
+      if (s.isFinite()) s - mean else s
+    }
+  }
+
+  /**
    * Analyzes raw float waveform (pre-DSP) + final 16-bit PCM (post-DSP) and timing/memory telemetry.
    */
   fun analyze(
@@ -203,12 +225,20 @@ object VoiceMetricsAnalyzer {
     val rtf = if (audioMs > 0L) synthMs.toFloat() / audioMs.toFloat() else 0f
 
     val norm = FloatArray(n)
+    var pcmSum = 0.0
     var maxAbsPcm = 0f
     for (i in 0 until n) {
       val v = finalPcm[i] / 32767f
       norm[i] = v
+      pcmSum += v.toDouble()
       val av = abs(v)
       if (av > maxAbsPcm) maxAbsPcm = av
+    }
+    val pcmMean = (pcmSum / n).toFloat()
+    if (abs(pcmMean) > 1e-6f) {
+      for (i in 0 until n) {
+        norm[i] -= pcmMean
+      }
     }
 
     // 3. 10ms silence/activity segmentation + 20ms frame RMS percentiles + ZCR brightness

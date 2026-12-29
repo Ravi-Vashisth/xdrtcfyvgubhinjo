@@ -192,4 +192,22 @@ class DeviceLog5FixesTest {
     val silent = ShortArray(1000)
     assertEquals(1000, VoiceEngineRouter.trimSubSpanSilence(silent, sampleRate).size)
   }
+
+  @Test
+  fun item13_clauseBoundedLiterDoesNotYieldToLaterRupeeLakh() {
+    val rawHinglish =
+      "500 ml पानी (0.5 L) — ये सब exam में आते हैं! He paid ₹120 for 2 L of milk, while ₹12 L remained in reserve."
+    val hiNorm = SpokenTextNormalizer.normalize(rawHinglish, locale = Locale.forLanguageTag("hi-IN"))
+    assertTrue("Hindi mode should expand 0.5 L as शून्य दशमलव पाँच लीटर: $hiNorm", hiNorm.contains("शून्य दशमलव पाँच लीटर"))
+    assertTrue("Hindi mode should expand 2 L as दो लीटर: $hiNorm", hiNorm.contains("दो लीटर"))
+    assertTrue("Hindi mode should keep ₹12 L as बारह लाख रुपये: $hiNorm", hiNorm.contains("बारह लाख रुपये"))
+    assertFalse("Hindi mode must not expand 0.5 L as लाख: $hiNorm", hiNorm.contains("शून्य दशमलव पाँच लाख"))
+
+    val rawEnglish =
+      "500 ml water (0.5 L) — all of these come in exams! He paid ₹120 for 2 L of milk, while ₹12 L remained in reserve."
+    val enNorm = SpokenTextNormalizer.normalize(rawEnglish, locale = Locale.US)
+    assertTrue("English mode should expand 0.5 L as liters: $enNorm", enNorm.contains("zero point five liters"))
+    assertTrue("English mode should expand 2 L as two liters: $enNorm", enNorm.contains("two liters"))
+    assertTrue("English mode should keep ₹12 L as twelve lakh rupees: $enNorm", enNorm.contains("twelve lakh") && enNorm.contains("rupees"))
+  }
 }

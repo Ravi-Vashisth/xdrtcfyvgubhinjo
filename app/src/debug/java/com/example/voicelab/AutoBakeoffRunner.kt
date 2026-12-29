@@ -113,7 +113,7 @@ data class AutoBakeoffSummary(
 object AutoBakeoffRunner {
 
   val ENGINE_ORDER: List<String> = listOf("kokoro", "phonon_en", "indic_tiny_hi", "mithi_edge")
-  private const val BETWEEN_ENGINE_SETTLE_MS = 1500L
+  const val DEFAULT_BETWEEN_ENGINE_COOLDOWN_MS = 20_000L
   private const val THERMAL_COOLDOWN_MAX_MS = 30_000L
   private const val THERMAL_COOLDOWN_POLL_MS = 2000L
   private const val PAUSE_RED_FLAG_MS = 700L
@@ -122,32 +122,60 @@ object AutoBakeoffRunner {
   fun defaultVoicePreset(context: Context, harness: VoiceLabHarness): List<AutoVoiceOption> {
     val options = mutableListOf<AutoVoiceOption>()
 
-    // 1. Kokoro curated category-matched voices (avoid running redundant irrelevant combos)
+    // 1. Kokoro curated VOICES.md category-matched voices (all 8 selected)
     options += AutoVoiceOption(
       engineId = "kokoro",
       voiceKey = "af_heart",
-      label = "af_heart (US EN)",
+      label = "af_heart (US EN F • Hero)",
+      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
+      selected = true,
+    )
+    options += AutoVoiceOption(
+      engineId = "kokoro",
+      voiceKey = "af_bella",
+      label = "af_bella (US EN F • Clear)",
+      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
+      selected = true,
+    )
+    options += AutoVoiceOption(
+      engineId = "kokoro",
+      voiceKey = "am_fenrir",
+      label = "am_fenrir (US EN M • Calm)",
       categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
       selected = true,
     )
     options += AutoVoiceOption(
       engineId = "kokoro",
       voiceKey = "bf_emma",
-      label = "bf_emma (UK EN)",
+      label = "bf_emma (UK EN F • Hero)",
       categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_UK_EN),
       selected = true,
     )
     options += AutoVoiceOption(
       engineId = "kokoro",
+      voiceKey = "bm_george",
+      label = "bm_george (UK EN M • Rich)",
+      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_UK_EN),
+      selected = true,
+    )
+    options += AutoVoiceOption(
+      engineId = "kokoro",
+      voiceKey = "hf_beta",
+      label = "hf_beta (HI F • Sweet)",
+      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI),
+      selected = true,
+    )
+    options += AutoVoiceOption(
+      engineId = "kokoro",
       voiceKey = "hf_alpha",
-      label = "hf_alpha (HI Beta)",
+      label = "hf_alpha (HI F • Crisp)",
       categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI),
       selected = true,
     )
     options += AutoVoiceOption(
       engineId = "kokoro",
       voiceKey = "blend_hinglish_smooth",
-      label = "Hinglish Smooth (Blend)",
+      label = "blend_hinglish_smooth (Hinglish)",
       categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_HINGLISH),
       selected = true,
     )
@@ -163,8 +191,11 @@ object AutoBakeoffRunner {
       var anyChecked = false
       phononVoices.forEach { pv ->
         val stem = pv.fileName.removeSuffix(".bin")
-        val isUk = pv.displayName.contains("uk", ignoreCase = true) ||
-          pv.displayName.contains("british", ignoreCase = true)
+        val combinedTag = "${pv.displayName} ${pv.fileName}".lowercase(Locale.ROOT)
+        val isUk = combinedTag.contains("uk") ||
+          combinedTag.contains("british") ||
+          combinedTag.contains("en-gb") ||
+          combinedTag.contains("en_gb")
         val shouldCheck = stem in preferredStems || isUk
         if (shouldCheck) anyChecked = true
         options += AutoVoiceOption(
@@ -287,6 +318,7 @@ object AutoBakeoffRunner {
     onReleaseKeepScreenOn: () -> Unit,
     onProgress: (String) -> Unit,
     mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    betweenEngineCooldownMs: Long = DEFAULT_BETWEEN_ENGINE_COOLDOWN_MS,
   ): AutoBakeoffSummary = withContext(Dispatchers.IO) {
     val appContext = context.applicationContext
     val runStartNs = System.nanoTime()
@@ -368,11 +400,22 @@ object AutoBakeoffRunner {
         engineOrdinal++
         var cooldownWaitedMs = 0L
         if (ranPreviousEngine) {
-          onProgress("Settling RAM & checking thermals before $engineId…")
+          onProgress("Settling RAM & cooling down before $engineId…")
           System.gc()
-          delay(BETWEEN_ENGINE_SETTLE_MS)
+          if (betweenEngineCooldownMs > 0L) {
+            var remainingMs = betweenEngineCooldownMs
+            while (remainingMs > 0L) {
+              coroutineContext.ensureActive()
+              val remSec = ((remainingMs + 999L) / 1000L).coerceAtLeast(1L)
+              onProgress("Cooling down (${remSec}s) before $engineId…")
+              val slice = minOf(1000L, remainingMs)
+              delay(slice)
+              remainingMs -= slice
+            }
+            logEvent("COOLDOWN engine=$engineId waitedMs=$betweenEngineCooldownMs")
+          }
           coroutineContext.ensureActive()
-          cooldownWaitedMs = waitForThermalCooldownIfNeeded(
+          cooldownWaitedMs = betweenEngineCooldownMs + waitForThermalCooldownIfNeeded(
             context = appContext,
             engineId = engineId,
             onLog = ::logEvent,
@@ -437,7 +480,7 @@ object AutoBakeoffRunner {
             coroutineContext.ensureActive()
             val (warmVoice, warmSent) = taskPairs.first()
             onProgress("Engine $engineOrdinal/${enginesToRun.size}: $engineId — warm-up…")
-            val warmNorm = BakeoffBenchmarkSuite.normalizeSentence(warmSent)
+            val warmNorm = BakeoffBenchmarkSuite.normalizeSentence(warmSent, engine.id)
             val warmT0 = System.nanoTime()
             runCatching {
               engine.synthesize(text = warmNorm, voice = warmVoice.voiceKey, lang = warmSent.lang)
@@ -447,6 +490,9 @@ object AutoBakeoffRunner {
             }
             warmupMs = (System.nanoTime() - warmT0) / 1_000_000L
             logEvent("WARMUP engine=$engineId voice=${warmVoice.voiceKey} sId=${warmSent.id} warmupMs=$warmupMs")
+            engine.diagnosticsSummary().takeIf { it.isNotBlank() }?.let { diag ->
+              logEvent("DIAG engine=$engineId phase=WARMUP $diag")
+            }
 
             // 2. Measured sentence loop (+ Determinism Check on task #0)
             val outBase = File(harness.rootDir(), "auto_out")
@@ -492,13 +538,18 @@ object AutoBakeoffRunner {
                   droppedTokens = emptyList(),
                   wavPath = "",
                   rawText = sent.rawText,
-                  normalizedText = BakeoffBenchmarkSuite.normalizeSentence(sent),
+                  normalizedText = BakeoffBenchmarkSuite.normalizeSentence(sent, engine.id),
                   metrics = ObjectiveSentenceMetrics(coldLoadMs = coldLoadMs, thermalStatus = thermalNow),
                   error = msg,
                 )
               }
 
               engineResults += res
+              if (idx == 0) {
+                engine.diagnosticsSummary().takeIf { it.isNotBlank() }?.let { diag ->
+                  logEvent("DIAG engine=$engineId phase=S0 $diag")
+                }
+              }
               if (res.error == null) {
                 engineOk++
                 if (monitorAudio && res.wavPath.isNotEmpty()) {
@@ -668,7 +719,7 @@ object AutoBakeoffRunner {
   ): BakeoffEngine =
     when (engineId) {
       "kokoro" -> KokoroBakeoffEngine(context)
-      "phonon_en" -> PhononEnEngine(useGaussianNoise = false)
+      "phonon_en" -> PhononEnEngine(temperature = PhononEnEngine.DEFAULT_TEMPERATURE)
       "indic_tiny_hi" -> IndicTinyHindiEngine()
       "mithi_edge" -> MithiEdgeEngine(context = context, unpackedDir = harness.unpackedDir("mithi_edge"))
       else -> error("Unknown engineId: $engineId")
@@ -690,7 +741,7 @@ object AutoBakeoffRunner {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return 0L
     val pm = context.getSystemService(PowerManager::class.java) ?: return 0L
     val initialStatus = runCatching { pm.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-    if (initialStatus < PowerManager.THERMAL_STATUS_MODERATE) return 0L
+    if (initialStatus < PowerManager.THERMAL_STATUS_LIGHT) return 0L
 
     val startNs = System.nanoTime()
     onLog("THERMAL_COOLDOWN_START before=$engineId status=${VoiceMetricsAnalyzer.readThermalStatus(context)}")
@@ -698,7 +749,7 @@ object AutoBakeoffRunner {
       coroutineContext.ensureActive()
       val waitedMs = (System.nanoTime() - startNs) / 1_000_000L
       val cur = runCatching { pm.currentThermalStatus }.getOrDefault(PowerManager.THERMAL_STATUS_NONE)
-      if (cur < PowerManager.THERMAL_STATUS_MODERATE || waitedMs >= THERMAL_COOLDOWN_MAX_MS) {
+      if (cur < PowerManager.THERMAL_STATUS_LIGHT || waitedMs >= THERMAL_COOLDOWN_MAX_MS) {
         onLog("THERMAL_COOLDOWN_END before=$engineId waitedMs=$waitedMs status=${VoiceMetricsAnalyzer.readThermalStatus(context)}")
         return waitedMs
       }
@@ -718,7 +769,7 @@ object AutoBakeoffRunner {
     baselineRssMb: Float,
     fileSuffix: String = "",
   ): BakeoffResult {
-    val normalized = BakeoffBenchmarkSuite.normalizeSentence(sentence)
+    val normalized = BakeoffBenchmarkSuite.normalizeSentence(sentence, engine.id)
     val t0 = System.nanoTime()
     val audio = engine.synthesize(
       text = normalized,
@@ -726,8 +777,9 @@ object AutoBakeoffRunner {
       lang = sentence.lang,
     )
     val synthMs = (System.nanoTime() - t0) / 1_000_000L
+    val centeredForWav = VoiceMetricsAnalyzer.removeExactClipMean(audio.samples)
     val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
-      floatSamples = audio.samples,
+      floatSamples = centeredForWav,
       maxPeak = AudioDspProcessor.MAX_PEAK,
     ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
 
@@ -804,19 +856,13 @@ object AutoBakeoffRunner {
     val mappings = BlindTestPackExporter.createOpaqueLabelMap(candidates, random)
     val labelByCandidate = mappings.associate { (it.engineId to it.voiceId) to it.opaqueLabel }
 
-    fun buildClipRelPath(r: BakeoffResult, opaque: String): String {
-      val catSlug = r.bucket.lowercase(Locale.ROOT)
-      val endSuffix = if (BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)) "_endurance" else ""
-      return "clips/${opaque}_${catSlug}_${r.sentenceId}$endSuffix.wav"
-    }
-
     val sortedValid = validResults.sortedWith(
       compareBy<BakeoffResult>({ labelByCandidate[it.engine to it.voice].orEmpty() }, { it.sentenceId }),
     )
     val clipPathByKey = buildMap {
       for (r in sortedValid) {
         val opaque = labelByCandidate[r.engine to r.voice] ?: continue
-        put(Triple(r.engine, r.voice, r.sentenceId), buildClipRelPath(r, opaque))
+        put(Triple(r.engine, r.voice, r.sentenceId), BlindTestPackExporter.buildBlindClipPath(r, opaque))
       }
     }
 
@@ -832,11 +878,13 @@ object AutoBakeoffRunner {
     )
 
     val groundTruthArr = JSONArray()
+    val clipIndexRows = mutableListOf<ClipIndexEntry>()
+    val seenZipPaths = HashSet<String>()
     var clipCount = 0
 
     try {
       ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
-        // 1. Shuffled loudness-matched blind WAV clips (`clips/Voice_X_<category>_<id>[_endurance].wav`)
+        // 1. Shuffled loudness-matched blind WAV clips (`clips/...`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
         for (r in sortedValid) {
           val opaque = labelByCandidate[r.engine to r.voice] ?: continue
           val pcmData = AudioDspProcessor.readPcmFromWav(File(r.wavPath)) ?: continue
@@ -850,11 +898,24 @@ object AutoBakeoffRunner {
             fadeDurationMs = 5,
           )
           val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
-          val clipRelPath = buildClipRelPath(r, opaque)
-          zos.putNextEntry(ZipEntry(clipRelPath))
+          val clipRelPath = BlindTestPackExporter.buildBlindClipPath(r, opaque)
+          if (seenZipPaths.add(clipRelPath)) {
+            zos.putNextEntry(ZipEntry(clipRelPath))
+            tmpWav.inputStream().use { input -> input.copyTo(zos) }
+            zos.closeEntry()
+          }
+
+          val labeledRelPath = BlindTestPackExporter.buildLabeledClipPath(r, seenZipPaths)
+          zos.putNextEntry(ZipEntry(labeledRelPath))
           tmpWav.inputStream().use { input -> input.copyTo(zos) }
           zos.closeEntry()
+
           clipCount++
+          clipIndexRows += ClipIndexEntry(
+            blindClip = clipRelPath,
+            labeledClip = labeledRelPath,
+            result = r,
+          )
 
           groundTruthArr.put(
             JSONObject().apply {
@@ -869,23 +930,26 @@ object AutoBakeoffRunner {
           )
         }
 
-        // 2. Executive AUTO_REPORT.md
+        // 2. CLIP_INDEX.txt (clear PC browsing index: model | voice | accent/bucket | sentence)
+        writeZipText(zos, "CLIP_INDEX.txt", BlindTestPackExporter.buildClipIndexText(clipIndexRows))
+
+        // 3. Executive AUTO_REPORT.md
         writeZipText(zos, "AUTO_REPORT.md", reportMd)
 
-        // 3. RFC-4180 scorecard_full.csv
+        // 4. RFC-4180 scorecard_full.csv
         writeZipText(zos, "scorecard_full.csv", BlindTestPackExporter.buildScorecardCsv(results, emptyMap()))
 
-        // 4. events_log.txt
+        // 5. events_log.txt
         writeZipText(zos, "events_log.txt", eventsLog.joinToString("\n"))
 
-        // 5. Blind native rater sheet (zero model names)
+        // 6. Blind native rater sheet (zero model names)
         writeZipText(
           zos,
           "native_rater_sheet.txt",
           BlindTestPackExporter.buildNativeRaterSheet(mappings, sortedValid, labelByCandidate),
         )
 
-        // 6. ground_truth.json
+        // 7. ground_truth.json
         val gtRoot = JSONObject().apply {
           put("generatedAtUtc", ts)
           put("mode", mode.name)
@@ -894,10 +958,10 @@ object AutoBakeoffRunner {
         }
         writeZipText(zos, "ground_truth.json", gtRoot.toString(2))
 
-        // 7. whisper_eval.py
+        // 8. whisper_eval.py
         writeZipText(zos, "whisper_eval.py", BlindTestPackExporter.WHISPER_EVAL_SCRIPT)
 
-        // 8. ANSWER_KEY_DO_NOT_SHARE.txt
+        // 9. ANSWER_KEY_DO_NOT_SHARE.txt
         val keyTxt = buildString {
           appendLine("ANSWER_KEY_DO_NOT_SHARE — Auto Bake-Off ($ts UTC)")
           appendLine("App: ${BuildConfig.APPLICATION_ID} (${BuildConfig.VERSION_NAME})")

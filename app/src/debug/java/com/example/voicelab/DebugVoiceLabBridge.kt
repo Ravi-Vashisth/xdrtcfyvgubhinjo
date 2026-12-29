@@ -202,9 +202,23 @@ class DebugVoiceLabBridge private constructor(
         else -> langHint.ifBlank { "en-US" }
       }
 
+      val inputForEngine = if (engineId == "phonon_en") {
+        com.example.engine.text.SpokenTextNormalizer.normalize(
+          rawText = rawText,
+          locale = if (langHint.contains("GB", ignoreCase = true) || langHint.equals("uk", ignoreCase = true)) {
+            Locale.UK
+          } else {
+            Locale.US
+          },
+          preserveQuotes = true,
+        ).ifBlank { preparedText }
+      } else {
+        preparedText
+      }
+
       val synthRes = runCatching {
         val audio = engine.synthesize(
-          text = preparedText,
+          text = inputForEngine,
           voice = voiceId,
           lang = effectiveLang,
         )

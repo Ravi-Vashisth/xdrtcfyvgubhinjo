@@ -281,6 +281,7 @@ class VoiceLabMetricsAndExportTest {
       }
 
       val requiredDocs = listOf(
+        "CLIP_INDEX.txt",
         "native_rater_sheet.txt",
         "ground_truth.json",
         "scorecard_full.csv",
@@ -302,13 +303,34 @@ class VoiceLabMetricsAndExportTest {
         assertFalse(clipPath.contains("charvi"))
       }
 
+      val labeledClipNames = entries.keys.filter { it.startsWith("labeled_clips/") }.sorted()
+      assertEquals(
+        listOf(
+          "labeled_clips/kokoro__af_heart__US_EN__S1.wav",
+          "labeled_clips/mithi_edge__charvi__US_EN__S1.wav",
+        ),
+        labeledClipNames,
+      )
+      labeledClipNames.forEach { labeledPath ->
+        val wavBytes = entries.getValue(labeledPath)
+        assertEquals("RIFF", String(wavBytes, 0, 4, Charsets.US_ASCII))
+      }
+
+      val clipIndex = entries.getValue("CLIP_INDEX.txt").toString(Charsets.UTF_8)
+      assertTrue(clipIndex.contains("model | voice | accent/bucket | sentence"))
+      assertTrue(clipIndex.contains("kokoro | af_heart | US_EN | S1 | labeled_clips/kokoro__af_heart__US_EN__S1.wav"))
+      assertTrue(clipIndex.contains("mithi_edge | charvi | US_EN | S1 | labeled_clips/mithi_edge__charvi__US_EN__S1.wav"))
+
       val raterSheet = entries.getValue("native_rater_sheet.txt").toString(Charsets.UTF_8)
       assertFalse(raterSheet.contains("kokoro"))
       assertFalse(raterSheet.contains("mithi_edge"))
       assertFalse(raterSheet.contains("af_heart"))
       assertFalse(raterSheet.contains("charvi"))
 
-      val gtJson = JSONObject(entries.getValue("ground_truth.json").toString(Charsets.UTF_8))
+      val gtJsonStr = entries.getValue("ground_truth.json").toString(Charsets.UTF_8)
+      assertFalse(gtJsonStr.contains("kokoro"))
+      assertFalse(gtJsonStr.contains("mithi_edge"))
+      val gtJson = JSONObject(gtJsonStr)
       assertEquals(2, gtJson.getJSONArray("clips").length())
 
       val answerKey = entries.getValue("ANSWER_KEY_DO_NOT_SHARE.txt").toString(Charsets.UTF_8)
@@ -320,5 +342,124 @@ class VoiceLabMetricsAndExportTest {
       wav1.delete()
       wav2.delete()
     }
+  }
+
+  @Test
+  fun vocosIstftRoundTripReconstructsAmplitudeAndPeakGuardAttenuatesHotSignal() {
+    val nFft = 1024
+    val hop = 256
+    val half = nFft / 2
+    val nFrames = 16
+    val sigLen = (nFrames - 1) * hop
+    val sr = 24_000
+    val signal = DoubleArray(sigLen) { i -> 0.6 * sin(2.0 * PI * 440.0 * i / sr) }
+
+    // Centered periodic Hann STFT matching torch.stft(..., center=True)
+    val padded = DoubleArray(sigLen + 2 * half)
+    signal.copyInto(padded, destinationOffset = half)
+    val hann = DoubleArray(nFft) { n -> 0.5 * (1.0 - kotlin.math.cos(2.0 * PI * n / nFft)) }
+
+    val realSpec = FloatArray((half + 1) * nFrames)
+    val imagSpec = FloatArray((half + 1) * nFrames)
+    for (f in 0 until nFrames) {
+      val off = f * hop
+      for (k in 0..half) {
+        var re = 0.0
+        var im = 0.0
+        val baseAngle = 2.0 * PI * k / nFft
+        for (n in 0 until nFft) {
+          val w = padded[off + n] * hann[n]
+          val ang = baseAngle * n
+          re += w * kotlin.math.cos(ang)
+          im -= w * kotlin.math.sin(ang)
+        }
+        realSpec[k * nFrames + f] = re.toFloat()
+        imagSpec[k * nFrames + f] = im.toFloat()
+      }
+    }
+
+    val reconstructed = com.example.voicelab.engines.VocosIstft(nFft, hop)
+      .inverseCenter(realSpec, imagSpec, half + 1, nFrames)
+    assertEquals(sigLen, reconstructed.size)
+    // Interior samples away from zero-padded edge must match within < 1e-3 (zero 6x-9x blowup).
+    for (i in 600 until (sigLen - 600)) {
+      val diff = abs(reconstructed[i] - signal[i].toFloat())
+      assertTrue("Mismatch at $i: got=${reconstructed[i]} expected=${signal[i]}", diff < 1e-3f)
+    }
+
+    val hot = floatArrayOf(0f, 7.5f, -3.75f, 1.5f)
+    val scaled = com.example.voicelab.engines.IndicTinyHindiEngine.normalizeVocoderPeakIfHot(hot)
+    assertEquals(7.5f, scaled.rawPeak, 1e-4f)
+    assertTrue(scaled.appliedGain < 0.2f)
+    assertEquals(0.95f, scaled.samples.maxOf { abs(it) }, 1e-4f)
+  }
+
+  @Test
+  fun indicTinyPreprocessTransliteratesHinglishWithoutLatinLetters() {
+    val samples = listOf(
+      "Wait भाई, Rohan और Priya ज़ोर से laughed — बोले: \"ये budget और cloud backup तो super fast है!\"",
+      "2025-26 में company की FY revenue growth 18% रही; EBITDA और CAGR ₹12.5 Cr. रहे।",
+      "500 ml पानी (0.5 L) — ये सब exam में आते हैं! He paid ₹120 for 2 L of milk, while ₹12 L remained in reserve.",
+      "Evening mock test के बाद, \"Custom\" words की list review करो — keep going, all the best!",
+    )
+    val latinRegex = Regex("[A-Za-z]")
+    samples.forEach { raw ->
+      val pre = com.example.voicelab.engines.IndicTinyHindiEngine.preprocessHindiText(raw)
+      assertFalse("Unexpected Latin letters left in: $pre", latinRegex.containsMatchIn(pre))
+      assertFalse("Unexpected em-dash left in: $pre", pre.contains("—"))
+      assertFalse("Unexpected paren left in: $pre", pre.contains("(") || pre.contains(")"))
+      assertTrue("Expected non-empty Devanagari result for: $raw", pre.any { it in '\u0900'..'\u097F' })
+    }
+  }
+
+  @Test
+  fun phononDefaultsAndQuotePreservingNormalization() {
+    assertEquals(0.3f, com.example.voicelab.engines.PhononEnEngine.DEFAULT_TEMPERATURE, 1e-6f)
+    assertEquals(8, com.example.voicelab.engines.PhononEnEngine.PrefillLayout.entries.size)
+
+    val s1 = BakeoffBenchmarkSuite.ALL_SENTENCES.first { it.id == 1 }
+    val forPhonon = BakeoffBenchmarkSuite.normalizeSentence(s1, "phonon_en")
+    val forKokoro = BakeoffBenchmarkSuite.normalizeSentence(s1, "kokoro")
+    assertTrue("Phonon normalization should preserve quotes: $forPhonon", forPhonon.contains("\""))
+    assertFalse("Kokoro normalization strips quotes: $forKokoro", forKokoro.contains("\""))
+  }
+
+  @Test
+  fun mithiFrontendMatrasNuktaTitleCaseAndTopP() {
+    assertEquals(
+      "आज ओले ो ौ ॉ",
+      com.example.voicelab.engines.MithiFrontend.fixMatras("अाज अोले ाे ाै ाॉ"),
+    )
+    assertEquals(
+      "ज़रूर और काग़ज़ लेकिन ज़रूरत",
+      com.example.voicelab.engines.MithiFrontend.restoreNukta("जरूर और कागज लेकिन ज़रूरत"),
+    )
+    assertEquals(
+      "Nasa and Nato vs RBI and BRICS and KYC",
+      com.example.voicelab.engines.MithiFrontend.applyMayaTitleCase("NASA and NATO vs RBI and BRICS and KYC"),
+    )
+    val picked = com.example.voicelab.engines.MithiDepthMlp.sampleLogits(
+      logits = floatArrayOf(10f, 0f, -10f),
+      temp = 0.7f,
+      topP = 0.5f,
+      rng = java.util.Random(0L),
+    )
+    assertEquals(0, picked)
+  }
+
+  @Test
+  fun kokoroProbeAndExactClipMeanBehaveCorrectly() {
+    val supported = "həloʊwɜːld ".codePoints().toArray().toSet()
+    assertTrue(
+      com.example.voicelab.engines.KokoroBakeoffEngine.collectUnsupportedIpaCodepoints("həloʊ wɜːld ", supported).isEmpty(),
+    )
+    assertEquals(
+      listOf("ǂ"),
+      com.example.voicelab.engines.KokoroBakeoffEngine.collectUnsupportedIpaCodepoints("həloʊǂ", supported),
+    )
+
+    val biased = floatArrayOf(0.25f, -0.15f, 0.35f, 0.15f) // mean = +0.15f
+    val zeroMean = VoiceMetricsAnalyzer.removeExactClipMean(biased)
+    assertEquals(0.0, zeroMean.map { it.toDouble() }.average(), 1e-5)
   }
 }

@@ -51,16 +51,30 @@ class AutoBakeoffRunnerTest {
 
       val kokoroSelected = preset.filter { it.engineId == "kokoro" && it.selected }
       assertEquals(
-        listOf("af_heart", "bf_emma", "hf_alpha", "blend_hinglish_smooth"),
+        listOf(
+          "af_heart",
+          "af_bella",
+          "am_fenrir",
+          "bf_emma",
+          "bm_george",
+          "hf_beta",
+          "hf_alpha",
+          "blend_hinglish_smooth",
+        ),
         kokoroSelected.map { it.voiceKey },
       )
       val kokoroQuick = AutoBakeoffRunner.planTasksForEngine("kokoro", BenchmarkMode.QUICK, kokoroSelected)
-      assertEquals(8, kokoroQuick.size)
+      assertEquals(16, kokoroQuick.size) // (3 US + 2 UK + 2 HI + 1 Hinglish) * 2
       assertTrue(kokoroQuick.all { (v, s) -> v.categoryFilter?.contains(s.bucket) == true })
       val kokoroDeep = AutoBakeoffRunner.planTasksForEngine("kokoro", BenchmarkMode.DEEP, kokoroSelected)
-      assertEquals(30, kokoroDeep.size)
+      assertEquals(60, kokoroDeep.size) // 3*8 + 2*6 + 2*8 + 1*8
 
-      val phononSelected = preset.filter { it.engineId == "phonon_en" && it.selected }.take(1)
+      val phononAll = preset.filter { it.engineId == "phonon_en" }
+      assertEquals(
+        listOf("LMDIYE0Oa377Qh6Z.bin", "NbpkqMVS3CJeq2j8.bin", "default.bin"),
+        phononAll.map { it.voiceKey },
+      )
+      val phononSelected = phononAll.filter { it.selected }.take(1)
       val phononQuick = AutoBakeoffRunner.planTasksForEngine("phonon_en", BenchmarkMode.QUICK, phononSelected)
       assertEquals(4, phononQuick.size)
       assertTrue(
@@ -229,16 +243,19 @@ class AutoBakeoffRunnerTest {
   fun exportAutoReportZipPackagesBlindClipsAndReportsWithoutModelLeakage() {
     val wavA = writeSineWav("auto_test_wav_zip_a.wav", freqHz = 185.0)
     val wavB = writeSineWav("auto_test_wav_zip_b.wav", freqHz = 215.0)
+    val wavC = writeSineWav("auto_test_wav_zip_c.wav", freqHz = 165.0)
     val r1 = makeSampleResult("kokoro", "af_heart", 1, BakeoffBenchmarkSuite.BUCKET_US_EN, wavA)
     val r2 = makeSampleResult("mithi_edge", "charvi", 22, BakeoffBenchmarkSuite.BUCKET_PURE_HI, wavB)
+    val r3 = makeSampleResult("phonon_en", "LMDIYE0Oa377Qh6Z.bin", 10, BakeoffBenchmarkSuite.BUCKET_UK_EN, wavC)
     val snap = DeviceSnapshot("Pixel Test", Build.VERSION.SDK_INT, "14", 8, 4096, 2048, false, 90, false, "NONE", "2026-12-28 UTC", "1.32.0")
 
     val (zipFile, _, clipCount) = AutoBakeoffRunner.exportAutoReportZip(
       context = context,
-      results = listOf(r1, r2),
+      results = listOf(r1, r2, r3),
       engineRecords = listOf(
         EngineRunRecord("kokoro", "Kokoro-82M", "COMPLETED", okCount = 1, rssAfterLoadMb = 310f),
         EngineRunRecord("mithi_edge", "Mithi Edge", "COMPLETED", okCount = 1, rssAfterLoadMb = 260f),
+        EngineRunRecord("phonon_en", "Phonon 31M EN", "COMPLETED", okCount = 1, rssAfterLoadMb = 330f),
       ),
       eventsLog = listOf("[2026-12-28 UTC] START mode=DEEP", "[2026-12-28 UTC] FINISH"),
       mode = BenchmarkMode.DEEP,
@@ -250,7 +267,7 @@ class AutoBakeoffRunnerTest {
     )
 
     assertTrue(zipFile.isFile && zipFile.name.startsWith("auto_bakeoff_report_"))
-    assertEquals(2, clipCount)
+    assertEquals(3, clipCount)
 
     val entries = linkedMapOf<String, ByteArray>()
     ZipInputStream(zipFile.inputStream()).use { zis ->
@@ -262,6 +279,7 @@ class AutoBakeoffRunnerTest {
       }
     }
 
+    assertTrue(entries.containsKey("CLIP_INDEX.txt"))
     assertTrue(entries.containsKey("AUTO_REPORT.md"))
     assertTrue(entries.containsKey("scorecard_full.csv"))
     assertTrue(entries.containsKey("events_log.txt"))
@@ -271,16 +289,36 @@ class AutoBakeoffRunnerTest {
     assertTrue(entries.containsKey("ANSWER_KEY_DO_NOT_SHARE.txt"))
 
     val clipNames = entries.keys.filter { it.startsWith("clips/") && it.endsWith(".wav") }
-    assertEquals(2, clipNames.size)
+    assertEquals(3, clipNames.size)
     assertTrue(clipNames.any { it.endsWith("_pure_hi_22_endurance.wav") })
     clipNames.forEach { clipName ->
       assertFalse(clipName.contains("kokoro"))
       assertFalse(clipName.contains("mithi"))
+      assertFalse(clipName.contains("phonon"))
       assertFalse(clipName.contains("af_heart"))
       assertFalse(clipName.contains("charvi"))
+      assertFalse(clipName.contains("LMDIYE0Oa377Qh6Z"))
       val wavBytes = entries.getValue(clipName)
       assertEquals("RIFF", String(wavBytes, 0, 4, Charsets.US_ASCII))
     }
+
+    val labeledClipNames = entries.keys.filter { it.startsWith("labeled_clips/") && it.endsWith(".wav") }.sorted()
+    assertEquals(
+      listOf(
+        "labeled_clips/kokoro__af_heart__US_EN__S1.wav",
+        "labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav",
+        "labeled_clips/phonon_en__LMDIYE0Oa377Qh6Z__UK_EN__S10.wav",
+      ),
+      labeledClipNames,
+    )
+    labeledClipNames.forEach { labeledName ->
+      assertEquals("RIFF", String(entries.getValue(labeledName), 0, 4, Charsets.US_ASCII))
+    }
+
+    val clipIndexTxt = String(entries.getValue("CLIP_INDEX.txt"), Charsets.UTF_8)
+    assertTrue(clipIndexTxt.contains("kokoro | af_heart | US_EN | S1 | labeled_clips/kokoro__af_heart__US_EN__S1.wav"))
+    assertTrue(clipIndexTxt.contains("mithi_edge | charvi | PURE_HI | S22 [ENDURANCE] | labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav"))
+    assertTrue(clipIndexTxt.contains("phonon_en | LMDIYE0Oa377Qh6Z.bin | UK_EN | S10 | labeled_clips/phonon_en__LMDIYE0Oa377Qh6Z__UK_EN__S10.wav"))
 
     val autoMd = String(entries.getValue("AUTO_REPORT.md"), Charsets.UTF_8)
     assertTrue(autoMd.contains("## Endurance Paragraphs (Listen First — Long-Form Comfort)"))
@@ -290,17 +328,19 @@ class AutoBakeoffRunnerTest {
     assertTrue(raterSheet.contains("S22 [PURE_HI] [ENDURANCE PARAGRAPH - Listen First]"))
     assertFalse(raterSheet.contains("kokoro"))
     assertFalse(raterSheet.contains("mithi_edge"))
+    assertFalse(raterSheet.contains("phonon_en"))
     assertFalse(raterSheet.contains("af_heart"))
 
     val gtJson = JSONObject(String(entries.getValue("ground_truth.json"), Charsets.UTF_8))
     val clipsArr = gtJson.getJSONArray("clips")
-    assertEquals(2, clipsArr.length())
+    assertEquals(3, clipsArr.length())
     val enduranceClip = (0 until clipsArr.length()).map { clipsArr.getJSONObject(it) }.first { it.getInt("sentenceId") == 22 }
     assertTrue(enduranceClip.getBoolean("endurance"))
 
     val keyTxt = String(entries.getValue("ANSWER_KEY_DO_NOT_SHARE.txt"), Charsets.UTF_8)
     assertTrue(keyTxt.contains("engine=kokoro"))
     assertTrue(keyTxt.contains("engine=mithi_edge"))
+    assertTrue(keyTxt.contains("engine=phonon_en"))
   }
 
   @Test
@@ -317,6 +357,7 @@ class AutoBakeoffRunnerTest {
       mode = BenchmarkMode.QUICK,
       voiceSelection = AutoBakeoffRunner.defaultVoicePreset(context, harness),
       monitorAudio = false,
+      betweenEngineCooldownMs = 0L,
       onAcquireKeepScreenOn = { acquireCount++ },
       onReleaseKeepScreenOn = { releaseCount++ },
       onProgress = {},

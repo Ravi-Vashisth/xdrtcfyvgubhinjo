@@ -1099,11 +1099,12 @@ object SpokenTextNormalizer {
         val rawUnit = match.groupValues[4]
         val unitToken = rawUnit.lowercase(Locale.ROOT).trimEnd('.')
         if (unitToken == "l") {
-          // Guard bare "L" so liquid/volume measures like "2 L" or "1.5 L" never speak "lakh".
-          val windowStart = (match.range.first - 60).coerceAtLeast(0)
-          val windowEnd = (match.range.last + 60).coerceAtMost(text.length)
-          val window = text.substring(windowStart, windowEnd)
-          if (liquidCueRegex.containsMatchIn(window) || !financeCueRegex.containsMatchIn(window)) {
+          // Guard bare "L" so liquid/volume measures like "2 L" or "0.5 L" never speak "lakh",
+          // while staying scoped to the enclosing clause so adjacent sentences do not interfere.
+          val (window, relStart, relEnd) = clauseBoundedWindow(text, match.range.first, match.range.last)
+          val liquidDist = nearestCueDistance(liquidCueRegex, window, relStart, relEnd)
+          val financeDist = nearestCueDistance(financeCueRegex, window, relStart, relEnd)
+          if (financeDist == null || (liquidDist != null && liquidDist <= financeDist)) {
             return@replace match.value
           }
         }
@@ -1116,6 +1117,61 @@ object SpokenTextNormalizer {
         "$negativePrefix$numericText $scaleWord"
       }
     return text
+  }
+
+  private data class ClauseWindow(val text: String, val relStart: Int, val relEnd: Int)
+
+  private fun clauseBoundedWindow(
+    text: String,
+    matchStart: Int,
+    matchEnd: Int,
+    maxRadius: Int = 60,
+  ): ClauseWindow {
+    val minStart = (matchStart - maxRadius).coerceAtLeast(0)
+    var left = matchStart
+    while (left > minStart) {
+      val prevIdx = left - 1
+      val ch = text[prevIdx]
+      if (ch == '!' || ch == '?' || ch == ';' || ch == '\n' || ch == '।' || ch == '॥' || ch == '\u2014') {
+        break
+      }
+      if (ch == '.' && (prevIdx + 1 >= text.length || text[prevIdx + 1].isWhitespace() || text[prevIdx + 1] == '"' || text[prevIdx + 1] == '\'' || text[prevIdx + 1] == ')' || text[prevIdx + 1] == '\u201D' || text[prevIdx + 1] == '\u2019')) {
+        break
+      }
+      left = prevIdx
+    }
+    val maxEnd = (matchEnd + 1 + maxRadius).coerceAtMost(text.length)
+    var right = (matchEnd + 1).coerceAtMost(text.length)
+    while (right < maxEnd) {
+      val ch = text[right]
+      if (ch == '!' || ch == '?' || ch == ';' || ch == '\n' || ch == '।' || ch == '॥' || ch == '\u2014') {
+        break
+      }
+      if (ch == '.' && (right + 1 >= text.length || text[right + 1].isWhitespace() || text[right + 1] == '"' || text[right + 1] == '\'' || text[right + 1] == ')' || text[right + 1] == '\u201D' || text[right + 1] == '\u2019')) {
+        right++
+        break
+      }
+      right++
+    }
+    return ClauseWindow(
+      text = text.substring(left, right),
+      relStart = matchStart - left,
+      relEnd = matchEnd - left,
+    )
+  }
+
+  private fun nearestCueDistance(regex: Regex, window: String, relStart: Int, relEnd: Int): Int? {
+    var best: Int? = null
+    for (m in regex.findAll(window)) {
+      val dist =
+        when {
+          m.range.last < relStart -> relStart - m.range.last
+          m.range.first > relEnd -> m.range.first - relEnd
+          else -> 0
+        }
+      if (best == null || dist < best) best = dist
+    }
+    return best
   }
 
   private fun indianScaleWord(unitToken: String, locale: Locale): String {
@@ -1211,14 +1267,14 @@ object SpokenTextNormalizer {
             if (immediateLiquidAfterRegex.containsMatchIn(afterImmediate)) {
               if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
             } else {
-              val windowStart = (match.range.first - 60).coerceAtLeast(0)
-              val windowEnd = (match.range.last + 60).coerceAtMost(input.length)
-              val window = input.substring(windowStart, windowEnd)
+              val (window, relStart, relEnd) = clauseBoundedWindow(input, match.range.first, match.range.last)
               val isPunctBound = literPunctBoundaryRegex.containsMatchIn(after)
-              if (financeCueRegex.containsMatchIn(window)) {
+              val liquidDist = nearestCueDistance(liquidCueRegex, window, relStart, relEnd)
+              val financeDist = nearestCueDistance(financeCueRegex, window, relStart, relEnd)
+              if (financeDist != null && (liquidDist == null || financeDist < liquidDist)) {
                 return@replace match.value
               }
-              if (liquidCueRegex.containsMatchIn(window) || isPunctBound) {
+              if (liquidDist != null || isPunctBound) {
                 if (isHindi) "लीटर" else if (isSingular) "liter" else "liters"
               } else {
                 return@replace match.value

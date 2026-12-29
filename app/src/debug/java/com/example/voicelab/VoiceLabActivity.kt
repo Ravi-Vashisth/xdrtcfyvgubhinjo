@@ -153,7 +153,7 @@ private fun VoiceLabScreen(
 
   var phononVoices by remember { mutableStateOf(harness.listPhononVoices()) }
   var selectedPhononVoice by remember { mutableStateOf(phononVoices.firstOrNull()?.fileName.orEmpty()) }
-  var phononUseNoise by remember { mutableStateOf(false) }
+  var phononUseNoise by remember { mutableStateOf(true) }
   var phononDiag by remember { mutableStateOf(harness.dumpPhononTokenizerHeader()) }
 
   var indicVoices by remember { mutableStateOf(harness.listIndicVoices()) }
@@ -946,7 +946,7 @@ private fun EngineStatusCard(
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = if (phononUseNoise) "Noise: √0.3 Gaussian" else "Noise: 0.0 (deterministic)",
+            text = if (phononUseNoise) "Noise: √0.3 Gaussian (temp=0.3)" else "Noise: 0.0 (greedy)",
             style = MaterialTheme.typography.bodySmall,
           )
           Switch(

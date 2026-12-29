@@ -52,8 +52,19 @@ data class PhononConfig(
  * releases every intermediate `OnnxTensor` deterministically, and closes both sessions on [close].
  */
 class PhononEnEngine(
-  private val useGaussianNoise: Boolean = false,
+  private val temperature: Float = DEFAULT_TEMPERATURE,
 ) : BakeoffEngine {
+  enum class PrefillLayout {
+    TEXT_IDS_FULL_POS_FULL_MASK,
+    TEXT_ONLY_NO_BOS_FULL_POS,
+    PROMPT1_TEXT_FULL_POS,
+    PROMPT1_TEXT_P1T_POS,
+    TEXT_IDS_TEXT_POS_FULL_MASK,
+    TEXT_IDS_TEXT_POS_TEXT_MASK,
+    FULL_IDS_FULL_POS,
+    FULL_IDS_P_PLUS_FULL,
+  }
+
   override val id: String = "phonon_en"
   private var config = PhononConfig()
   override val sampleRateHz: Int
@@ -66,9 +77,13 @@ class PhononEnEngine(
   private var baseDir: File? = null
   private var availableVoices: List<PhononVoiceOption> = emptyList()
   private var loggedFirstCall = false
+  private var cachedPrefillLayout: PrefillLayout? = null
+  private var lmIoSummary: String = ""
 
   @Volatile var lastDiagnostics: String = ""
     private set
+
+  override fun diagnosticsSummary(): String = lastDiagnostics
 
   override suspend fun load(dir: File): Result<String> = withContext(Dispatchers.IO) {
     close()
@@ -108,10 +123,15 @@ class PhononEnEngine(
         throw t
       }
 
-      // Inspect noise shape dynamically in case block size differs from 8.
+      // Inspect dynamic LM input/output tensor metadata so prefill sequence alignment stays explicit.
       val noiseInfo = lm.inputInfo["noise"]?.info as? TensorInfo
       val detectedBlock = noiseInfo?.shape?.getOrNull(1)?.toInt()?.takeIf { it > 0 } ?: parsedCfg.blockSize
       val detectedLatentDim = noiseInfo?.shape?.getOrNull(2)?.toInt()?.takeIf { it > 0 } ?: parsedCfg.latentDim
+      val ioDesc = listOf("input_ids", "attention_mask", "position_ids", "audio_prompt_latents", "noise")
+        .joinToString(" ") { name ->
+          val shape = (lm.inputInfo[name]?.info as? TensorInfo)?.shape?.contentToString() ?: "?"
+          "$name=$shape"
+        }
 
       envRef = env
       lmSession = lm
@@ -120,9 +140,11 @@ class PhononEnEngine(
       baseDir = dir
       availableVoices = voices
       loggedFirstCall = false
+      cachedPrefillLayout = null
+      lmIoSummary = ioDesc
       config = parsedCfg.copy(blockSize = detectedBlock, latentDim = detectedLatentDim)
-      lastDiagnostics = parsedTok.dumpHeader()
-      "Loaded Phonon-31M-EN (${voices.size} voices, ${threads}t, block=${config.blockSize}, ${parsedTok.modelType})"
+      lastDiagnostics = "${parsedTok.dumpHeader()} | lmIo: $ioDesc | temp=$temperature"
+      "Loaded Phonon-31M-EN (${voices.size} voices, ${threads}t, block=${config.blockSize}, temp=$temperature, ${parsedTok.modelType})"
     }
   }
 
@@ -145,7 +167,7 @@ class PhononEnEngine(
     val textIds = tok.encode(text)
     val dropped = if (textIds.isEmpty()) listOf("<empty>") else emptyList()
     val maxFrames = max(32, textIds.size * 12).coerceAtMost(MAX_FRAMES_CAP)
-    val rng = Random(42L)
+    val rng = Random(0L)
 
     val tStart = System.nanoTime()
     var ttfaMs = -1L
@@ -160,62 +182,93 @@ class PhononEnEngine(
     var step = 0
     var generatedFrames = 0
     var eosTriggered = false
-    var step0Log = ""
 
     while (generatedFrames < maxFrames && !eosTriggered && step < MAX_STEPS_CAP) {
       val isPrefill = step == 0
-      val stepInputIds: LongArray
-      val stepPromptData: FloatArray
-      val stepPromptFrames: Long
-
-      if (isPrefill) {
-        val total = promptFrames + textIds.size + 1
-        stepInputIds = LongArray(total)
-        for (i in 0 until promptFrames) stepInputIds[i] = config.audioPromptTokenId
-        for (i in textIds.indices) stepInputIds[promptFrames + i] = textIds[i]
-        stepInputIds[total - 1] = config.audioBosTokenId
-        stepPromptData = promptLatents
-        stepPromptFrames = promptFrames.toLong()
-      } else {
-        stepInputIds = LongArray(config.blockSize) { config.audioLatentTokenId }
-        stepPromptData = EMPTY_FLOATS
-        stepPromptFrames = 0L
-      }
-
-      val seqLen = stepInputIds.size.toLong()
-      val totalAttnLen = pastKvLen + seqLen
-      val attnMask = LongArray(totalAttnLen.toInt()) { 1L }
-      val posIds = LongArray(stepInputIds.size) { idx -> pastKvLen + idx.toLong() }
       val noiseData = buildNoiseBlock(config.blockSize * config.latentDim, rng)
 
       val inputs = LinkedHashMap<String, OnnxTensor>(18)
       var result: OrtSession.Result? = null
       try {
-        inputs["input_ids"] = OnnxTensor.createTensor(env, LongBuffer.wrap(stepInputIds), longArrayOf(1L, seqLen))
-        inputs["audio_prompt_latents"] = OnnxTensor.createTensor(
-          env,
-          FloatBuffer.wrap(stepPromptData),
-          longArrayOf(1L, stepPromptFrames, config.audioPromptDim.toLong()),
-        )
-        inputs["attention_mask"] = OnnxTensor.createTensor(env, LongBuffer.wrap(attnMask), longArrayOf(1L, totalAttnLen))
-        inputs["position_ids"] = OnnxTensor.createTensor(env, LongBuffer.wrap(posIds), longArrayOf(1L, seqLen))
-        inputs["past_key_values.audio_latents"] = OnnxTensor.createTensor(
-          env,
-          FloatBuffer.wrap(pastAudioLatents),
-          longArrayOf(1L, pastAudioFrames, config.latentDim.toLong()),
-        )
-        inputs["noise"] = OnnxTensor.createTensor(
-          env,
-          FloatBuffer.wrap(noiseData),
-          longArrayOf(1L, config.blockSize.toLong(), config.latentDim.toLong()),
-        )
-        for (layer in 0 until config.numHiddenLayers) {
-          val kvShape = longArrayOf(1L, config.numAttentionHeads.toLong(), pastKvLen, config.headDim.toLong())
-          inputs["past_key_values.$layer.key"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastKeys[layer]), kvShape)
-          inputs["past_key_values.$layer.value"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastValues[layer]), kvShape)
+        val chosenLayout: PrefillLayout?
+        val seqLenUsed: Long
+        val totalAttnLenUsed: Long
+        if (isPrefill) {
+          val attemptOrder = cachedPrefillLayout?.let { listOf(it) } ?: PrefillLayout.entries
+          var matchedLayout: PrefillLayout? = null
+          var matchedSeqLen = 0L
+          var matchedAttnLen = 0L
+          var lastPrefillErr: Throwable? = null
+          for (cand in attemptOrder) {
+            if (cand == PrefillLayout.TEXT_ONLY_NO_BOS_FULL_POS && textIds.isEmpty()) continue
+            val (stepIds, posIds, attnMask) = buildPrefillVectors(cand, promptFrames, textIds)
+            val stepSeqLen = stepIds.size.toLong()
+            val stepAttnLen = attnMask.size.toLong()
+            try {
+              populateStepInputs(
+                inputs = inputs,
+                env = env,
+                stepInputIds = stepIds,
+                posIds = posIds,
+                attnMask = attnMask,
+                stepPromptData = promptLatents,
+                stepPromptFrames = promptFrames.toLong(),
+                pastAudioLatents = pastAudioLatents,
+                pastAudioFrames = pastAudioFrames,
+                noiseData = noiseData,
+                pastKeys = pastKeys,
+                pastValues = pastValues,
+                pastKvLen = pastKvLen,
+              )
+              result = lm.run(inputs)
+              matchedLayout = cand
+              matchedSeqLen = stepSeqLen
+              matchedAttnLen = stepAttnLen
+              break
+            } catch (t: Throwable) {
+              lastPrefillErr = t
+              runCatching { result?.close() }
+              result = null
+              for (tensor in inputs.values) runCatching { tensor.close() }
+              inputs.clear()
+            }
+          }
+          if (matchedLayout == null || result == null) {
+            error(
+              "Phonon prefill failed across ${attemptOrder.size} layouts " +
+                "(P=$promptFrames, T_raw=${textIds.size}, $lmIoSummary): ${lastPrefillErr?.message}",
+            )
+          }
+          cachedPrefillLayout = matchedLayout
+          chosenLayout = matchedLayout
+          seqLenUsed = matchedSeqLen
+          totalAttnLenUsed = matchedAttnLen
+        } else {
+          val stepInputIds = LongArray(config.blockSize) { config.audioLatentTokenId }
+          val stepSeqLen = stepInputIds.size.toLong()
+          val totalAttnLen = pastKvLen + stepSeqLen
+          val attnMask = LongArray(totalAttnLen.toInt()) { 1L }
+          val posIds = LongArray(stepInputIds.size) { idx -> pastKvLen + idx.toLong() }
+          populateStepInputs(
+            inputs = inputs,
+            env = env,
+            stepInputIds = stepInputIds,
+            posIds = posIds,
+            attnMask = attnMask,
+            stepPromptData = EMPTY_FLOATS,
+            stepPromptFrames = 0L,
+            pastAudioLatents = pastAudioLatents,
+            pastAudioFrames = pastAudioFrames,
+            noiseData = noiseData,
+            pastKeys = pastKeys,
+            pastValues = pastValues,
+            pastKvLen = pastKvLen,
+          )
+          result = lm.run(inputs)
+          chosenLayout = cachedPrefillLayout
+          seqLenUsed = stepSeqLen
+          totalAttnLenUsed = totalAttnLen
         }
-
-        result = lm.run(inputs)
 
         val latTensor = result.get("audio_latents").orElse(null) as? OnnxTensor
           ?: error("Missing output audio_latents")
@@ -238,15 +291,21 @@ class PhononEnEngine(
           loggedFirstCall = true
           val eosMin = eosVals.minOrNull() ?: 0f
           val eosMax = eosVals.maxOrNull() ?: 0f
-          step0Log = buildString {
+          lastDiagnostics = buildString {
             append(tok.dumpHeader())
-            append("\nstep0: inIds=").append(seqLen)
+            append("\nlmIo: ").append(lmIoSummary)
+            append("\nstep0: layout=").append(chosenLayout?.name ?: "unknown")
+            append(" voice=").append(selectedVoice.fileName)
+            append(" temp=").append(temperature)
+            append(" P=").append(promptFrames)
+            append(" T=").append(textIds.size)
+            append(" inIds=").append(seqLenUsed)
+            append(" attn=").append(totalAttnLenUsed)
             append(" audio_latents=").append(latShape.contentToString())
             append(" present.audio_latents=").append(presAudioShape.contentToString())
             append(" present.0.key=").append(k0Shape.contentToString())
             append(String.format(Locale.ROOT, " eos=[%.2f..%.2f]", eosMin, eosMax))
           }
-          lastDiagnostics = step0Log
         }
 
         // Check EOS across emitted frames inside this block; keep frames up to & including EOS frame.
@@ -269,7 +328,7 @@ class PhononEnEngine(
 
         pastAudioLatents = newPresAudio
         pastAudioFrames = presAudioShape.getOrNull(1) ?: (pastAudioFrames + outFrames)
-        pastKvLen = k0Shape.getOrNull(2) ?: totalAttnLen
+        pastKvLen = k0Shape.getOrNull(2) ?: totalAttnLenUsed
 
         for (layer in 0 until config.numHiddenLayers) {
           val kT = result.get("present.$layer.key").orElse(null) as? OnnxTensor
@@ -344,6 +403,148 @@ class PhononEnEngine(
     }
   }
 
+  private fun buildPrefillVectors(
+    layout: PrefillLayout,
+    promptFrames: Int,
+    textIds: LongArray,
+  ): Triple<LongArray, LongArray, LongArray> {
+    val tFull = textIds.size + 1
+    val p = promptFrames.coerceAtLeast(0)
+    val inIds: LongArray
+    val posLen: Int
+    val posStart: Long
+    val maskLen: Int
+    when (layout) {
+      PrefillLayout.TEXT_IDS_FULL_POS_FULL_MASK -> {
+        inIds = LongArray(tFull) { i -> if (i < textIds.size) textIds[i] else config.audioBosTokenId }
+        posLen = p + tFull
+        posStart = 0L
+        maskLen = p + tFull
+      }
+      PrefillLayout.TEXT_ONLY_NO_BOS_FULL_POS -> {
+        inIds = textIds
+        posLen = p + textIds.size
+        posStart = 0L
+        maskLen = p + textIds.size
+      }
+      PrefillLayout.PROMPT1_TEXT_FULL_POS -> {
+        inIds = LongArray(tFull + 1) { i ->
+          when (i) {
+            0 -> config.audioPromptTokenId
+            tFull -> config.audioBosTokenId
+            else -> textIds[i - 1]
+          }
+        }
+        posLen = p + tFull
+        posStart = 0L
+        maskLen = p + tFull
+      }
+      PrefillLayout.PROMPT1_TEXT_P1T_POS -> {
+        inIds = LongArray(tFull + 1) { i ->
+          when (i) {
+            0 -> config.audioPromptTokenId
+            tFull -> config.audioBosTokenId
+            else -> textIds[i - 1]
+          }
+        }
+        posLen = p + tFull + 1
+        posStart = 0L
+        maskLen = p + tFull + 1
+      }
+      PrefillLayout.TEXT_IDS_TEXT_POS_FULL_MASK -> {
+        inIds = LongArray(tFull) { i -> if (i < textIds.size) textIds[i] else config.audioBosTokenId }
+        posLen = tFull
+        posStart = p.toLong()
+        maskLen = p + tFull
+      }
+      PrefillLayout.TEXT_IDS_TEXT_POS_TEXT_MASK -> {
+        inIds = LongArray(tFull) { i -> if (i < textIds.size) textIds[i] else config.audioBosTokenId }
+        posLen = tFull
+        posStart = 0L
+        maskLen = tFull
+      }
+      PrefillLayout.FULL_IDS_FULL_POS -> {
+        inIds = LongArray(p + tFull) { i ->
+          when {
+            i < p -> config.audioPromptTokenId
+            i - p < textIds.size -> textIds[i - p]
+            else -> config.audioBosTokenId
+          }
+        }
+        posLen = p + tFull
+        posStart = 0L
+        maskLen = p + tFull
+      }
+      PrefillLayout.FULL_IDS_P_PLUS_FULL -> {
+        inIds = LongArray(p + tFull) { i ->
+          when {
+            i < p -> config.audioPromptTokenId
+            i - p < textIds.size -> textIds[i - p]
+            else -> config.audioBosTokenId
+          }
+        }
+        posLen = p + p + tFull
+        posStart = 0L
+        maskLen = p + p + tFull
+      }
+    }
+    val posIds = LongArray(posLen) { i -> posStart + i.toLong() }
+    val attnMask = LongArray(maskLen) { 1L }
+    return Triple(inIds, posIds, attnMask)
+  }
+
+  private fun populateStepInputs(
+    inputs: MutableMap<String, OnnxTensor>,
+    env: OrtEnvironment,
+    stepInputIds: LongArray,
+    posIds: LongArray,
+    attnMask: LongArray,
+    stepPromptData: FloatArray,
+    stepPromptFrames: Long,
+    pastAudioLatents: FloatArray,
+    pastAudioFrames: Long,
+    noiseData: FloatArray,
+    pastKeys: Array<FloatArray>,
+    pastValues: Array<FloatArray>,
+    pastKvLen: Long,
+  ) {
+    inputs["input_ids"] = OnnxTensor.createTensor(
+      env,
+      LongBuffer.wrap(stepInputIds),
+      longArrayOf(1L, stepInputIds.size.toLong()),
+    )
+    inputs["audio_prompt_latents"] = OnnxTensor.createTensor(
+      env,
+      FloatBuffer.wrap(stepPromptData),
+      longArrayOf(1L, stepPromptFrames, config.audioPromptDim.toLong()),
+    )
+    inputs["attention_mask"] = OnnxTensor.createTensor(
+      env,
+      LongBuffer.wrap(attnMask),
+      longArrayOf(1L, attnMask.size.toLong()),
+    )
+    inputs["position_ids"] = OnnxTensor.createTensor(
+      env,
+      LongBuffer.wrap(posIds),
+      longArrayOf(1L, posIds.size.toLong()),
+    )
+    inputs["past_key_values.audio_latents"] = OnnxTensor.createTensor(
+      env,
+      FloatBuffer.wrap(pastAudioLatents),
+      longArrayOf(1L, pastAudioFrames, config.latentDim.toLong()),
+    )
+    inputs["noise"] = OnnxTensor.createTensor(
+      env,
+      FloatBuffer.wrap(noiseData),
+      longArrayOf(1L, config.blockSize.toLong(), config.latentDim.toLong()),
+    )
+    for (layer in 0 until config.numHiddenLayers) {
+      val kvShape = longArrayOf(1L, config.numAttentionHeads.toLong(), pastKvLen, config.headDim.toLong())
+      inputs["past_key_values.$layer.key"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastKeys[layer]), kvShape)
+      inputs["past_key_values.$layer.value"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(pastValues[layer]), kvShape)
+    }
+  }
+
   override fun close() {
     runCatching { lmSession?.close() }
     runCatching { mimiSession?.close() }
@@ -353,11 +554,13 @@ class PhononEnEngine(
     baseDir = null
     envRef = null
     availableVoices = emptyList()
+    cachedPrefillLayout = null
+    lmIoSummary = ""
   }
 
   private fun buildNoiseBlock(size: Int, rng: Random): FloatArray {
-    if (!useGaussianNoise) return FloatArray(size)
-    val scale = sqrt(0.3f)
+    if (temperature <= 0f) return FloatArray(size)
+    val scale = sqrt(temperature)
     return FloatArray(size) { (rng.nextGaussian().toFloat() * scale) }
   }
 
@@ -379,6 +582,7 @@ class PhononEnEngine(
   }
 
   companion object {
+    const val DEFAULT_TEMPERATURE = 0.3f
     private const val MAX_FRAMES_CAP = 375 // 30s @ 12.5 Hz
     private const val MAX_STEPS_CAP = 96
     private val EMPTY_FLOATS = FloatArray(0)

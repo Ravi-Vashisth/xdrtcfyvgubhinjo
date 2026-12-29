@@ -41,6 +41,7 @@ class MithiEdgeEngine(
   private val context: Context,
   private val unpackedDir: File,
   private val writerTemp: Float = DEFAULT_WRITER_TEMP,
+  private val writerTopP: Float = DEFAULT_WRITER_TOP_P,
 ) : BakeoffEngine {
   override val id: String = "mithi_edge"
   override val sampleRateHz: Int = SAMPLE_RATE_HZ
@@ -61,9 +62,14 @@ class MithiEdgeEngine(
   private var voices: Map<String, FloatArray> = emptyMap()
   private var voiceIndices: Map<String, Long> = emptyMap()
   private var writerLangIndices: Map<String, Long> = DEFAULT_WRITER_LANGS
+  private var kvPastKShapeTemplate: LongArray = longArrayOf(3L, 1L, 4L, -1L, 64L)
+  private var kvSeqAxis: Int = 3
+  private var kvIoDesc: String = ""
 
   @Volatile var lastDiagnostics: String = ""
     private set
+
+  override fun diagnosticsSummary(): String = lastDiagnostics
 
   override suspend fun load(dir: File): Result<String> = withContext(Dispatchers.IO) {
     close()
@@ -106,6 +112,7 @@ class MithiEdgeEngine(
 
       val env = OrtEnvironment.getEnvironment()
       val threads = KokoroOrtEngine.recommendedThreadsForCores(Runtime.getRuntime().availableProcessors())
+      val enableArena = hasHighRamForArena(context)
 
       var sBert: OrtSession? = null
       var sReader: OrtSession? = null
@@ -114,16 +121,23 @@ class MithiEdgeEngine(
       var sStep: OrtSession? = null
       var sDec: OrtSession? = null
       try {
-        sBert = createSession(env, bertFile, threads)
-        sReader = createSession(env, readerFile, threads)
-        sMem = createSession(env, memFile, threads)
-        sKv = createSession(env, kvFile, threads)
-        sStep = createSession(env, stepFile, threads)
-        sDec = createSession(env, decFile, threads)
+        sBert = createSession(env, bertFile, threads, enableArena)
+        sReader = createSession(env, readerFile, threads, enableArena)
+        sMem = createSession(env, memFile, threads, enableArena)
+        sKv = createSession(env, kvFile, threads, enableArena)
+        sStep = createSession(env, stepFile, threads, enableArena)
+        sDec = createSession(env, decFile, threads, enableArena)
       } catch (t: Throwable) {
         listOf(sDec, sStep, sKv, sMem, sReader, sBert).forEach { s -> runCatching { s?.close() } }
         throw t
       }
+
+      val pastKShapeRaw = (sKv.inputInfo["past_k"]?.info as? TensorInfo)?.shape
+        ?: longArrayOf(3L, 1L, 4L, -1L, 64L)
+      val detectedSeqAxis = pastKShapeRaw.indexOfFirst { it < 0L }
+        .takeIf { it >= 0 }
+        ?: (pastKShapeRaw.size - 2).coerceAtLeast(0)
+      val kvDesc = "past_k=${pastKShapeRaw.contentToString()} seqAx=$detectedSeqAxis stepOuts=${sStep.outputNames.joinToString(",")}"
 
       envRef = env
       bertSession = sBert
@@ -141,9 +155,12 @@ class MithiEdgeEngine(
       voices = loadedVoices
       voiceIndices = spkMap
       writerLangIndices = langMap
+      kvPastKShapeTemplate = pastKShapeRaw
+      kvSeqAxis = detectedSeqAxis
+      kvIoDesc = kvDesc
 
       val spStatus = if (loadedSp != null && loadedOld2New != null) "sp=OK" else "sp=FALLBACK_ZERO"
-      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t temp=$writerTemp"
+      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t arena=$enableArena temp=$writerTemp topP=$writerTopP $kvDesc"
       "Loaded Mithi v1-edge (${loadedVoices.size} voices, ${threads}t, $spStatus)"
     }
   }
@@ -172,6 +189,7 @@ class MithiEdgeEngine(
     val allDropped = linkedSetOf<String>()
 
     var usedKvCache = true
+    var kvFailureReason = ""
     var hasWordUsed = false
     var totalWords = 0
     var totalGroups = 0
@@ -211,7 +229,7 @@ class MithiEdgeEngine(
 
       val hEnc = runReader(env, enc.encIds, wordVec, hasWord, spkId, langId)
       val (memK, memV, memShape) = runWriterMem(env, hEnc, ne)
-      val rng = Random(42L + chunkIdx.toLong())
+      val rng = Random(0L + chunkIdx.toLong())
 
       val ar = runWriterLoop(
         env = env,
@@ -224,7 +242,10 @@ class MithiEdgeEngine(
         pauseIds = fe.pauseIds,
         rng = rng,
       )
-      if (!ar.usedKv) usedKvCache = false
+      if (!ar.usedKv) {
+        usedKvCache = false
+        if (ar.kvErr.isNotBlank()) kvFailureReason = ar.kvErr
+      }
       totalBreaths += ar.breathsInserted
 
       val pcm = decodeProsodyAndAudio(
@@ -262,14 +283,16 @@ class MithiEdgeEngine(
     val droppedList = allDropped.toList()
     lastDiagnostics = String.format(
       Locale.ROOT,
-      "mithi[%s lang=%s temp=%.2f] kv=%b hasWord=%b words=%d/%d breaths=%d T=%d F=%d dropped=%d[%s] pcm=%.4f..%.4f",
+      "mithi[%s lang=%s temp=%.2f topP=%.2f] kv=%b%s hasWord=%b words=%d/%d breaths=%d T=%d F=%d dropped=%d[%s] pcm=%.4f..%.4f",
       voiceKey,
       autoLangKey,
       writerTemp,
+      writerTopP,
       usedKvCache,
+      if (kvFailureReason.isNotBlank()) "(${kvFailureReason.take(64)})" else "",
       hasWordUsed,
-      totalWords,
       totalGroups,
+      totalWords,
       totalBreaths,
       totalT,
       totalF,
@@ -309,7 +332,7 @@ class MithiEdgeEngine(
     val bert = bertSession
     val sp = sentencePiece
     val map = old2new
-    if (bert == null || sp == null || map == null || enc.nGroups <= 0 || enc.nGroups != enc.words.size) {
+    if (bert == null || sp == null || map == null || enc.nGroups <= 0 || enc.words.isEmpty()) {
       return FloatArray(ne * BERT_DIM) to BooleanArray(ne)
     }
 
@@ -430,6 +453,7 @@ class MithiEdgeEngine(
     val codes: List<IntArray>,
     val breathsInserted: Int,
     val usedKv: Boolean,
+    val kvErr: String = "",
   )
 
   private fun runWriterLoop(
@@ -461,8 +485,9 @@ class MithiEdgeEngine(
     var pastLen = 0L
     var step = 0
     var useKv = true
+    var kvErrMsg = ""
 
-    // Track full sequence history for writer_step fallback if KV cache rejects 0-dim past_k.
+    // Track sequence history so writer_step fallback can take over seamlessly if needed.
     val histH = mutableListOf<FloatArray>()
 
     var memKT: OnnxTensor? = null
@@ -475,6 +500,7 @@ class MithiEdgeEngine(
         val (tok, origIdx) = queue.removeFirst()
         val hrow = FloatArray(H_DIM)
         System.arraycopy(hEnc, origIdx * H_DIM, hrow, 0, H_DIM)
+        histH += hrow
         val isFirst = if (step == 0) 1f else 0f
 
         val hOut: FloatArray = if (useKv) {
@@ -501,22 +527,28 @@ class MithiEdgeEngine(
             pastV = newV
             pastLen = newLen
             hStep
-          } else if (step == 0) {
-            useKv = false
-            histH += hrow
-            runWriterStepFallback(env, decIds + tok, histH, codes, memKT, memVT)
           } else {
-            throw kvResult.exceptionOrNull()!!
+            val err = kvResult.exceptionOrNull()
+            kvErrMsg = "step$step: ${err?.message ?: err?.javaClass?.simpleName ?: "kv error"}"
+            val fallback = runWriterStepFallback(env, decIds + tok, histH, codes, memKT, memVT)
+            if (step == 0 && fallback.presentK != null && fallback.presentV != null) {
+              pastK = fallback.presentK
+              pastV = fallback.presentV
+              pastLen = fallback.nextLen
+            } else {
+              useKv = false
+            }
+            fallback.h
           }
         } else {
-          histH += hrow
-          runWriterStepFallback(env, decIds + tok, histH, codes, memKT, memVT)
+          runWriterStepFallback(env, decIds + tok, histH, codes, memKT, memVT).h
         }
 
         val allowBreath = tok in pauseIds && tok != MithiFrontend.BREATH_ID && queue.isNotEmpty() && nBreath < MAX_BREATHS
         val row = depth.sampleRow(
           h = hOut,
           writerTemp = writerTemp,
+          writerTopP = writerTopP,
           prevP5 = prevP5,
           prevE3 = prevE3,
           allowBreath = allowBreath,
@@ -544,6 +576,7 @@ class MithiEdgeEngine(
       codes = codes,
       breathsInserted = nBreath,
       usedKv = useKv,
+      kvErr = kvErrMsg,
     )
   }
 
@@ -553,6 +586,22 @@ class MithiEdgeEngine(
     val presentV: FloatArray,
     val nextLen: Long,
   )
+
+  private class StepFallbackOutput(
+    val h: FloatArray,
+    val presentK: FloatArray? = null,
+    val presentV: FloatArray? = null,
+    val nextLen: Long = 1L,
+  )
+
+  private fun buildPastKvShape(pastLen: Long): LongArray =
+    LongArray(kvPastKShapeTemplate.size) { idx ->
+      when {
+        idx == kvSeqAxis -> pastLen
+        kvPastKShapeTemplate[idx] > 0L -> kvPastKShapeTemplate[idx]
+        else -> 1L
+      }
+    }
 
   private fun runWriterKvStep(
     env: OrtEnvironment,
@@ -574,7 +623,7 @@ class MithiEdgeEngine(
     return try {
       val hShape = if (hrowRank == 3) longArrayOf(1L, 1L, H_DIM.toLong()) else longArrayOf(1L, H_DIM.toLong())
       val fShape = if (firstRank == 2) longArrayOf(1L, 1L) else longArrayOf(1L)
-      val pkShape = longArrayOf(3L, 1L, 4L, pastLen, 64L)
+      val pkShape = buildPastKvShape(pastLen)
       inputs["hrow"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(hrow), hShape)
       inputs["dec_id"] = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(tok)), longArrayOf(1L, 1L))
       inputs["prev"] = OnnxTensor.createTensor(env, LongBuffer.wrap(prevRow), longArrayOf(1L, 13L))
@@ -590,7 +639,7 @@ class MithiEdgeEngine(
       val hT = res.get("h").orElse(null) as? OnnxTensor ?: res.get(0) as OnnxTensor
       val pkOut = res.get("present_k").orElse(null) as? OnnxTensor ?: res.get(1) as OnnxTensor
       val pvOut = res.get("present_v").orElse(null) as? OnnxTensor ?: res.get(2) as OnnxTensor
-      val nextLen = pkOut.info.shape.getOrNull(3) ?: (pastLen + 1L)
+      val nextLen = pkOut.info.shape.getOrNull(kvSeqAxis) ?: (pastLen + 1L)
       KvStepOutput(
         h = readFloatTensor(hT),
         presentK = readFloatTensor(pkOut),
@@ -610,7 +659,7 @@ class MithiEdgeEngine(
     prevCodes: List<IntArray>,
     memKT: OnnxTensor,
     memVT: OnnxTensor,
-  ): FloatArray {
+  ): StepFallbackOutput {
     val stepSess = checkNotNull(writerStepSession) { "writer_step.onnx unavailable for fallback" }
     val sLen = seqDecIds.size
     val hFlat = FloatArray(sLen * H_DIM)
@@ -647,7 +696,9 @@ class MithiEdgeEngine(
       }
       if ("first" in names) {
         val f = if (sLen == 1) 1f else 0f
-        inputs["first"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(f)), longArrayOf(1L))
+        val fRank = (stepSess.inputInfo["first"]?.info as? TensorInfo)?.shape?.size ?: 1
+        val fShape = if (fRank == 2) longArrayOf(1L, 1L) else longArrayOf(1L)
+        inputs["first"] = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(f)), fShape)
       }
       runMap.putAll(inputs)
       if ("mem_k" in names) runMap["mem_k"] = memKT
@@ -656,7 +707,20 @@ class MithiEdgeEngine(
       res = stepSess.run(runMap)
       val outT = res.get("h").orElse(null) as? OnnxTensor ?: res.get(0) as OnnxTensor
       val full = readFloatTensor(outT)
-      if (full.size > H_DIM) full.copyOfRange(full.size - H_DIM, full.size) else full
+      val hStep = if (full.size > H_DIM) full.copyOfRange(full.size - H_DIM, full.size) else full
+      val pkT = res.get("present_k").orElse(null) as? OnnxTensor
+      val pvT = res.get("present_v").orElse(null) as? OnnxTensor
+      if (pkT != null && pvT != null) {
+        val nextLen = pkT.info.shape.getOrNull(kvSeqAxis) ?: sLen.toLong()
+        StepFallbackOutput(
+          h = hStep,
+          presentK = readFloatTensor(pkT),
+          presentV = readFloatTensor(pvT),
+          nextLen = nextLen,
+        )
+      } else {
+        StepFallbackOutput(h = hStep)
+      }
     } finally {
       runCatching { res?.close() }
       inputs.values.forEach { runCatching { it.close() } }
@@ -736,14 +800,26 @@ class MithiEdgeEngine(
     }
   }
 
-  private fun createSession(env: OrtEnvironment, modelFile: File, threads: Int): OrtSession =
+  private fun createSession(
+    env: OrtEnvironment,
+    modelFile: File,
+    threads: Int,
+    enableArena: Boolean,
+  ): OrtSession =
     OrtSession.SessionOptions().use { opts ->
       opts.setIntraOpNumThreads(threads)
       opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-      opts.setCPUArenaAllocator(false)
-      opts.setMemoryPatternOptimization(false)
+      opts.setCPUArenaAllocator(enableArena)
+      opts.setMemoryPatternOptimization(enableArena)
       env.createSession(modelFile.absolutePath, opts)
     }
+
+  private fun hasHighRamForArena(ctx: Context): Boolean = runCatching {
+    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
+    val mi = android.app.ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mi)
+    mi.totalMem >= 3_500L * 1024L * 1024L
+  }.getOrDefault(false)
 
   private fun resolveOnnxFile(srcDir: File, cacheDir: File, name: String): File {
     val unpacked = File(cacheDir, name)
@@ -818,6 +894,7 @@ class MithiEdgeEngine(
   companion object {
     const val SAMPLE_RATE_HZ = 24_000
     const val DEFAULT_WRITER_TEMP = 0.7f
+    const val DEFAULT_WRITER_TOP_P = 1.0f
     private const val BERT_DIM = 768
     private const val H_DIM = 256
     private const val STYLE_DIM = 128

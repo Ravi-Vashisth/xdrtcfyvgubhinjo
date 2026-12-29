@@ -82,6 +82,8 @@ class IndicTinyHindiEngine(
   @Volatile var lastDiagnostics: String = ""
     private set
 
+  override fun diagnosticsSummary(): String = lastDiagnostics
+
   override suspend fun load(dir: File): Result<String> = withContext(Dispatchers.IO) {
     close()
     runCatching {
@@ -205,7 +207,7 @@ class IndicTinyHindiEngine(
         fPad = fPad,
         nTimesteps = config.nTimesteps.coerceAtLeast(1),
         temperature = effectiveTemp,
-        seed = 42L + segIdx.toLong(),
+        seed = 0L + segIdx.toLong(),
       )
 
       // Slice to F_valid, verify finiteness, and denormalize mel: mel = z * std + mean.
@@ -257,9 +259,12 @@ class IndicTinyHindiEngine(
     }
 
     val combined = concatWithPause(audioChunks, pauseSamples)
+    val scaled = normalizeVocoderPeakIfHot(combined)
+    val samples = scaled.samples
+
     var pcmMin = Float.POSITIVE_INFINITY
     var pcmMax = Float.NEGATIVE_INFINITY
-    for (s in combined) {
+    for (s in samples) {
       if (s.isFinite()) {
         if (s < pcmMin) pcmMin = s
         if (s > pcmMax) pcmMax = s
@@ -273,7 +278,7 @@ class IndicTinyHindiEngine(
     val droppedList = allDropped.toList()
     lastDiagnostics = String.format(
       Locale.ROOT,
-      "indic[%s temp=%.3f segs=%d] tok=%d F_valid=%d dropped=%d[%s] | mel=%.2f..%.2f -> %.2f..%.2f | stftR=%.2f..%.2f stftI=%.2f..%.2f | pcm=%.4f..%.4f",
+      "indic[%s temp=%.3f segs=%d] tok=%d F_valid=%d dropped=%d[%s] | mel=%.2f..%.2f -> %.2f..%.2f | stftR=%.2f..%.2f stftI=%.2f..%.2f | rawPeak=%.4f scale=%.4f pcm=%.4f..%.4f",
       resolvedVoiceKey,
       effectiveTemp,
       audioChunks.size,
@@ -289,13 +294,15 @@ class IndicTinyHindiEngine(
       if (stftRealMax.isFinite()) stftRealMax else 0f,
       if (stftImagMin.isFinite()) stftImagMin else 0f,
       if (stftImagMax.isFinite()) stftImagMax else 0f,
+      scaled.rawPeak,
+      scaled.appliedGain,
       pcmMin,
       pcmMax,
     )
 
     val totalMs = (System.nanoTime() - tStart) / 1_000_000L
     BakeoffAudio(
-      samples = combined,
+      samples = samples,
       voice = resolvedVoiceKey,
       ttfaMs = if (ttfaMs >= 0L) ttfaMs else totalMs,
       droppedTokens = droppedList,
@@ -548,10 +555,109 @@ class IndicTinyHindiEngine(
 
   companion object {
     private const val MAX_FRAMES_PER_SEGMENT = 3000 // ~32s @ 93.75 fps
+    private const val VOCODER_PEAK_CEILING = 0.98f
+    private const val VOCODER_PEAK_TARGET = 0.95f
     private val HINDI_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     private val SENTENCE_SPLIT_REGEX = Regex("(?<=[।॥?!])\\s+|(?<!\\d)(?<![A-Z])\\.(?=\\s|$)")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
-    private val NEEDS_NORMALIZE_REGEX = Regex("[0-9₹\$€£%°/=+×÷±≤≥≠≈]|\\b(?:Dr|Mr|Mrs|Ms|Prof|St|Sr|Jr|FY|Rs)\\.")
+    private val MULTI_COMMA_REGEX = Regex(",\\s*,+")
+    private val COMMA_BEFORE_END_PUNCT_REGEX = Regex(",\\s*([.?!।])")
+    private val INTRA_WORD_HYPHEN_REGEX = Regex("(?<=[\\p{L}\\p{N}])[-–](?=[\\p{L}\\p{N}])")
+    private val LATIN_WORD_REGEX = Regex("[A-Za-z]+(?:['’][A-Za-z]+)?")
+    private val LETTER_BY_LETTER_DEVA = mapOf(
+      'A' to "ए", 'B' to "बी", 'C' to "सी", 'D' to "डी", 'E' to "ई", 'F' to "एफ़",
+      'G' to "जी", 'H' to "एच", 'I' to "आई", 'J' to "जे", 'K' to "के", 'L' to "एल",
+      'M' to "एम", 'N' to "एन", 'O' to "ओ", 'P' to "पी", 'Q' to "क्यू", 'R' to "आर",
+      'S' to "एस", 'T' to "टी", 'U' to "यू", 'V' to "वी", 'W' to "डब्ल्यू", 'X' to "एक्स",
+      'Y' to "वाई", 'Z' to "ज़ेड",
+    )
+    private val HINGLISH_ACRONYM_MAP = mapOf(
+      "RBI" to "आर बी आई", "GST" to "जी एस टी", "UPI" to "यू पी आई", "KYC" to "के वाई सी",
+      "OTP" to "ओ टी पी", "PDF" to "पी डी एफ़", "PDFS" to "पी डी एफ़्स", "PPT" to "पी पी टी",
+      "FY" to "एफ़ वाई", "YOY" to "वाई ओ वाई", "QOQ" to "क्यू ओ क्यू", "MOM" to "एम ओ एम",
+      "NRI" to "एन आर आई", "NRIS" to "एन आर आइज़", "ATM" to "ए टी एम", "ATMS" to "ए टी एम्स",
+      "CEO" to "सी ई ओ", "CEOS" to "सी ई ओज़", "GDP" to "जी डी पी", "EMI" to "ई एम आई",
+      "EBITDA" to "इबिटडा", "CAGR" to "सी ए जी आर", "SEBI" to "सेबी", "ISRO" to "इसरो",
+      "NITI" to "नीति", "BRICS" to "ब्रिक्स", "NASA" to "नासा", "NATO" to "नेटो",
+      "UNESCO" to "यूनेस्को", "UNICEF" to "यूनिसेफ़", "AI" to "ए आई", "GB" to "जी बी",
+      "MB" to "एम बी", "KB" to "के बी", "TB" to "टी बी", "AM" to "ए एम", "PM" to "पी एम",
+      "IQ" to "आई क्यू", "IT" to "आई टी", "HR" to "एच आर", "URL" to "यू आर एल",
+      "TV" to "टी वी", "OK" to "ओके", "USA" to "यू एस ए", "UK" to "यू के",
+    )
+    private val HINGLISH_WORD_MAP = mapOf(
+      "zoom" to "ज़ूम", "meeting" to "मीटिंग", "revenue" to "रेवेन्यू", "profit" to "प्रॉफ़िट",
+      "client" to "क्लाइंट", "call" to "कॉल", "report" to "रिपोर्ट", "deck" to "डेक",
+      "budget" to "बजट", "marketing" to "मार्केटिंग", "cloud" to "क्लाउड", "backup" to "बैकअप",
+      "wait" to "वेट", "bhai" to "भाई", "rohan" to "रोहन", "priya" to "प्रिया",
+      "laughed" to "लाफ़्ड", "tension" to "टेंशन", "speed" to "स्पीड", "upload" to "अपलोड",
+      "new" to "न्यू", "rules" to "रूल्स", "check" to "चेक", "corporate" to "कॉर्पोरेट",
+      "accounts" to "अकाउंट्स", "account" to "अकाउंट", "key" to "की", "points" to "पॉइंट्स",
+      "point" to "पॉइंट", "revise" to "रिवाइज़", "laxmikanth" to "लक्ष्मीकांत",
+      "science" to "साइंस", "quick" to "क्विक", "exam" to "एग्ज़ाम", "he" to "ही",
+      "paid" to "पेड", "for" to "फ़ॉर", "of" to "ऑफ़", "milk" to "मिल्क",
+      "while" to "व्हाइल", "in" to "इन", "reserve" to "रिज़र्व", "remained" to "रिमेंड",
+      "evening" to "ईवनिंग", "mock" to "मॉक", "test" to "टेस्ट", "review" to "रिव्यू",
+      "custom" to "कस्टम", "word" to "वर्ड", "words" to "वर्ड्स", "keep" to "कीप",
+      "going" to "गोइंग", "all" to "ऑल", "the" to "द", "best" to "बेस्ट",
+      "approximately" to "अप्रॉक्सिमेटली", "year" to "ईयर", "years" to "ईयर्स",
+      "over" to "ओवर", "basis" to "बेसिस", "quarter" to "क्वार्टर", "financial" to "फ़ाइनेंशियल",
+      "section" to "सेक्शन", "article" to "आर्टिकल", "figure" to "फ़िगर", "figures" to "फ़िगर्स",
+      "example" to "एग्ज़ाम्पल", "reference" to "रेफ़रेंस", "per" to "पर", "annum" to "एनम",
+      "and" to "एंड", "or" to "ऑर", "to" to "टू", "from" to "फ़्रॉम", "with" to "विद",
+      "is" to "इज़", "are" to "आर", "was" to "वॉज़", "were" to "वर", "a" to "अ",
+      "an" to "एन", "on" to "ऑन", "at" to "एट", "by" to "बाई", "this" to "दिस",
+      "that" to "दैट", "not" to "नॉट", "no" to "नो", "yes" to "यस", "sir" to "सर",
+      "team" to "टीम", "office" to "ऑफ़िस", "email" to "ईमेल", "app" to "ऐप",
+      "phone" to "फ़ोन", "bank" to "बैंक", "card" to "कार्ड", "link" to "लिंक",
+      "data" to "डेटा", "file" to "फ़ाइल", "page" to "पेज", "pages" to "पेजेज़",
+      "chapter" to "चैप्टर", "volume" to "वॉल्यूम", "versus" to "वर्सेस",
+      "percent" to "परसेंट", "percentage" to "परसेंटेज", "plus" to "प्लस", "minus" to "माइनस",
+      "zero" to "ज़ीरो", "one" to "वन", "two" to "टू", "three" to "थ्री", "four" to "फ़ोर",
+      "five" to "फ़ाइव", "six" to "सिक्स", "seven" to "सेवन", "eight" to "एट", "nine" to "नाइन",
+      "ten" to "टेन", "eleven" to "इलेवन", "twelve" to "ट्वेल्व", "fifteen" to "फ़िफ़्टीन",
+      "twenty" to "ट्वेंटी", "thirty" to "थर्टी", "forty" to "फ़ॉर्टी", "fifty" to "फ़िफ़्टी",
+      "hundred" to "हंड्रेड", "thousand" to "थाउज़ंड", "lakh" to "लाख", "crore" to "करोड़",
+      "million" to "मिलियन", "billion" to "बिलियन",
+      "gigabyte" to "गीगाबाइट", "gigabytes" to "गीगाबाइट्स",
+      "megabyte" to "मेगाबाइट", "megabytes" to "मेगाबाइट्स",
+      "kilobyte" to "किलोबाइट", "kilobytes" to "किलोबाइट्स",
+      "kilometer" to "किलोमीटर", "kilometers" to "किलोमीटर्स",
+      "millimeter" to "मिलीमीटर", "millimeters" to "मिलीमीटर्स",
+      "milliliter" to "मिलीलीटर", "milliliters" to "मिलीलीटर्स",
+      "liter" to "लीटर", "liters" to "लीटर्स", "hour" to "आवर", "hours" to "आवर्स",
+      "minute" to "मिनट", "minutes" to "मिनट्स", "second" to "सेकंड", "seconds" to "सेकंड्स",
+      "degree" to "डिग्री", "degrees" to "डिग्रीज़", "celsius" to "सेल्सियस", "fahrenheit" to "फ़ारेनहाइट",
+      "rupee" to "रुपया", "rupees" to "रुपये", "dollar" to "डॉलर", "dollars" to "डॉलर्स",
+    )
+
+    internal data class PeakScaleResult(
+      val samples: FloatArray,
+      val rawPeak: Float,
+      val appliedGain: Float,
+    )
+
+    /**
+     * Vocos `vocoder.onnx` can emit raw STFT reconstructions above ±1.0 (`6.0–9.2x`).
+     * Attenuate linearly instead of clipping so WAV output preserves headroom and zero clipped samples.
+     */
+    internal fun normalizeVocoderPeakIfHot(combined: FloatArray): PeakScaleResult {
+      var rawPeak = 0f
+      for (s in combined) {
+        if (s.isFinite()) {
+          val a = kotlin.math.abs(s)
+          if (a > rawPeak) rawPeak = a
+        }
+      }
+      if (rawPeak <= VOCODER_PEAK_CEILING || rawPeak <= 0f) {
+        return PeakScaleResult(combined, rawPeak, 1.0f)
+      }
+      val gain = VOCODER_PEAK_TARGET / rawPeak
+      val out = FloatArray(combined.size) { i ->
+        val s = combined[i]
+        if (s.isFinite()) s * gain else 0f
+      }
+      return PeakScaleResult(out, rawPeak, gain)
+    }
 
     fun parseConfig(cfgFile: File, manifestFile: File? = null): IndicTinyConfig {
       val root = JSONObject(cfgFile.readText(Charsets.UTF_8))
@@ -685,29 +791,144 @@ class IndicTinyHindiEngine(
     internal fun preprocessHindiText(raw: String): String {
       val trimmed = raw.trim()
       if (trimmed.isEmpty()) return ""
-      val normalized = if (NEEDS_NORMALIZE_REGEX.containsMatchIn(trimmed)) {
-        SpokenTextNormalizer.stripLeadingListHyphens(
-          SpokenTextNormalizer.normalize(
-            rawText = trimmed,
-            locale = HINDI_LOCALE,
-            preserveQuotes = false,
-          ),
-        )
-      } else {
-        trimmed
-      }
-      return Normalizer.normalize(normalized, Normalizer.Form.NFC)
+      val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
+        SpokenTextNormalizer.normalize(
+          rawText = trimmed,
+          locale = HINDI_LOCALE,
+          preserveQuotes = false,
+        ),
+      )
+      val transliterated = transliterateLatinToDevanagari(normalized)
+      return Normalizer.normalize(transliterated, Normalizer.Form.NFC)
         .replace('\u00A0', ' ')
         .replace('’', '\'')
         .replace('‘', '\'')
         .replace('“', '"')
         .replace('”', '"')
-        .replace('–', '-')
-        .replace('—', '-')
+        .replace("—", ", ")
+        .replace("–", ", ")
+        .replace(';', ',')
+        .replace(':', ',')
+        .replace('(', ',')
+        .replace(')', ',')
+        .replace("\"", "")
+        .replace("'", "")
+        .replace("[", "")
+        .replace("]", "")
         .replace('॥', '।')
-        .replace("…", "...")
+        .replace("…", ".")
+        .replace(INTRA_WORD_HYPHEN_REGEX, " ")
+        .replace("-", ", ")
+        .replace(MULTI_COMMA_REGEX, ",")
+        .replace(COMMA_BEFORE_END_PUNCT_REGEX, "$1")
         .replace(MULTI_SPACE_REGEX, " ")
         .trim()
+        .trim(',')
+        .trim()
+    }
+
+    internal fun transliterateLatinToDevanagari(input: String): String {
+      if (input.none { it in 'A'..'Z' || it in 'a'..'z' }) return input
+      return LATIN_WORD_REGEX.replace(input) { m ->
+        transliterateSingleLatinToken(m.value)
+      }
+    }
+
+    private fun transliterateSingleLatinToken(raw: String): String {
+      val possessive = raw.endsWith("'s", ignoreCase = true) || raw.endsWith("’s", ignoreCase = true)
+      val base = if (possessive) raw.dropLast(2) else raw
+      if (base.isEmpty()) return raw
+
+      val upper = base.uppercase(Locale.ROOT)
+      val lower = base.lowercase(Locale.ROOT)
+      val mapped = HINGLISH_ACRONYM_MAP[upper]
+        ?: HINGLISH_WORD_MAP[lower]
+        ?: if (base.length in 2..5 && base.all { it in 'A'..'Z' } && upper != "ZOOM") {
+          base.mapNotNull { LETTER_BY_LETTER_DEVA[it] }.joinToString(" ")
+        } else {
+          convertLatinWordPhoneticToDevanagari(lower)
+        }
+      return if (possessive) "${mapped}्स" else mapped
+    }
+
+    private fun convertLatinWordPhoneticToDevanagari(word: String): String {
+      if (word.isEmpty()) return ""
+      val sb = StringBuilder(word.length * 2)
+      var i = 0
+      var atWordStart = true
+
+      fun appendVowel(indep: String, matra: String) {
+        if (atWordStart) sb.append(indep) else sb.append(matra)
+        atWordStart = false
+      }
+
+      while (i < word.length) {
+        val rem = word.length - i
+        if (rem >= 4 && word.startsWith("tion", i)) {
+          sb.append("शन"); i += 4; atWordStart = false; continue
+        }
+        if (rem >= 4 && word.startsWith("sion", i)) {
+          sb.append("ज़न"); i += 4; atWordStart = false; continue
+        }
+        if (rem >= 3 && word.startsWith("ing", i)) {
+          sb.append(if (atWordStart) "इंग" else "िंग"); i += 3; atWordStart = false; continue
+        }
+        if (rem >= 2) {
+          when (word.substring(i, i + 2)) {
+            "sh" -> { sb.append("श"); i += 2; atWordStart = false; continue }
+            "ch" -> { sb.append("च"); i += 2; atWordStart = false; continue }
+            "th" -> { sb.append("थ"); i += 2; atWordStart = false; continue }
+            "dh" -> { sb.append("ध"); i += 2; atWordStart = false; continue }
+            "bh" -> { sb.append("भ"); i += 2; atWordStart = false; continue }
+            "ph" -> { sb.append("फ़"); i += 2; atWordStart = false; continue }
+            "kh" -> { sb.append("ख"); i += 2; atWordStart = false; continue }
+            "gh" -> { sb.append("घ"); i += 2; atWordStart = false; continue }
+            "jh" -> { sb.append("झ"); i += 2; atWordStart = false; continue }
+            "ng" -> { sb.append("ंग"); i += 2; atWordStart = false; continue }
+            "ee" -> { appendVowel("ई", "ी"); i += 2; continue }
+            "oo" -> { appendVowel("ऊ", "ू"); i += 2; continue }
+            "ai" -> { appendVowel("ए", "े"); i += 2; continue }
+            "au", "aw" -> { appendVowel("ऑ", "ॉ"); i += 2; continue }
+            "ou", "ow" -> { appendVowel("आउ", "ाउ"); i += 2; continue }
+            "ck" -> { sb.append("क"); i += 2; atWordStart = false; continue }
+            "qu" -> { sb.append("क्व"); i += 2; atWordStart = false; continue }
+          }
+        }
+        val ch = word[i]
+        when (ch) {
+          'a' -> appendVowel("अ", "ा")
+          'e' -> if (i == word.lastIndex && sb.isNotEmpty()) Unit else appendVowel("ए", "े")
+          'i' -> appendVowel("इ", "ि")
+          'o' -> appendVowel("ओ", "ो")
+          'u' -> appendVowel("उ", "ु")
+          'y' -> if (i == 0) { sb.append("य"); atWordStart = false } else appendVowel("ई", "ी")
+          'b' -> { sb.append("ब"); atWordStart = false }
+          'c' -> {
+            val next = word.getOrNull(i + 1)
+            sb.append(if (next == 'e' || next == 'i' || next == 'y') "स" else "क")
+            atWordStart = false
+          }
+          'd' -> { sb.append("ड"); atWordStart = false }
+          'f' -> { sb.append("फ़"); atWordStart = false }
+          'g' -> { sb.append("ग"); atWordStart = false }
+          'h' -> { sb.append("ह"); atWordStart = false }
+          'j' -> { sb.append("ज"); atWordStart = false }
+          'k' -> { sb.append("क"); atWordStart = false }
+          'l' -> { sb.append("ल"); atWordStart = false }
+          'm' -> { sb.append("म"); atWordStart = false }
+          'n' -> { sb.append("न"); atWordStart = false }
+          'p' -> { sb.append("प"); atWordStart = false }
+          'q' -> { sb.append("क"); atWordStart = false }
+          'r' -> { sb.append("र"); atWordStart = false }
+          's' -> { sb.append("स"); atWordStart = false }
+          't' -> { sb.append("ट"); atWordStart = false }
+          'v', 'w' -> { sb.append("व"); atWordStart = false }
+          'x' -> { sb.append("क्स"); atWordStart = false }
+          'z' -> { sb.append("ज़"); atWordStart = false }
+        }
+        i++
+      }
+      return sb.toString()
     }
 
     internal fun splitIntoSentences(text: String): List<String> {

@@ -8,8 +8,11 @@ import com.example.engine.audio.KokoroVoiceGroup
 import com.example.engine.audio.TtsEngineConfig
 import com.example.engine.audio.TtsModelType
 import com.example.engine.speech.FolioBooksLoader
+import com.example.engine.speech.LoadedSpeechBooks
+import com.example.engine.text.EnglishOovG2p
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.engine.text.KokoroTokenizer
+import com.example.engine.text.SpokenTextNormalizer
 import com.example.voicelab.BakeoffAudio
 import com.example.voicelab.BakeoffEngine
 import java.io.File
@@ -27,9 +30,15 @@ class KokoroBakeoffEngine(
   override val id: String = "kokoro"
 
   private var ortEngine: KokoroOrtEngine? = null
+  private var cachedBooks: LoadedSpeechBooks? = null
 
   override val sampleRateHz: Int
     get() = ortEngine?.sampleRateHz ?: KokoroOrtEngine.DEFAULT_SAMPLE_RATE
+
+  override fun diagnosticsSummary(): String {
+    val eng = ortEngine ?: return "kokoro=unloaded"
+    return "kokoro speakers=${eng.numSpeakers} threads=${eng.activeNumThreads} tier=${eng.activeMemoryTier}"
+  }
 
   override suspend fun load(dir: File): Result<String> = withContext(Dispatchers.IO) {
     close()
@@ -66,6 +75,7 @@ class KokoroBakeoffEngine(
     }
 
     ortEngine = engine
+    cachedBooks = books
     Result.success(
       "Loaded Kokoro (${engine.numSpeakers} speakers, ${engine.activeNumThreads}t, ${engine.activeMemoryTier}) from ${modelDir.name}",
     )
@@ -85,7 +95,7 @@ class KokoroBakeoffEngine(
     if (blendComponents != null) {
       val blendProfile = KokoroVoiceCatalog.blendByKey(voice)
       val languageHint = if (blendProfile?.language?.startsWith("hi") == true || lang.startsWith("hi")) "hi" else "en"
-      val dropped = probeDroppedTokens(engine, text, languageHint)
+      val dropped = probeDroppedTokens(engine, text, languageHint, voice, lang)
       val t0 = System.nanoTime()
       val samples = engine.synthesizeWithBlend(
         text = text,
@@ -102,7 +112,7 @@ class KokoroBakeoffEngine(
     }
 
     val (speakerId, resolvedVoice, languageHint) = resolveVoiceAndLang(engine.numSpeakers, voice, lang)
-    val dropped = probeDroppedTokens(engine, text, languageHint)
+    val dropped = probeDroppedTokens(engine, text, languageHint, resolvedVoice, lang)
     val t0 = System.nanoTime()
     val samples = engine.synthesize(
       text = text,
@@ -121,6 +131,7 @@ class KokoroBakeoffEngine(
   override fun close() {
     ortEngine?.close()
     ortEngine = null
+    cachedBooks = null
   }
 
   private fun resolveKokoroDir(overrideDir: File): File? {
@@ -167,29 +178,72 @@ class KokoroBakeoffEngine(
     engine: KokoroOrtEngine,
     text: String,
     languageHint: String,
+    voiceKey: String,
+    rawLang: String,
   ): List<String> {
     val supported = engine.supportedTokenCodepoints ?: return emptyList()
-    val dropped = linkedSetOf<String>()
-    if (languageHint == "hi" && HindiDevanagariG2p.containsDevanagari(text)) {
-      val ipa = HindiDevanagariG2p.toIpa(
-        text = text,
+    val books = cachedBooks
+    val isHindi = languageHint == "hi"
+    val normalized = SpokenTextNormalizer.expandUnexpandedSymbols(
+      rawText = KokoroTokenizer.normalizeForTokenization(text),
+      isHindi = isHindi,
+    )
+    val isBritish = rawLang.equals("en-GB", ignoreCase = true) ||
+      voiceKey.startsWith("bf_", ignoreCase = true) ||
+      voiceKey.startsWith("bm_", ignoreCase = true)
+    val enLang = if (isBritish) "en-GB" else "en-US"
+
+    val ipa = if (isHindi && HindiDevanagariG2p.containsDevanagari(normalized)) {
+      val enWordFn: ((String) -> String)? = if (books != null && books.hasAnyLoadedData) {
+        { w ->
+          EnglishOovG2p.toKokoroIpaWithBooks(
+            text = w,
+            language = enLang,
+            books = books,
+            legacyLexicon = engine.englishLexicon,
+            supportedCodepoints = supported,
+          )
+        }
+      } else {
+        null
+      }
+      HindiDevanagariG2p.toIpa(
+        text = normalized,
         supportedCodepoints = supported,
         englishLexicon = engine.englishLexicon,
+        englishWordToIpa = enWordFn,
       )
-      for (cp in ipa.codePoints().toArray()) {
+    } else if (books != null && books.hasAnyLoadedData) {
+      EnglishOovG2p.toKokoroIpaWithBooks(
+        text = normalized,
+        language = enLang,
+        books = books,
+        legacyLexicon = engine.englishLexicon,
+        supportedCodepoints = supported,
+      )
+    } else {
+      EnglishOovG2p.toIpa(
+        text = normalized,
+        lexicon = engine.englishLexicon,
+        supportedCodepoints = supported,
+      )
+    }
+    return collectUnsupportedIpaCodepoints(ipa, supported)
+  }
+
+  companion object {
+    internal fun collectUnsupportedIpaCodepoints(ipa: String, supported: Set<Int>): List<String> {
+      if (ipa.isEmpty() || supported.isEmpty()) return emptyList()
+      val dropped = linkedSetOf<String>()
+      var i = 0
+      while (i < ipa.length) {
+        val cp = ipa.codePointAt(i)
+        i += Character.charCount(cp)
         if (!Character.isWhitespace(cp) && cp !in supported) {
           dropped += String(Character.toChars(cp))
         }
       }
       return dropped.toList()
     }
-    // Lightweight token-table check for raw punctuation/symbols that KokoroTokenizer would drop.
-    val normalized = KokoroTokenizer.normalizeForTokenization(text)
-    for (cp in normalized.codePoints().toArray()) {
-      if (!Character.isWhitespace(cp) && !Character.isLetterOrDigit(cp) && cp !in supported) {
-        dropped += String(Character.toChars(cp))
-      }
-    }
-    return dropped.toList()
   }
 }

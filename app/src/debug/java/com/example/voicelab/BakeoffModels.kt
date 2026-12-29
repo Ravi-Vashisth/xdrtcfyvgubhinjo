@@ -8,6 +8,7 @@ interface BakeoffEngine : AutoCloseable {
   val sampleRateHz: Int
   suspend fun load(dir: File): Result<String>
   suspend fun synthesize(text: String, voice: String, lang: String): BakeoffAudio
+  fun diagnosticsSummary(): String = ""
 }
 
 data class BakeoffAudio(

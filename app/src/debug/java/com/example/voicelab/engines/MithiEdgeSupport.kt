@@ -238,6 +238,7 @@ internal class MithiDepthMlp private constructor(
   fun sampleRow(
     h: FloatArray,
     writerTemp: Float,
+    writerTopP: Float = 1.0f,
     prevP5: Int,
     prevE3: Int,
     allowBreath: Boolean,
@@ -271,7 +272,7 @@ internal class MithiDepthMlp private constructor(
         k == 12 && !allowBreath -> 0
         else -> {
           val temp = if (k in 1..3) 0.0f else writerTemp
-          val c = sampleLogits(logits, temp, rng)
+          val c = sampleLogits(logits, temp, writerTopP, rng)
           when (k) {
             4 -> (prevP5 + c - 80).coerceIn(0, 80)
             in 5..8 -> (row[k - 1] + c - 80).coerceIn(0, 80)
@@ -292,43 +293,65 @@ internal class MithiDepthMlp private constructor(
     return row
   }
 
-  private fun sampleLogits(logits: FloatArray, temp: Float, rng: Random): Int {
-    if (logits.isEmpty()) return 0
-    if (temp <= 1e-4f) {
-      var bestIdx = 0
-      var bestVal = Float.NEGATIVE_INFINITY
-      for (i in logits.indices) {
-        val v = logits[i]
-        if (v.isFinite() && v > bestVal) {
-          bestVal = v
-          bestIdx = i
-        }
-      }
-      return bestIdx
-    }
-    var maxL = Double.NEGATIVE_INFINITY
-    val scaled = DoubleArray(logits.size)
-    for (i in logits.indices) {
-      val v = if (logits[i].isFinite()) logits[i].toDouble() / temp.toDouble() else -1e9
-      scaled[i] = v
-      if (v > maxL) maxL = v
-    }
-    var sumExp = 0.0
-    for (i in scaled.indices) {
-      val e = exp(scaled[i] - maxL)
-      scaled[i] = e
-      sumExp += e
-    }
-    var r = rng.nextDouble() * sumExp
-    for (i in scaled.indices) {
-      r -= scaled[i]
-      if (r <= 0.0) return i
-    }
-    return scaled.lastIndex
-  }
-
   companion object {
     private val INV_SQRT2 = 1.0 / sqrt(2.0)
+
+    internal fun sampleLogits(logits: FloatArray, temp: Float, topP: Float = 1.0f, rng: Random): Int {
+      if (logits.isEmpty()) return 0
+      if (temp <= 1e-4f) {
+        var bestIdx = 0
+        var bestVal = Float.NEGATIVE_INFINITY
+        for (i in logits.indices) {
+          val v = logits[i]
+          if (v.isFinite() && v > bestVal) {
+            bestVal = v
+            bestIdx = i
+          }
+        }
+        return bestIdx
+      }
+      var maxL = Double.NEGATIVE_INFINITY
+      val probs = DoubleArray(logits.size)
+      for (i in logits.indices) {
+        val v = if (logits[i].isFinite()) logits[i].toDouble() / temp.toDouble() else -1e9
+        probs[i] = v
+        if (v > maxL) maxL = v
+      }
+      var sumExp = 0.0
+      for (i in probs.indices) {
+        val e = exp(probs[i] - maxL)
+        probs[i] = e
+        sumExp += e
+      }
+      if (topP > 0f && topP < 0.9999f && sumExp > 0.0) {
+        val inv = 1.0 / sumExp
+        val sorted = probs.indices.sortedByDescending { probs[it] }
+        var cum = 0.0
+        var keptSum = 0.0
+        val keep = BooleanArray(probs.size)
+        for ((rank, idx) in sorted.withIndex()) {
+          val p = probs[idx] * inv
+          if (rank == 0 || cum < topP.toDouble()) {
+            keep[idx] = true
+            cum += p
+            keptSum += probs[idx]
+          }
+        }
+        var r = rng.nextDouble() * keptSum
+        for (i in probs.indices) {
+          if (!keep[i]) continue
+          r -= probs[i]
+          if (r <= 0.0) return i
+        }
+        return sorted.first()
+      }
+      var r = rng.nextDouble() * sumExp
+      for (i in probs.indices) {
+        r -= probs[i]
+        if (r <= 0.0) return i
+      }
+      return probs.lastIndex
+    }
 
     private fun geluExact(x: Float): Float {
       val xd = x.toDouble()
@@ -476,15 +499,8 @@ internal class MithiFrontend(
   )
 
   fun encode(rawText: String, books: LoadedSpeechBooks?): EncodedText {
-    val normText = rawText
-      .replace('।', '.')
-      .replace('॥', '.')
-      .replace('\u00A0', ' ')
-      .replace(MULTI_SPACE_REGEX, " ")
-      .trim()
-
+    val normText = preprocessText(rawText)
     val words = wordsOf(normText)
-    val runs = HindiDevanagariG2p.splitHinglishRuns(normText, minLatinRunWords = 1)
     val enWordFn: (String) -> String = { w ->
       if (books != null) {
         EnglishOovG2p.toKokoroIpaWithBooks(
@@ -498,112 +514,120 @@ internal class MithiFrontend(
       }
     }
 
-    val ipaBuilder = StringBuilder(normText.length * 2)
-    for (run in runs) {
-      val piece = if (run.isDevanagari) {
-        HindiDevanagariG2p.toIpa(
-          text = run.text,
-          supportedCodepoints = vocabCodepoints,
-          englishWordToIpa = enWordFn,
-        )
-      } else {
-        if (books != null) {
-          EnglishOovG2p.toKokoroIpaWithBooks(
-            text = run.text,
-            language = "en-US",
-            books = books,
-            supportedCodepoints = vocabCodepoints,
-          )
-        } else {
-          EnglishOovG2p.toIpa(run.text, emptyMap(), vocabCodepoints)
-        }
-      }
-      if (piece.isNotBlank()) {
-        if (ipaBuilder.isNotEmpty() && ipaBuilder.last() != ' ' && piece.first() != ' ' && piece.first() !in PUNCT_CHARS) {
-          ipaBuilder.append(' ')
-        }
-        ipaBuilder.append(piece)
-      }
-    }
-
-    // Apply IPA_ALIASES and filter strictly to Mithi vocab keys, logging dropped chars honestly.
-    var aliased = ipaBuilder.toString()
-    for ((src, dst) in IPA_ALIASES) {
-      aliased = aliased.replace(src, dst)
-    }
-    aliased = KokoroIpaMapper.standardIpaToKokoroEn(aliased, vocabCodepoints)
-
     val ids = mutableListOf<Long>()
+    val tokenWordsList = mutableListOf<Int>()
+    val cleanedWords = ArrayList<String>(words.size)
     val dropped = linkedSetOf<String>()
     var lastWasSpace = true
-    var i = 0
-    while (i < aliased.length) {
-      val cp = aliased.codePointAt(i)
-      i += Character.charCount(cp)
-      val sym = String(Character.toChars(cp))
+
+    fun emitSymbol(sym: String, ownerWordIdx: Int) {
       val vid = vocab[sym]
       if (vid != null) {
         if (vid == spaceId) {
           if (!lastWasSpace) {
             ids += vid
+            tokenWordsList += -1
             lastWasSpace = true
           }
         } else {
           ids += vid
+          val tw = if (vid in punctIds) -1 else ownerWordIdx
+          tokenWordsList += tw
           lastWasSpace = false
         }
-      } else if (Character.isWhitespace(cp)) {
+      } else if (sym.length == 1 && sym[0].isWhitespace()) {
         if (!lastWasSpace) {
           ids += spaceId
+          tokenWordsList += -1
           lastWasSpace = true
         }
       } else {
         dropped += sym
       }
     }
-    if (ids.isNotEmpty() && ids.last() == spaceId) ids.removeAt(ids.lastIndex)
+
+    fun emitIpaText(rawPiece: String, ownerWordIdx: Int) {
+      if (rawPiece.isEmpty()) return
+      var aliased = rawPiece
+      for ((src, dst) in IPA_ALIASES) {
+        aliased = aliased.replace(src, dst)
+      }
+      aliased = KokoroIpaMapper.standardIpaToKokoroEn(aliased, vocabCodepoints)
+      var i = 0
+      while (i < aliased.length) {
+        val cp = aliased.codePointAt(i)
+        i += Character.charCount(cp)
+        val sym = String(Character.toChars(cp))
+        emitSymbol(sym, ownerWordIdx)
+      }
+    }
+
+    for (wIdx in words.indices) {
+      val rawWord = words[wIdx]
+      var leadEnd = 0
+      while (leadEnd < rawWord.length && (rawWord[leadEnd] in PUNCT_CHARS || rawWord[leadEnd] == '\'')) {
+        leadEnd++
+      }
+      var trailStart = rawWord.length
+      while (trailStart > leadEnd && (rawWord[trailStart - 1] in PUNCT_CHARS || rawWord[trailStart - 1] == '\'')) {
+        trailStart--
+      }
+      val leadPunct = rawWord.substring(0, leadEnd)
+      val core = rawWord.substring(leadEnd, trailStart)
+      val trailPunct = rawWord.substring(trailStart)
+      cleanedWords += core.ifEmpty { rawWord }
+
+      for (ch in leadPunct) {
+        if (ch in PUNCT_CHARS) emitSymbol(ch.toString(), -1)
+      }
+
+      if (core.isNotEmpty()) {
+        val runs = HindiDevanagariG2p.splitHinglishRuns(core, minLatinRunWords = 1)
+        for ((rIdx, run) in runs.withIndex()) {
+          val piece = if (run.isDevanagari) {
+            HindiDevanagariG2p.toIpa(
+              text = run.text,
+              supportedCodepoints = vocabCodepoints,
+              englishWordToIpa = enWordFn,
+            )
+          } else {
+            enWordFn(run.text)
+          }
+          if (rIdx > 0 && piece.isNotBlank() && !lastWasSpace) {
+            emitSymbol(" ", -1)
+          }
+          emitIpaText(piece, wIdx)
+        }
+      }
+
+      for (ch in trailPunct) {
+        if (ch in PUNCT_CHARS) emitSymbol(ch.toString(), -1)
+      }
+
+      if (wIdx < words.lastIndex && !lastWasSpace) {
+        emitSymbol(" ", -1)
+      }
+    }
+
+    while (ids.isNotEmpty() && ids.last() == spaceId) {
+      ids.removeAt(ids.lastIndex)
+      tokenWordsList.removeAt(tokenWordsList.lastIndex)
+    }
 
     val encIds = LongArray(ids.size + 2)
-    for (idx in ids.indices) encIds[idx + 1] = ids[idx]
-
-    val tw = computeTokenWords(encIds)
-    val nGroups = (tw.maxOrNull() ?: -1) + 1
+    val tw = IntArray(ids.size + 2) { -1 }
+    for (idx in ids.indices) {
+      encIds[idx + 1] = ids[idx]
+      tw[idx + 1] = tokenWordsList[idx]
+    }
+    val alignedGroups = tw.asSequence().filter { it >= 0 }.distinct().count()
     return EncodedText(
       encIds = encIds,
       tokenWords = tw,
-      words = words,
-      nGroups = nGroups,
+      words = cleanedWords,
+      nGroups = alignedGroups,
       droppedTokens = dropped.toList(),
     )
-  }
-
-  private fun computeTokenWords(encIds: LongArray): IntArray {
-    val out = IntArray(encIds.size) { -1 }
-    var last = -1
-    var nextWord = 0
-    var inWord = false
-    for (i in 1 until encIds.size - 1) {
-      val tid = encIds[i]
-      when {
-        tid == spaceId -> {
-          out[i] = -1
-          inWord = false
-        }
-        tid == BREATH_ID || tid in punctIds -> {
-          out[i] = last
-          inWord = false
-        }
-        else -> {
-          if (!inWord) {
-            last = nextWord
-            nextWord++
-            inWord = true
-          }
-          out[i] = last
-        }
-      }
-    }
-    return out
   }
 
   companion object {
@@ -612,6 +636,10 @@ internal class MithiFrontend(
     private const val PUNCT_CHARS = ",.!?;:—…\"“”()"
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val WORD_OR_PUNCT_REGEX = Regex("[,.!?;:—…\"“”()]+|[^\\s,.!?;:—…\"“”()]+")
+    private val INTRA_WORD_HYPHEN_REGEX = Regex("(?<=[\\p{L}\\p{N}])[-–](?=[\\p{L}\\p{N}])")
+    private val CONSECUTIVE_MATRA_REGEX = Regex("([\\u093E-\\u094C\\u0901-\\u0903])\\1+")
+    private val MATRA_BEFORE_NUKTA_REGEX = Regex("([\\u093E-\\u094C])\\u093C")
+    private val ALL_CAPS_WORD_REGEX = Regex("\\b([A-Z]{4,})\\b")
 
     val IPA_ALIASES: Map<String, String> = mapOf(
       "ɭ" to "l",
@@ -619,6 +647,70 @@ internal class MithiFrontend(
       "\u0329" to "",
       "+" to "",
     )
+
+    private val NUKTA_RESTORE_MAP = mapOf(
+      "जरूर" to "ज़रूर", "जरूरी" to "ज़रूरी", "जरूरत" to "ज़रूरत",
+      "जिंदगी" to "ज़िंदगी", "जिन्दगी" to "ज़िन्दगी", "ज्यादा" to "ज़्यादा",
+      "जमीन" to "ज़मीन", "जमाने" to "ज़माने", "मजबूत" to "मज़बूत",
+      "मजा" to "मज़ा", "मजे" to "मज़े", "फैसला" to "फ़ैसला",
+      "सिर्फ" to "सिर्फ़", "साफ" to "साफ़", "फायदा" to "फ़ायदा",
+      "फिल्म" to "फ़िल्म", "फोन" to "फ़ोन", "फीस" to "फ़ीस",
+      "हफ्ता" to "हफ़्ता", "हफ्तों" to "हफ़्तों", "कागज" to "काग़ज़",
+      "कानून" to "क़ानून", "खबर" to "ख़बर", "खबरें" to "ख़बरें",
+      "खत्म" to "ख़त्म", "खास" to "ख़ास", "बाजार" to "बाज़ार",
+      "हजार" to "हज़ार", "हजारों" to "हज़ारों", "चीज" to "चीज़",
+      "चीजें" to "चीज़ें", "तेज" to "तेज़", "अंग्रेजी" to "अंग्रेज़ी",
+      "नजर" to "नज़र", "आजाद" to "आज़ाद", "आजादी" to "आज़ादी",
+      "रोज" to "रोज़", "रोजाना" to "रोज़ाना",
+    )
+    private val DEVA_WORD_REGEX = Regex("(?<![\\u0900-\\u097F])[\\u0900-\\u097F]+(?![\\u0900-\\u097F])")
+
+    internal fun preprocessText(rawText: String): String {
+      var t = rawText
+        .replace('।', '.')
+        .replace('॥', '.')
+        .replace('\u00A0', ' ')
+        .replace('–', '—')
+      t = INTRA_WORD_HYPHEN_REGEX.replace(t, " ")
+      t = t.replace(" - ", ", ")
+      t = fixMatras(t)
+      t = restoreNukta(t)
+      t = applyMayaTitleCase(t)
+      return t.replace(MULTI_SPACE_REGEX, " ").trim()
+    }
+
+    internal fun fixMatras(text: String): String {
+      var t = Normalizer.normalize(text, Normalizer.Form.NFC)
+        .replace("अा", "आ")
+        .replace("अो", "ओ")
+        .replace("अौ", "औ")
+        .replace("अॉ", "ऑ")
+        .replace("अे", "ए")
+        .replace("एे", "ऐ")
+        .replace("ाॅ", "ॉ")
+        .replace("ाॉ", "ॉ")
+        .replace("ाे", "ो")
+        .replace("ाै", "ौ")
+      t = MATRA_BEFORE_NUKTA_REGEX.replace(t, "\u093C$1")
+      return CONSECUTIVE_MATRA_REGEX.replace(t, "$1")
+    }
+
+    internal fun restoreNukta(text: String): String =
+      DEVA_WORD_REGEX.replace(text) { m ->
+        val w = m.value
+        if (w.any { it == '\u093C' || it in '\u0958'..'\u095F' }) w else NUKTA_RESTORE_MAP[w] ?: w
+      }
+
+    internal fun applyMayaTitleCase(text: String): String =
+      ALL_CAPS_WORD_REGEX.replace(text) { m ->
+        val w = m.groupValues[1]
+        val vowels = w.count { it == 'A' || it == 'E' || it == 'I' || it == 'O' || it == 'U' }
+        if (vowels >= 2) {
+          w[0] + w.substring(1).lowercase(Locale.ROOT)
+        } else {
+          w
+        }
+      }
 
     fun wordsOf(normText: String): List<String> {
       val out = mutableListOf<String>()

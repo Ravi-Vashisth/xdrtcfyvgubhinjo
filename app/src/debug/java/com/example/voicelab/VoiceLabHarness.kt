@@ -232,7 +232,9 @@ class VoiceLabHarness(
     onProgress: (String) -> Unit = {},
   ): SuiteRunOutput = withContext(Dispatchers.IO) {
     val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "phonon_en")
-    val phononEngine = PhononEnEngine(useGaussianNoise = useGaussianNoise)
+    val phononEngine = PhononEnEngine(
+      temperature = if (useGaussianNoise) PhononEnEngine.DEFAULT_TEMPERATURE else 0.0f,
+    )
     val out = runSuiteForEngine(
       engineFactory = { phononEngine },
       engineId = "phonon_en",
@@ -377,7 +379,7 @@ class VoiceLabHarness(
     baselineRssMb: Float,
     fileSuffix: String = "",
   ): BakeoffResult {
-    val normalized = BakeoffBenchmarkSuite.normalizeSentence(sentence)
+    val normalized = BakeoffBenchmarkSuite.normalizeSentence(sentence, engine.id)
     val t0 = System.nanoTime()
     return runCatching {
       val audio = engine.synthesize(
@@ -386,8 +388,9 @@ class VoiceLabHarness(
         lang = sentence.lang,
       )
       val synthMs = (System.nanoTime() - t0) / 1_000_000L
+      val centeredForWav = VoiceMetricsAnalyzer.removeExactClipMean(audio.samples)
       val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
-        floatSamples = audio.samples,
+        floatSamples = centeredForWav,
         maxPeak = AudioDspProcessor.MAX_PEAK,
       ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
 
