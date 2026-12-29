@@ -137,11 +137,54 @@ object SpokenTextNormalizer {
     return false
   }
 
+  private val hinglishSentenceSeparatorRegex by lazy { Regex("""[.!?।\n]+""") }
+
   private fun transliterateHinglishTokens(input: String): String {
     val book = hinglishBook ?: return input
-    if (book.size == 0 || !hasStrongHinglishContext(input)) return input
-    val matches = hinglishWordRegex.findAll(input).toList()
-    if (matches.isEmpty()) return input
+    if (book.size == 0 || input.isEmpty()) return input
+
+    val separators = hinglishSentenceSeparatorRegex.findAll(input).toList()
+    if (separators.isEmpty()) {
+      return transliterateHinglishSegment(input, book)
+    }
+
+    var sb: StringBuilder? = null
+    var segStart = 0
+    for (sep in separators) {
+      val segment = input.substring(segStart, sep.range.first)
+      val transformed = transliterateHinglishSegment(segment, book)
+      if (transformed !== segment) {
+        val out = sb ?: StringBuilder(input.length + 16).also {
+          it.append(input, 0, segStart)
+          sb = it
+        }
+        out.append(transformed)
+        out.append(input, sep.range.first, sep.range.last + 1)
+      } else {
+        sb?.append(segment)?.append(input, sep.range.first, sep.range.last + 1)
+      }
+      segStart = sep.range.last + 1
+    }
+    if (segStart < input.length) {
+      val segment = input.substring(segStart)
+      val transformed = transliterateHinglishSegment(segment, book)
+      if (transformed !== segment) {
+        val out = sb ?: StringBuilder(input.length + 16).also {
+          it.append(input, 0, segStart)
+          sb = it
+        }
+        out.append(transformed)
+      } else {
+        sb?.append(segment)
+      }
+    }
+    return sb?.toString() ?: input
+  }
+
+  private fun transliterateHinglishSegment(segment: String, book: HinglishCoreBook): String {
+    if (!hasStrongHinglishContext(segment)) return segment
+    val matches = hinglishWordRegex.findAll(segment).toList()
+    if (matches.isEmpty()) return segment
 
     val isAnchor = BooleanArray(matches.size)
     for (i in matches.indices) {
@@ -167,16 +210,20 @@ object SpokenTextNormalizer {
         if (!entry.collisionSensitive) {
           true
         } else {
-          (i > 0 && isAnchor[i - 1]) || (i + 1 < matches.size && isAnchor[i + 1])
+          val leftAdjacentAnchor = i > 0 && isAnchor[i - 1] &&
+            segment.substring(matches[i - 1].range.last + 1, m.range.first).all { it.isWhitespace() }
+          val rightAdjacentAnchor = i + 1 < matches.size && isAnchor[i + 1] &&
+            segment.substring(m.range.last + 1, matches[i + 1].range.first).all { it.isWhitespace() }
+          leftAdjacentAnchor || rightAdjacentAnchor
         }
       if (!shouldReplace) continue
-      val out = sb ?: StringBuilder(input.length + 16).also { sb = it }
-      out.append(input, cursor, m.range.first)
+      val out = sb ?: StringBuilder(segment.length + 16).also { sb = it }
+      out.append(segment, cursor, m.range.first)
       out.append(entry.devanagari)
       cursor = m.range.last + 1
     }
-    val out = sb ?: return input
-    if (cursor < input.length) out.append(input, cursor, input.length)
+    val out = sb ?: return segment
+    if (cursor < segment.length) out.append(segment, cursor, segment.length)
     return out.toString()
   }
 

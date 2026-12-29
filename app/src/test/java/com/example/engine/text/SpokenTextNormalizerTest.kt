@@ -395,4 +395,34 @@ class SpokenTextNormalizerTest {
     assertTrue(sanitized, sanitized.contains("one lakh twenty-five thousand rupees"))
     assertFalse(sanitized, sanitized.contains("github.io or Secure"))
   }
+
+  @Test
+  fun `S29 cross-sentence Hinglish boundary preserves He paid in English`() {
+    val books = com.example.engine.speech.HinglishCoreBook.parseTsv(
+      """
+      word	devanagari	collision_sensitive
+      he	ही	true
+      mein	में	false
+      ye	ये	false
+      sab	सब	false
+      in	इन	true
+      """.trimIndent(),
+    )
+    SpokenTextNormalizer.installRuleBooks(hinglish = books)
+    try {
+      val s29 =
+        "500 ml पानी (0.5 L) — ये सब exam में आते हैं! He paid ₹120 for 2 L of milk, while ₹12 L remained in reserve."
+      val normalized = SpokenTextNormalizer.normalize(s29, Locale.forLanguageTag("hi-IN"))
+      assertTrue("Second sentence must stay English 'He paid': $normalized", normalized.contains("He paid"))
+      assertFalse("Second sentence must NOT transliterate 'He' to 'ही': $normalized", normalized.contains("ही paid"))
+      assertFalse("Second sentence must NOT transliterate 'in' to 'इन': $normalized", normalized.contains("इन reserve"))
+
+      // True Hinglish inside the same sentence should still transliterate collision-sensitive tokens next to anchors.
+      val trueHinglish = "ye sab he mein aata hai"
+      val hiNorm = SpokenTextNormalizer.normalize(trueHinglish, Locale.forLanguageTag("hi-IN"))
+      assertTrue("Unambiguous Hinglish anchors must still convert: $hiNorm", hiNorm.contains("ये") && hiNorm.contains("सब") && hiNorm.contains("में"))
+    } finally {
+      SpokenTextNormalizer.installRuleBooks(hinglish = null)
+    }
+  }
 }

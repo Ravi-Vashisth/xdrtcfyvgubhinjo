@@ -47,6 +47,30 @@ object VoiceLabDownloader {
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.2/pho1.zip"
   const val MITHI_EDGE_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.3/Mit1.zip"
+  const val MESM_TTS_MANIFEST_URL = "hf://mesmertech/mesm-tts"
+  const val INDIC_TINY_EN_MANIFEST_URL = "hf://sulabhkatiyar/indic-tiny-tts-english"
+
+  internal val HF_MANIFESTS: Map<String, List<Pair<String, String>>> = mapOf(
+    MESM_TTS_MANIFEST_URL to listOf(
+      "tokenizer.json" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/tokenizer.json",
+      "wren.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/wren.onnx",
+      "everly.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/everly.onnx",
+      "hadley.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/hadley.onnx",
+      "miles.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/miles.onnx",
+      "trevor.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/trevor.onnx",
+      "bryony.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/bryony.onnx",
+      "maeve.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/maeve.onnx",
+      "edwin.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/edwin.onnx",
+      "hugh.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/hugh.onnx",
+    ),
+    INDIC_TINY_EN_MANIFEST_URL to listOf(
+      "config.json" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/config.json",
+      "onnx_manifest.json" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/onnx_manifest.json",
+      "text_encoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/text_encoder.onnx",
+      "flow_decoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/flow_decoder.onnx",
+      "vocoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/vocoder.onnx",
+    ),
+  )
 
   private val LEGACY_DEFAULT_URLS = mapOf(
     "kokoro" to setOf(
@@ -62,6 +86,8 @@ object VoiceLabDownloader {
   fun defaultUrlFor(engineId: String): String? =
     when (engineId) {
       "kokoro" -> KOKORO_ZIP_URL
+      "mesm_tts" -> MESM_TTS_MANIFEST_URL
+      "indic_tiny_en" -> INDIC_TINY_EN_MANIFEST_URL
       "indic_tiny_hi" -> INDIC_TINY_ZIP_URL
       "phonon_en" -> PHONON_EN_ZIP_URL
       "mithi_edge" -> MITHI_EDGE_ZIP_URL
@@ -96,14 +122,19 @@ object VoiceLabDownloader {
     onProgress: (DownloadProgress) -> Unit,
   ): Result<Int> = withContext(Dispatchers.IO) {
     if (!tmpDir.exists()) tmpDir.mkdirs()
+    val trimmedUrl = urlString.trim()
+    val manifest = HF_MANIFESTS[trimmedUrl]
+    if (manifest != null) {
+      return@withContext downloadManifestFiles(engineId, manifest, targetDir, tmpDir, unpackedDir, onProgress)
+    }
+
     val partFile = File(tmpDir, "$engineId.zip.part")
     try {
-      val trimmedUrl = urlString.trim()
       validatePublicHttpsUrl(trimmedUrl)
       if (partFile.exists()) partFile.delete()
 
       onProgress(DownloadProgress(0L, -1L, "Connecting…"))
-      downloadHttpsWithRedirects(trimmedUrl, partFile, onProgress)
+      downloadHttpsWithRedirects(trimmedUrl, partFile, expectedKind = "ZIP archive", onProgress = onProgress)
 
       coroutineContext.ensureActive()
       onProgress(DownloadProgress(partFile.length(), partFile.length(), "Extracting…"))
@@ -130,9 +161,71 @@ object VoiceLabDownloader {
     }
   }
 
+  private suspend fun downloadManifestFiles(
+    engineId: String,
+    manifest: List<Pair<String, String>>,
+    targetDir: File,
+    tmpDir: File,
+    unpackedDir: File,
+    onProgress: (DownloadProgress) -> Unit,
+  ): Result<Int> {
+    val stageDir = File(tmpDir, "${engineId}_hf_stage")
+    try {
+      if (stageDir.exists()) stageDir.deleteRecursively()
+      stageDir.mkdirs()
+      var completedBytes = 0L
+      val totalFiles = manifest.size
+
+      manifest.forEachIndexed { idx, (fileName, fileUrl) ->
+        coroutineContext.ensureActive()
+        validatePublicHttpsUrl(fileUrl)
+        val stagedFile = File(stageDir, fileName)
+        val label = "(${idx + 1}/$totalFiles) $fileName"
+        onProgress(DownloadProgress(completedBytes, -1L, "Connecting $label…"))
+        downloadHttpsWithRedirects(fileUrl, stagedFile, expectedKind = "model file") { p ->
+          val aggDone = completedBytes + p.downloadedBytes
+          val aggTotal = if (p.totalBytes > 0L) completedBytes + p.totalBytes else -1L
+          onProgress(DownloadProgress(aggDone, aggTotal, "${p.phase} $label"))
+        }
+        val actualLen = stagedFile.length()
+        if (actualLen <= 0L) {
+          error("Downloaded file $fileName is empty.")
+        }
+        completedBytes += actualLen
+      }
+
+      coroutineContext.ensureActive()
+      if (!targetDir.exists()) targetDir.mkdirs()
+      targetDir.listFiles()?.forEach { child -> child.deleteRecursively() }
+      if (unpackedDir.exists()) {
+        unpackedDir.listFiles()?.forEach { child -> child.deleteRecursively() }
+      }
+
+      var installedCount = 0
+      for ((fileName, _) in manifest) {
+        val src = File(stageDir, fileName)
+        val dst = File(targetDir, fileName)
+        if (!src.renameTo(dst)) {
+          src.copyTo(dst, overwrite = true)
+          src.delete()
+        }
+        installedCount++
+      }
+      onProgress(DownloadProgress(completedBytes, completedBytes, "Installed $installedCount files"))
+      return Result.success(installedCount)
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+      throw ce
+    } catch (t: Throwable) {
+      return Result.failure(t)
+    } finally {
+      runCatching { if (stageDir.exists()) stageDir.deleteRecursively() }
+    }
+  }
+
   private suspend fun downloadHttpsWithRedirects(
     initialUrl: String,
     destFile: File,
+    expectedKind: String = "ZIP archive",
     onProgress: (DownloadProgress) -> Unit,
   ) {
     var currentUrl = initialUrl
@@ -145,7 +238,7 @@ object VoiceLabDownloader {
         connectTimeout = CONNECT_TIMEOUT_MS
         readTimeout = READ_TIMEOUT_MS
         requestMethod = "GET"
-        setRequestProperty("Accept", "application/octet-stream, application/zip, */*")
+        setRequestProperty("Accept", "application/octet-stream, application/zip, application/json, */*")
         setRequestProperty("User-Agent", "FolioVoice-VoiceLab-Debug")
       }
       try {
@@ -160,11 +253,11 @@ object VoiceLabDownloader {
           continue
         }
         if (code != HttpURLConnection.HTTP_OK) {
-          error("HTTP $code error while downloading pack")
+          error("HTTP $code error while downloading $expectedKind")
         }
         val contentType = conn.contentType?.lowercase(Locale.ROOT).orEmpty()
         if (contentType.contains("text/html")) {
-          error("Server returned an HTML error page instead of a ZIP file.")
+          error("Server returned an HTML error page instead of a $expectedKind.")
         }
         val totalBytes = conn.contentLengthLong
         var downloaded = 0L
@@ -182,7 +275,7 @@ object VoiceLabDownloader {
                 sniffChecked = true
                 val head = String(buffer, 0, minOf(read, 64), Charsets.US_ASCII).trimStart().lowercase(Locale.ROOT)
                 if (head.startsWith("<!doctype html") || head.startsWith("<html")) {
-                  error("Downloaded content is an HTML error page, not a ZIP archive.")
+                  error("Downloaded content is an HTML error page, not a $expectedKind.")
                 }
               }
               output.write(buffer, 0, read)

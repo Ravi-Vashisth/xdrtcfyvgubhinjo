@@ -125,6 +125,26 @@ object VoiceLabCatalog {
       isWired = true,
     ),
     VoiceLabEngineSpec(
+      id = "mesm_tts",
+      displayName = "Engine E: Mesm-TTS (9 Voices, US/UK)",
+      licenseLabel = "Apache-2.0 • Per-voice ONNX (zero eSpeak-NG)",
+      expectedFiles = listOf("tokenizer.json", "wren.onnx"),
+      isWired = true,
+    ),
+    VoiceLabEngineSpec(
+      id = "indic_tiny_en",
+      displayName = "Engine F: Indic Tiny TTS English",
+      licenseLabel = "CC-BY-4.0 acoustic + MIT Vocos (Indian English)",
+      expectedFiles = listOf(
+        "text_encoder.onnx",
+        "flow_decoder.onnx",
+        "vocoder.onnx",
+        "config.json",
+        "onnx_manifest.json",
+      ),
+      isWired = true,
+    ),
+    VoiceLabEngineSpec(
       id = "indic_tiny_hi",
       displayName = "Engine B: Indic Tiny TTS Hindi",
       licenseLabel = "CC-BY-4.0 acoustic + MIT Vocos (no Dakshina romanised/)",
@@ -143,6 +163,7 @@ object VoiceLabCatalog {
       licenseLabel = "Apache-2.0 • Pure-Kotlin G2P (zero eSpeak-NG)",
       expectedFiles = listOf(
         "bert.onnx.gz",
+        "config.json",
         "decoder.onnx.gz",
         "depth.bin.gz",
         "depth.json",

@@ -14,12 +14,14 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.Random
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -39,6 +41,7 @@ data class IndicTinyConfig(
   val nTimesteps: Int = 4,
   val defaultTemperature: Float = 0.667f,
   val lengthScale: Float = 1.0f,
+  val speakerLengthScales: Map<String, Float> = emptyMap(),
   val sentencePauseS: Float = 0.15f,
   val languageId: Long = 1L,
   val speakers: Map<String, Long> = DEFAULT_SPEAKERS,
@@ -53,6 +56,10 @@ data class IndicTinyConfig(
       "hi_F" to 2L,
       "hi_M" to 3L,
     )
+    val DEFAULT_ENGLISH_SPEAKERS: Map<String, Long> = linkedMapOf(
+      "en_lim_F" to 0L,
+      "en_lim_M" to 1L,
+    )
   }
 }
 
@@ -66,8 +73,9 @@ data class IndicTinyConfig(
  */
 class IndicTinyHindiEngine(
   private val temperatureOverride: Float? = null,
+  override val id: String = "indic_tiny_hi",
+  private val isEnglishModel: Boolean = false,
 ) : BakeoffEngine {
-  override val id: String = "indic_tiny_hi"
 
   private var config = IndicTinyConfig()
   override val sampleRateHz: Int
@@ -98,7 +106,7 @@ class IndicTinyHindiEngine(
       require(vocFile.isFile && vocFile.length() > 0L) { "Missing vocoder.onnx in ${dir.name}/" }
       require(cfgFile.isFile && cfgFile.length() > 0L) { "Missing config.json in ${dir.name}/" }
 
-      val parsedCfg = parseConfig(cfgFile, manifestFile)
+      val parsedCfg = parseConfig(cfgFile, manifestFile, preferLang = if (isEnglishModel) "en" else "hi")
       require(parsedCfg.symbolToId.isNotEmpty()) { "config.json vocab.symbols is empty" }
       require(parsedCfg.nFft > 0 && (parsedCfg.nFft and (parsedCfg.nFft - 1)) == 0) {
         "vocoder n_fft=${parsedCfg.nFft} must be a power of 2"
@@ -134,7 +142,8 @@ class IndicTinyHindiEngine(
       config = parsedCfg
       istft = VocosIstft(parsedCfg.nFft, parsedCfg.hopLength)
       lastDiagnostics = formatConfigHeader(parsedCfg)
-      "Loaded Indic Tiny HI (${parsedCfg.vocabSize} syms, ${parsedCfg.speakers.keys.joinToString("/")}, ${threads}t, steps=${parsedCfg.nTimesteps})"
+      val label = if (isEnglishModel) "EN" else "HI"
+      "Loaded Indic Tiny $label (${parsedCfg.vocabSize} syms, ${parsedCfg.speakers.keys.joinToString("/")}, ${threads}t, steps=${parsedCfg.nTimesteps})"
     }
   }
 
@@ -149,15 +158,20 @@ class IndicTinyHindiEngine(
     val voc = checkNotNull(vocoderSession) { "IndicTinyHindiEngine vocoder not loaded" }
     val stft = checkNotNull(istft) { "IndicTinyHindiEngine iSTFT not initialized" }
 
-    val resolvedVoiceKey = voice.takeIf { it in config.speakers } ?: config.speakers.keys.firstOrNull() ?: "hi_F"
+    val resolvedVoiceKey = voice.takeIf { it in config.speakers }
+      ?: config.speakers.keys.firstOrNull()
+      ?: if (isEnglishModel) "en_lim_F" else "hi_F"
     val speakerId = config.speakers[resolvedVoiceKey] ?: 2L
+    val effectiveLengthScale = config.speakerLengthScales[resolvedVoiceKey] ?: config.lengthScale
     val effectiveTemp = (temperatureOverride ?: config.defaultTemperature).coerceIn(0f, 1.5f)
     val tStart = System.nanoTime()
     var ttfaMs = -1L
 
-    val normalized = preprocessHindiText(text)
+    val normalized = if (isEnglishModel) preprocessEnglishText(text) else preprocessHindiText(text)
     val segments = splitIntoSentences(normalized)
-    if (segments.isEmpty()) error("Empty text after Hindi preprocessing")
+    if (segments.isEmpty()) {
+      error(if (isEnglishModel) "Empty text after English preprocessing" else "Empty text after Hindi preprocessing")
+    }
 
     val pauseSamples = (config.sentencePauseS * config.sampleRateHz).roundToInt().coerceAtLeast(0)
     val audioChunks = mutableListOf<FloatArray>()
@@ -186,7 +200,7 @@ class IndicTinyHindiEngine(
       if (!hasContent) continue
 
       val encOut = runTextEncoder(env, enc, tokResult.tokens, speakerId)
-      val durations = computeDurations(encOut.logw, encOut.seqLen, config.lengthScale)
+      val durations = computeDurations(encOut.logw, encOut.seqLen, effectiveLengthScale)
       val fValid = durations.sum()
       if (fValid <= 0) error("Duration predictor emitted 0 frames for segment $segIdx")
       val mult = config.frameMultiple.coerceAtLeast(1)
@@ -255,11 +269,15 @@ class IndicTinyHindiEngine(
     }
 
     if (audioChunks.isEmpty()) {
-      error("No synthesizable Devanagari tokens (dropped=$totalDroppedCount: ${allDropped.joinToString("")})")
+      val kind = if (isEnglishModel) "English" else "Devanagari"
+      error("No synthesizable $kind tokens (dropped=$totalDroppedCount: ${allDropped.joinToString("")})")
     }
 
     val combined = concatWithPause(audioChunks, pauseSamples)
-    val scaled = normalizeVocoderPeakIfHot(combined)
+    val trimmed = trimExcessiveInternalSilence(combined, config.sampleRateHz)
+    val deHarshed = applyDeHarshFilter(trimmed)
+    val softLimited = applySoftPeakLimiter(deHarshed)
+    val scaled = normalizeVocoderPeakIfHot(softLimited)
     val samples = scaled.samples
 
     var pcmMin = Float.POSITIVE_INFINITY
@@ -558,6 +576,7 @@ class IndicTinyHindiEngine(
     private const val VOCODER_PEAK_CEILING = 0.98f
     private const val VOCODER_PEAK_TARGET = 0.95f
     private val HINDI_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
+    private val ENGLISH_INDIA_LOCALE: Locale = Locale.forLanguageTag("en-IN")
     private val SENTENCE_SPLIT_REGEX = Regex("(?<=[।॥?!])\\s+|(?<!\\d)(?<![A-Z])\\.(?=\\s|$)")
     private val MULTI_SPACE_REGEX = Regex("\\s+")
     private val MULTI_COMMA_REGEX = Regex(",\\s*,+")
@@ -640,11 +659,115 @@ class IndicTinyHindiEngine(
      * Vocos `vocoder.onnx` can emit raw STFT reconstructions above ±1.0 (`6.0–9.2x`).
      * Attenuate linearly instead of clipping so WAV output preserves headroom and zero clipped samples.
      */
+    internal fun trimExcessiveInternalSilence(
+      samples: FloatArray,
+      sampleRateHz: Int,
+      threshold: Float = 0.004f,
+      maxPauseMs: Int = 350,
+      targetPauseMs: Int = 220,
+      crossfadeMs: Int = 5,
+    ): FloatArray {
+      if (samples.isEmpty() || sampleRateHz <= 0) return samples
+      val maxPauseSamples = (maxPauseMs * sampleRateHz / 1000.0).roundToInt().coerceAtLeast(1)
+      val targetPauseSamples = (targetPauseMs * sampleRateHz / 1000.0).roundToInt().coerceIn(0, maxPauseSamples)
+      val crossfadeSamples = (crossfadeMs * sampleRateHz / 1000.0).roundToInt().coerceAtLeast(0)
+
+      val firstActive = samples.indexOfFirst { it.isFinite() && abs(it) >= threshold }
+      val lastActive = samples.indexOfLast { it.isFinite() && abs(it) >= threshold }
+      if (firstActive < 0 || lastActive <= firstActive) return samples
+
+      val out = ArrayList<Float>(samples.size)
+      for (i in 0 until firstActive) out.add(samples[i])
+
+      var i = firstActive
+      while (i <= lastActive) {
+        if (!samples[i].isFinite() || abs(samples[i]) < threshold) {
+          val runStart = i
+          while (i <= lastActive && (!samples[i].isFinite() || abs(samples[i]) < threshold)) {
+            i++
+          }
+          val runLen = i - runStart
+          if (runLen > maxPauseSamples) {
+            val headLen = targetPauseSamples / 2
+            val tailLen = targetPauseSamples - headLen
+            val fade = minOf(crossfadeSamples, headLen, tailLen)
+            for (k in 0 until headLen) {
+              val s = samples[runStart + k]
+              out.add(if (k >= headLen - fade && fade > 0) {
+                val t = (k - (headLen - fade) + 1).toFloat() / (fade + 1).toFloat()
+                s * (1f - t) + samples[i - tailLen + (k - (headLen - fade))] * t
+              } else {
+                s
+              })
+            }
+            for (k in fade until tailLen) {
+              out.add(samples[i - tailLen + k])
+            }
+          } else {
+            for (k in runStart until i) out.add(samples[k])
+          }
+        } else {
+          out.add(samples[i])
+          i++
+        }
+      }
+      for (k in lastActive + 1 until samples.size) out.add(samples[k])
+      if (out.size == samples.size) return samples
+      return FloatArray(out.size) { idx -> out[idx] }
+    }
+
+    internal fun applyDeHarshFilter(samples: FloatArray, alpha: Float = 0.12f): FloatArray {
+      if (samples.isEmpty()) return samples
+      val a = alpha.coerceIn(0f, 0.95f)
+      if (a == 0f) return samples
+      val oneMinusA = 1f - a
+      val out = FloatArray(samples.size)
+      var prev = if (samples[0].isFinite()) samples[0] else 0f
+      out[0] = prev
+      for (i in 1 until samples.size) {
+        val x = if (samples[i].isFinite()) samples[i] else 0f
+        prev = oneMinusA * x + a * prev
+        out[i] = prev
+      }
+      return out
+    }
+
+    internal fun applySoftPeakLimiter(
+      samples: FloatArray,
+      threshold: Float = 0.70f,
+      ceiling: Float = 0.92f,
+    ): FloatArray {
+      if (samples.isEmpty()) return samples
+      val range = (ceiling - threshold).coerceAtLeast(1e-4f)
+      var needsLimit = false
+      for (s in samples) {
+        if (s.isFinite() && abs(s) > threshold) {
+          needsLimit = true
+          break
+        }
+      }
+      if (!needsLimit) return samples
+      return FloatArray(samples.size) { i ->
+        val x = samples[i]
+        if (!x.isFinite()) {
+          0f
+        } else {
+          val a = abs(x)
+          if (a <= threshold) {
+            x
+          } else {
+            val shaped = threshold + range * tanh(((a - threshold) / range).toDouble()).toFloat()
+            if (x < 0f) -shaped else shaped
+          }
+        }
+      }
+    }
+
     internal fun normalizeVocoderPeakIfHot(combined: FloatArray): PeakScaleResult {
       var rawPeak = 0f
       for (s in combined) {
         if (s.isFinite()) {
-          val a = kotlin.math.abs(s)
+          val a = abs(s)
           if (a > rawPeak) rawPeak = a
         }
       }
@@ -659,7 +782,7 @@ class IndicTinyHindiEngine(
       return PeakScaleResult(out, rawPeak, gain)
     }
 
-    fun parseConfig(cfgFile: File, manifestFile: File? = null): IndicTinyConfig {
+    fun parseConfig(cfgFile: File, manifestFile: File? = null, preferLang: String? = null): IndicTinyConfig {
       val root = JSONObject(cfgFile.readText(Charsets.UTF_8))
       val sampleRate = root.optInt("sample_rate", 24_000)
 
@@ -693,11 +816,44 @@ class IndicTinyHindiEngine(
       val synthObj = root.optJSONObject("synthesis") ?: JSONObject()
       val nTimesteps = synthObj.optInt("n_timesteps", 4)
       val temp = synthObj.optDouble("temperature", 0.667).toFloat()
-      val lengthScale = synthObj.optDouble("length_scale", 1.0).toFloat()
+      val speakerLengthScales = LinkedHashMap<String, Float>()
+      val rawLenScale = synthObj.opt("length_scale")
+      val lengthScale = when (rawLenScale) {
+        is JSONObject -> {
+          val keys = rawLenScale.keys()
+          var firstScale: Float? = null
+          while (keys.hasNext()) {
+            val k = keys.next()
+            val v = rawLenScale.optDouble(k, Double.NaN)
+            if (v.isFinite()) {
+              val fv = v.toFloat()
+              speakerLengthScales[k] = fv
+              if (firstScale == null) firstScale = fv
+            }
+          }
+          speakerLengthScales["default"] ?: firstScale ?: 1.0f
+        }
+        is Number -> rawLenScale.toFloat()
+        else -> 1.0f
+      }
       val pauseS = synthObj.optDouble("sentence_pause_s", 0.15).toFloat()
 
       val idsObj = root.optJSONObject("ids") ?: JSONObject()
-      val langId = idsObj.optLong("language", 1L)
+      val langId = if (idsObj.has("language")) {
+        idsObj.optLong("language", 1L)
+      } else {
+        val langsObj = idsObj.optJSONObject("languages")
+        when {
+          langsObj == null -> 1L
+          preferLang != null && langsObj.has(preferLang) -> langsObj.optLong(preferLang, 0L)
+          langsObj.has("en") -> langsObj.optLong("en", 0L)
+          langsObj.has("hi") -> langsObj.optLong("hi", 1L)
+          else -> {
+            val firstKey = langsObj.keys().asSequence().firstOrNull()
+            if (firstKey != null) langsObj.optLong(firstKey, 0L) else 0L
+          }
+        }
+      }
       val speakers = LinkedHashMap<String, Long>()
       val spkObj = idsObj.optJSONObject("speakers")
       if (spkObj != null) {
@@ -742,6 +898,7 @@ class IndicTinyHindiEngine(
         nTimesteps = nTimesteps,
         defaultTemperature = temp,
         lengthScale = lengthScale,
+        speakerLengthScales = speakerLengthScales,
         sentencePauseS = pauseS,
         languageId = langId,
         speakers = speakers,
@@ -753,11 +910,17 @@ class IndicTinyHindiEngine(
       )
     }
 
-    fun listVoices(dir: File): List<String> {
+    fun listVoices(dir: File, isEnglishModel: Boolean = false): List<String> {
+      val fallback = if (isEnglishModel) {
+        IndicTinyConfig.DEFAULT_ENGLISH_SPEAKERS.keys.toList()
+      } else {
+        IndicTinyConfig.DEFAULT_SPEAKERS.keys.toList()
+      }
       val cfgFile = File(dir, "config.json")
-      if (!cfgFile.isFile || cfgFile.length() == 0L) return IndicTinyConfig.DEFAULT_SPEAKERS.keys.toList()
-      return runCatching { parseConfig(cfgFile).speakers.keys.toList() }
-        .getOrDefault(IndicTinyConfig.DEFAULT_SPEAKERS.keys.toList())
+      if (!cfgFile.isFile || cfgFile.length() == 0L) return fallback
+      return runCatching {
+        parseConfig(cfgFile, preferLang = if (isEnglishModel) "en" else "hi").speakers.keys.toList()
+      }.getOrDefault(fallback)
     }
 
     fun dumpConfigHeader(dir: File): String {
@@ -770,7 +933,7 @@ class IndicTinyHindiEngine(
 
     private fun formatConfigHeader(cfg: IndicTinyConfig): String = String.format(
       Locale.ROOT,
-      "cfg: sr=%d mel=[%.4f,%.4f] vocab=%d(%s,blank=%b) steps=%d temp=%.3f len=%.2f pause=%.2fs spk=%s nfft=%d hop=%d pad=%s mult=%d",
+      "cfg: sr=%d mel=[%.4f,%.4f] vocab=%d(%s,blank=%b) steps=%d temp=%.3f len=%.2f%s pause=%.2fs lang=%d spk=%s nfft=%d hop=%d pad=%s mult=%d",
       cfg.sampleRateHz,
       cfg.melMean,
       cfg.melStd,
@@ -780,13 +943,51 @@ class IndicTinyHindiEngine(
       cfg.nTimesteps,
       cfg.defaultTemperature,
       cfg.lengthScale,
+      if (cfg.speakerLengthScales.isNotEmpty()) "(${cfg.speakerLengthScales.entries.joinToString(",") { "${it.key}=${it.value}" }})" else "",
       cfg.sentencePauseS,
+      cfg.languageId,
       cfg.speakers.entries.joinToString(",") { "${it.key}=${it.value}" },
       cfg.nFft,
       cfg.hopLength,
       cfg.vocoderPadding,
       cfg.frameMultiple,
     )
+
+    internal fun preprocessEnglishText(raw: String): String {
+      val trimmed = raw.trim()
+      if (trimmed.isEmpty()) return ""
+      val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
+        SpokenTextNormalizer.normalize(
+          rawText = trimmed,
+          locale = ENGLISH_INDIA_LOCALE,
+          preserveQuotes = false,
+        ),
+      )
+      return Normalizer.normalize(normalized, Normalizer.Form.NFC)
+        .replace('\u00A0', ' ')
+        .replace('’', '\'')
+        .replace('‘', '\'')
+        .replace('“', '"')
+        .replace('”', '"')
+        .replace("—", ", ")
+        .replace("–", ", ")
+        .replace(';', ',')
+        .replace(':', ',')
+        .replace('(', ',')
+        .replace(')', ',')
+        .replace("\"", "")
+        .replace("[", "")
+        .replace("]", "")
+        .replace("…", ".")
+        .replace(INTRA_WORD_HYPHEN_REGEX, " ")
+        .replace("-", " ")
+        .replace(MULTI_COMMA_REGEX, ",")
+        .replace(COMMA_BEFORE_END_PUNCT_REGEX, "$1")
+        .replace(MULTI_SPACE_REGEX, " ")
+        .trim()
+        .trim(',')
+        .trim()
+    }
 
     internal fun preprocessHindiText(raw: String): String {
       val trimmed = raw.trim()

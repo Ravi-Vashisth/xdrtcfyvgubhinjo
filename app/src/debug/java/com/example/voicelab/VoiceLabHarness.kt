@@ -16,6 +16,7 @@ import com.example.engine.speech.FolioBooksLoader
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.KokoroBakeoffEngine
+import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
 import com.example.voicelab.engines.PhononEnEngine
 import com.example.voicelab.engines.PhononVoiceOption
@@ -130,6 +131,12 @@ class VoiceLabHarness(
   @Volatile var lastMithiDiagnostics: String = ""
     private set
 
+  @Volatile var lastMesmDiagnostics: String = ""
+    private set
+
+  @Volatile var lastIndicEnDiagnostics: String = ""
+    private set
+
   fun listPhononVoices(): List<PhononVoiceOption> = PhononEnEngine.listVoices(engineDir("phonon_en"))
 
   fun dumpPhononTokenizerHeader(): String = PhononEnEngine.dumpTokenizerHeader(engineDir("phonon_en"))
@@ -137,6 +144,13 @@ class VoiceLabHarness(
   fun listIndicVoices(): List<String> = IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_hi"))
 
   fun dumpIndicConfigHeader(): String = IndicTinyHindiEngine.dumpConfigHeader(engineDir("indic_tiny_hi"))
+
+  fun listIndicEnVoices(): List<String> =
+    IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_en"), isEnglishModel = true)
+
+  fun dumpIndicEnConfigHeader(): String = IndicTinyHindiEngine.dumpConfigHeader(engineDir("indic_tiny_en"))
+
+  fun listMesmVoices(): List<String> = MesmTtsEngine.listVoices(engineDir("mesm_tts"))
 
   fun listMithiVoices(): List<String> = MithiEdgeEngine.listVoices(engineDir("mithi_edge"))
 
@@ -220,6 +234,76 @@ class VoiceLabHarness(
       perSentenceDiags.joinToString("\n")
     } else {
       indicEngine.lastDiagnostics
+    }
+    out
+  }
+
+  suspend fun runIndicTinyEnSuite(
+    voiceKey: String,
+    temperature: Float,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_en")
+    val indicEnEngine = IndicTinyHindiEngine(
+      temperatureOverride = temperature,
+      id = "indic_tiny_en",
+      isEnglishModel = true,
+    )
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { indicEnEngine },
+      engineId = "indic_tiny_en",
+      sentences = enSentences,
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && indicEnEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${indicEnEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    lastIndicEnDiagnostics = if (perSentenceDiags.isNotEmpty()) {
+      perSentenceDiags.joinToString("\n")
+    } else {
+      indicEnEngine.lastDiagnostics
+    }
+    out
+  }
+
+  suspend fun runMesmTtsSuite(
+    voiceKey: String,
+    speed: Float = MesmTtsEngine.DEFAULT_SPEED,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "mesm_tts")
+    val mesmEngine = MesmTtsEngine(context = appContext, speed = speed)
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { mesmEngine },
+      engineId = "mesm_tts",
+      sentences = enSentences,
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && mesmEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${mesmEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    lastMesmDiagnostics = if (perSentenceDiags.isNotEmpty()) {
+      perSentenceDiags.joinToString("\n")
+    } else {
+      mesmEngine.lastDiagnostics
     }
     out
   }

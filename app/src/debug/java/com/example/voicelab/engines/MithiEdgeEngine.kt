@@ -21,10 +21,12 @@ import java.nio.LongBuffer
 import java.util.Locale
 import java.util.Random
 import java.util.zip.GZIPInputStream
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.tanh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -112,7 +114,6 @@ class MithiEdgeEngine(
 
       val env = OrtEnvironment.getEnvironment()
       val threads = KokoroOrtEngine.recommendedThreadsForCores(Runtime.getRuntime().availableProcessors())
-      val enableArena = hasHighRamForArena(context)
 
       var sBert: OrtSession? = null
       var sReader: OrtSession? = null
@@ -121,12 +122,12 @@ class MithiEdgeEngine(
       var sStep: OrtSession? = null
       var sDec: OrtSession? = null
       try {
-        sBert = createSession(env, bertFile, threads, enableArena)
-        sReader = createSession(env, readerFile, threads, enableArena)
-        sMem = createSession(env, memFile, threads, enableArena)
-        sKv = createSession(env, kvFile, threads, enableArena)
-        sStep = createSession(env, stepFile, threads, enableArena)
-        sDec = createSession(env, decFile, threads, enableArena)
+        sBert = createSession(env, bertFile, threads)
+        sReader = createSession(env, readerFile, threads)
+        sMem = createSession(env, memFile, threads)
+        sKv = createSession(env, kvFile, threads)
+        sStep = createSession(env, stepFile, threads)
+        sDec = createSession(env, decFile, threads)
       } catch (t: Throwable) {
         listOf(sDec, sStep, sKv, sMem, sReader, sBert).forEach { s -> runCatching { s?.close() } }
         throw t
@@ -160,7 +161,7 @@ class MithiEdgeEngine(
       kvIoDesc = kvDesc
 
       val spStatus = if (loadedSp != null && loadedOld2New != null) "sp=OK" else "sp=FALLBACK_ZERO"
-      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t arena=$enableArena temp=$writerTemp topP=$writerTopP $kvDesc"
+      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t arena=false temp=$writerTemp topP=$writerTopP $kvDesc"
       "Loaded Mithi v1-edge (${loadedVoices.size} voices, ${threads}t, $spStatus)"
     }
   }
@@ -183,9 +184,8 @@ class MithiEdgeEngine(
     val autoLangKey = if (HindiDevanagariG2p.containsDevanagari(text)) "hi" else "en"
     val langId = writerLangIndices[autoLangKey] ?: if (autoLangKey == "hi") 0L else 1L
 
-    val chunks = splitLongText(text, maxChars = 260)
-    val pauseSamples = (SENTENCE_PAUSE_S * SAMPLE_RATE_HZ).toInt()
-    val pcmChunks = mutableListOf<FloatArray>()
+    val chunks = splitTextIntoChunks(text, maxChars = MAX_CHARS_PER_CHUNK, sampleRateHz = SAMPLE_RATE_HZ)
+    val pcmChunks = mutableListOf<Pair<FloatArray, Int>>()
     val allDropped = linkedSetOf<String>()
 
     var usedKvCache = true
@@ -199,74 +199,39 @@ class MithiEdgeEngine(
     val tStart = System.nanoTime()
     var ttfaMs = -1L
 
-    for ((chunkIdx, chunkText) in chunks.withIndex()) {
-      val enc = fe.encode(chunkText, speechBooks)
-      allDropped.addAll(enc.droppedTokens)
-      if (enc.encIds.size <= 2) continue
-
-      // If phoneme sequence exceeds 400 tokens, sub-split by word halves cleanly.
-      if (enc.encIds.size > MAX_PHONEMES_PER_CHUNK && chunkText.contains(' ')) {
-        val mid = chunkText.length / 2
-        val splitPos = chunkText.lastIndexOf(' ', mid).takeIf { it > 0 } ?: chunkText.indexOf(' ', mid)
-        if (splitPos in 1 until chunkText.length) {
-          val subA = synthesize(chunkText.substring(0, splitPos).trim(), voiceKey, lang)
-          val subB = synthesize(chunkText.substring(splitPos + 1).trim(), voiceKey, lang)
-          return@withContext BakeoffAudio(
-            samples = concatWithPause(listOf(subA.samples, subB.samples), pauseSamples),
-            voice = voiceKey,
-            ttfaMs = subA.ttfaMs,
-            droppedTokens = (subA.droppedTokens + subB.droppedTokens).distinct(),
-          )
-        }
-      }
-
-      val ne = enc.encIds.size
-      totalWords += enc.words.size
-      totalGroups += enc.nGroups
-
-      val (wordVec, hasWord) = runIndicBert(env, enc)
-      if (hasWord.any { it }) hasWordUsed = true
-
-      val hEnc = runReader(env, enc.encIds, wordVec, hasWord, spkId, langId)
-      val (memK, memV, memShape) = runWriterMem(env, hEnc, ne)
-      val rng = Random(0L + chunkIdx.toLong())
-
-      val ar = runWriterLoop(
+    for ((chunkIdx, chunk) in chunks.withIndex()) {
+      val subRes = synthesizeChunkRecursive(
         env = env,
-        encIds = enc.encIds,
-        hEnc = hEnc,
-        memK = memK,
-        memV = memV,
-        memShape = memShape,
+        fe = fe,
         depth = depth,
-        pauseIds = fe.pauseIds,
-        rng = rng,
-      )
-      if (!ar.usedKv) {
-        usedKvCache = false
-        if (ar.kvErr.isNotBlank()) kvFailureReason = ar.kvErr
-      }
-      totalBreaths += ar.breathsInserted
-
-      val pcm = decodeProsodyAndAudio(
-        env = env,
-        decIds = ar.decIds,
-        codes = ar.codes,
+        chunkText = chunk.text,
+        pauseAfterSamples = chunk.pauseAfterSamples,
         style128 = style128,
+        spkId = spkId,
+        langId = langId,
+        seed = chunkIdx.toLong(),
+        depthLevel = 0,
+        tStartNs = tStart,
       )
-      totalT += pcm.tFrames
-      totalF += pcm.fFrames
-      if (pcm.audio.isNotEmpty()) {
-        if (ttfaMs < 0L) ttfaMs = (System.nanoTime() - tStart) / 1_000_000L
-        pcmChunks += pcm.audio
-      }
+      allDropped.addAll(subRes.droppedTokens)
+      if (!subRes.usedKv) usedKvCache = false
+      if (subRes.kvErr.isNotBlank()) kvFailureReason = subRes.kvErr
+      if (subRes.hasWordUsed) hasWordUsed = true
+      totalWords += subRes.totalWords
+      totalGroups += subRes.totalGroups
+      totalBreaths += subRes.totalBreaths
+      totalT += subRes.totalT
+      totalF += subRes.totalF
+      if (ttfaMs < 0L && subRes.ttfaMs >= 0L) ttfaMs = subRes.ttfaMs
+      pcmChunks.addAll(subRes.audioWithPauses)
     }
 
     if (pcmChunks.isEmpty()) {
       error("Mithi generated 0 audio samples (dropped=${allDropped.joinToString("")})")
     }
 
-    val combined = concatWithPause(pcmChunks, pauseSamples)
+    val combinedRaw = concatChunksWithPauses(pcmChunks)
+    val combined = applySoftPeakLimiter(combinedRaw)
     var pMin = Float.POSITIVE_INFINITY
     var pMax = Float.NEGATIVE_INFINITY
     for (s in combined) {
@@ -283,11 +248,12 @@ class MithiEdgeEngine(
     val droppedList = allDropped.toList()
     lastDiagnostics = String.format(
       Locale.ROOT,
-      "mithi[%s lang=%s temp=%.2f topP=%.2f] kv=%b%s hasWord=%b words=%d/%d breaths=%d T=%d F=%d dropped=%d[%s] pcm=%.4f..%.4f",
+      "mithi[%s lang=%s temp=%.2f topP=%.2f] chunks=%d kv=%b%s hasWord=%b words=%d/%d breaths=%d T=%d F=%d dropped=%d[%s] pcm=%.4f..%.4f",
       voiceKey,
       autoLangKey,
       writerTemp,
       writerTopP,
+      pcmChunks.size,
       usedKvCache,
       if (kvFailureReason.isNotBlank()) "(${kvFailureReason.take(64)})" else "",
       hasWordUsed,
@@ -308,6 +274,104 @@ class MithiEdgeEngine(
       voice = voiceKey,
       ttfaMs = if (ttfaMs >= 0L) ttfaMs else totalMs,
       droppedTokens = droppedList,
+    )
+  }
+
+  private class ChunkSynthResult(
+    val audioWithPauses: List<Pair<FloatArray, Int>>,
+    val droppedTokens: List<String>,
+    val usedKv: Boolean,
+    val kvErr: String,
+    val hasWordUsed: Boolean,
+    val totalWords: Int,
+    val totalGroups: Int,
+    val totalBreaths: Int,
+    val totalT: Int,
+    val totalF: Int,
+    val ttfaMs: Long,
+  )
+
+  private fun synthesizeChunkRecursive(
+    env: OrtEnvironment,
+    fe: MithiFrontend,
+    depth: MithiDepthMlp,
+    chunkText: String,
+    pauseAfterSamples: Int,
+    style128: FloatArray,
+    spkId: Long,
+    langId: Long,
+    seed: Long,
+    depthLevel: Int,
+    tStartNs: Long,
+  ): ChunkSynthResult {
+    val enc = fe.encode(chunkText, speechBooks)
+    if (enc.encIds.size <= 2) {
+      return ChunkSynthResult(emptyList(), enc.droppedTokens, true, "", false, 0, 0, 0, 0, 0, -1L)
+    }
+
+    if (enc.encIds.size > MAX_PHONEMES_PER_CHUNK && chunkText.contains(' ') && depthLevel < 4) {
+      val (left, right) = splitAtWordMidpoint(chunkText)
+      if (left.isNotEmpty() && right.isNotEmpty()) {
+        val clausePause = (CLAUSE_PAUSE_S * SAMPLE_RATE_HZ).toInt()
+        val resA = synthesizeChunkRecursive(
+          env, fe, depth, left, clausePause, style128, spkId, langId, seed * 2L, depthLevel + 1, tStartNs,
+        )
+        val resB = synthesizeChunkRecursive(
+          env, fe, depth, right, pauseAfterSamples, style128, spkId, langId, seed * 2L + 1L, depthLevel + 1, tStartNs,
+        )
+        return ChunkSynthResult(
+          audioWithPauses = resA.audioWithPauses + resB.audioWithPauses,
+          droppedTokens = (enc.droppedTokens + resA.droppedTokens + resB.droppedTokens).distinct(),
+          usedKv = resA.usedKv && resB.usedKv,
+          kvErr = resB.kvErr.ifBlank { resA.kvErr },
+          hasWordUsed = resA.hasWordUsed || resB.hasWordUsed,
+          totalWords = resA.totalWords + resB.totalWords,
+          totalGroups = resA.totalGroups + resB.totalGroups,
+          totalBreaths = resA.totalBreaths + resB.totalBreaths,
+          totalT = resA.totalT + resB.totalT,
+          totalF = resA.totalF + resB.totalF,
+          ttfaMs = if (resA.ttfaMs >= 0L) resA.ttfaMs else resB.ttfaMs,
+        )
+      }
+    }
+
+    val ne = enc.encIds.size
+    val (wordVec, hasWord) = runIndicBert(env, enc)
+    val hEnc = runReader(env, enc.encIds, wordVec, hasWord, spkId, langId)
+    val (memK, memV, memShape) = runWriterMem(env, hEnc, ne)
+    val rng = Random(seed)
+
+    val ar = runWriterLoop(
+      env = env,
+      encIds = enc.encIds,
+      hEnc = hEnc,
+      memK = memK,
+      memV = memV,
+      memShape = memShape,
+      depth = depth,
+      pauseIds = fe.pauseIds,
+      rng = rng,
+    )
+    val pcm = decodeProsodyAndAudio(
+      env = env,
+      decIds = ar.decIds,
+      codes = ar.codes,
+      style128 = style128,
+    )
+    val list = if (pcm.audio.isNotEmpty()) listOf(pcm.audio to pauseAfterSamples) else emptyList()
+    val ttfa = if (pcm.audio.isNotEmpty()) (System.nanoTime() - tStartNs) / 1_000_000L else -1L
+    return ChunkSynthResult(
+      audioWithPauses = list,
+      droppedTokens = enc.droppedTokens,
+      usedKv = ar.usedKv,
+      kvErr = ar.kvErr,
+      hasWordUsed = hasWord.any { it },
+      totalWords = enc.words.size,
+      totalGroups = enc.nGroups,
+      totalBreaths = ar.breathsInserted,
+      totalT = pcm.tFrames,
+      totalF = pcm.fFrames,
+      ttfaMs = ttfa,
     )
   }
 
@@ -528,14 +592,15 @@ class MithiEdgeEngine(
             pastLen = newLen
             hStep
           } else {
-            val err = kvResult.exceptionOrNull()
-            kvErrMsg = "step$step: ${err?.message ?: err?.javaClass?.simpleName ?: "kv error"}"
             val fallback = runWriterStepFallback(env, decIds + tok, histH, codes, memKT, memVT)
             if (step == 0 && fallback.presentK != null && fallback.presentV != null) {
               pastK = fallback.presentK
               pastV = fallback.presentV
               pastLen = fallback.nextLen
+              kvErrMsg = ""
             } else {
+              val err = kvResult.exceptionOrNull()
+              kvErrMsg = "step$step: ${err?.message ?: err?.javaClass?.simpleName ?: "kv error"}"
               useKv = false
             }
             fallback.h
@@ -804,22 +869,14 @@ class MithiEdgeEngine(
     env: OrtEnvironment,
     modelFile: File,
     threads: Int,
-    enableArena: Boolean,
   ): OrtSession =
     OrtSession.SessionOptions().use { opts ->
       opts.setIntraOpNumThreads(threads)
       opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-      opts.setCPUArenaAllocator(enableArena)
-      opts.setMemoryPatternOptimization(enableArena)
+      opts.setCPUArenaAllocator(false)
+      opts.setMemoryPatternOptimization(false)
       env.createSession(modelFile.absolutePath, opts)
     }
-
-  private fun hasHighRamForArena(ctx: Context): Boolean = runCatching {
-    val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
-    val mi = android.app.ActivityManager.MemoryInfo()
-    am.getMemoryInfo(mi)
-    mi.totalMem >= 3_500L * 1024L * 1024L
-  }.getOrDefault(false)
 
   private fun resolveOnnxFile(srcDir: File, cacheDir: File, name: String): File {
     val unpacked = File(cacheDir, name)
@@ -859,34 +916,20 @@ class MithiEdgeEngine(
     }
   }
 
-  private fun splitLongText(text: String, maxChars: Int): List<String> {
-    val trimmed = text.trim()
-    if (trimmed.length <= maxChars) return listOf(trimmed)
-    val parts = trimmed.split(Regex("(?<=[।॥.?!;])\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
-    if (parts.size <= 1) return listOf(trimmed)
-    val out = mutableListOf<String>()
-    val cur = StringBuilder()
-    for (p in parts) {
-      if (cur.isNotEmpty() && cur.length + p.length + 1 > maxChars) {
-        out += cur.toString()
-        cur.setLength(0)
-      }
-      if (cur.isNotEmpty()) cur.append(' ')
-      cur.append(p)
+  private fun concatChunksWithPauses(chunks: List<Pair<FloatArray, Int>>): FloatArray {
+    if (chunks.isEmpty()) return FloatArray(0)
+    if (chunks.size == 1) return chunks.first().first
+    var total = 0
+    for ((idx, pair) in chunks.withIndex()) {
+      total += pair.first.size
+      if (idx < chunks.lastIndex) total += pair.second.coerceAtLeast(0)
     }
-    if (cur.isNotEmpty()) out += cur.toString()
-    return out
-  }
-
-  private fun concatWithPause(chunks: List<FloatArray>, pauseSamples: Int): FloatArray {
-    if (chunks.size == 1) return chunks.first()
-    val total = chunks.sumOf { it.size } + pauseSamples * (chunks.size - 1)
     val out = FloatArray(total)
     var pos = 0
-    for ((idx, c) in chunks.withIndex()) {
-      System.arraycopy(c, 0, out, pos, c.size)
-      pos += c.size
-      if (idx < chunks.lastIndex) pos += pauseSamples
+    for ((idx, pair) in chunks.withIndex()) {
+      System.arraycopy(pair.first, 0, out, pos, pair.first.size)
+      pos += pair.first.size
+      if (idx < chunks.lastIndex) pos += pair.second.coerceAtLeast(0)
     }
     return out
   }
@@ -901,10 +944,131 @@ class MithiEdgeEngine(
     private const val CLS_ID = 2L
     private const val SEP_ID = 3L
     private const val MAX_BREATHS = 20
+    private const val MAX_CHARS_PER_CHUNK = 140
+    private const val CLAUSE_SPLIT_THRESHOLD = 120
+    private const val MIN_CLAUSE_SIDE_CHARS = 25
     private const val MAX_PHONEMES_PER_CHUNK = 400
     private const val EDGE_MAX_DUR = 2
     private const val PITCH_SHIFT_ST = 0.6
     private const val SENTENCE_PAUSE_S = 0.15
+    private const val CLAUSE_PAUSE_S = 0.06
+
+    internal data class TextChunk(
+      val text: String,
+      val pauseAfterSamples: Int,
+    )
+
+    internal fun splitAtWordMidpoint(chunkText: String): Pair<String, String> {
+      val mid = chunkText.length / 2
+      val splitPos = chunkText.lastIndexOf(' ', mid).takeIf { it > 0 } ?: chunkText.indexOf(' ', mid)
+      if (splitPos !in 1 until chunkText.length) return chunkText to ""
+      return chunkText.substring(0, splitPos).trim() to chunkText.substring(splitPos + 1).trim()
+    }
+
+    internal fun splitTextIntoChunks(
+      text: String,
+      maxChars: Int = MAX_CHARS_PER_CHUNK,
+      sampleRateHz: Int = SAMPLE_RATE_HZ,
+    ): List<TextChunk> {
+      val trimmed = text.trim()
+      if (trimmed.isEmpty()) return emptyList()
+      val sentencePause = (SENTENCE_PAUSE_S * sampleRateHz).toInt()
+      val clausePause = (CLAUSE_PAUSE_S * sampleRateHz).toInt()
+      val sentenceParts = trimmed
+        .split(Regex("(?<=[।॥.?!])\\s+"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
+      val expanded = mutableListOf<TextChunk>()
+      for (sent in sentenceParts) {
+        if (sent.length > CLAUSE_SPLIT_THRESHOLD) {
+          val clauses = splitOversizedSentenceAtClauses(sent)
+          clauses.forEachIndexed { idx, clause ->
+            val pause = if (idx < clauses.lastIndex) clausePause else sentencePause
+            expanded += TextChunk(clause, pause)
+          }
+        } else {
+          expanded += TextChunk(sent, sentencePause)
+        }
+      }
+
+      val packed = mutableListOf<TextChunk>()
+      val cur = StringBuilder()
+      var curPause = sentencePause
+      for (item in expanded) {
+        if (cur.isNotEmpty() && cur.length + item.text.length + 1 > maxChars) {
+          packed += TextChunk(cur.toString(), curPause)
+          cur.setLength(0)
+        }
+        if (cur.isNotEmpty()) cur.append(' ')
+        cur.append(item.text)
+        curPause = item.pauseAfterSamples
+      }
+      if (cur.isNotEmpty()) packed += TextChunk(cur.toString(), curPause)
+      return packed
+    }
+
+    private fun splitOversizedSentenceAtClauses(sentence: String): List<String> {
+      val out = mutableListOf<String>()
+      var remaining = sentence.trim()
+      val delimiters = charArrayOf(',', '—', '–', ':', ';')
+      while (remaining.length > CLAUSE_SPLIT_THRESHOLD) {
+        val mid = remaining.length / 2
+        var bestPos = -1
+        var bestDist = Int.MAX_VALUE
+        for (i in remaining.indices) {
+          if (remaining[i] in delimiters) {
+            val leftLen = remaining.substring(0, i + 1).trim().length
+            val rightLen = remaining.substring(i + 1).trim().length
+            if (leftLen >= MIN_CLAUSE_SIDE_CHARS && rightLen >= MIN_CLAUSE_SIDE_CHARS) {
+              val dist = abs(i - mid)
+              if (dist < bestDist) {
+                bestDist = dist
+                bestPos = i
+              }
+            }
+          }
+        }
+        if (bestPos < 0) break
+        val left = remaining.substring(0, bestPos + 1).trim()
+        val right = remaining.substring(bestPos + 1).trim()
+        out += left
+        remaining = right
+      }
+      if (remaining.isNotEmpty()) out += remaining
+      return out
+    }
+
+    internal fun applySoftPeakLimiter(
+      samples: FloatArray,
+      threshold: Float = 0.55f,
+      ceiling: Float = 0.85f,
+    ): FloatArray {
+      if (samples.isEmpty()) return samples
+      val range = (ceiling - threshold).coerceAtLeast(1e-4f)
+      var needsLimit = false
+      for (s in samples) {
+        if (s.isFinite() && abs(s) > threshold) {
+          needsLimit = true
+          break
+        }
+      }
+      if (!needsLimit) return samples
+      return FloatArray(samples.size) { i ->
+        val x = samples[i]
+        if (!x.isFinite()) {
+          0f
+        } else {
+          val a = abs(x)
+          if (a <= threshold) {
+            x
+          } else {
+            val shaped = threshold + range * tanh(((a - threshold) / range).toDouble()).toFloat()
+            if (x < 0f) -shaped else shaped
+          }
+        }
+      }
+    }
 
     val TOP_PICKS = listOf("charvi", "satvik", "vaidehi", "anirban")
     private val DEFAULT_VOICE_ORDER = listOf(

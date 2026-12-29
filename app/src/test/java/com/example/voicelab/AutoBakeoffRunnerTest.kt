@@ -346,7 +346,7 @@ class AutoBakeoffRunnerTest {
   @Test
   fun runFullAutoBakeoffHandlesAllEnginesMissingAndBalancesKeepScreenOn() = runTest {
     val harness = VoiceLabHarness(context)
-    // Ensure clean folders (none of the 4 engines installed in Robolectric test env)
+    // Ensure clean folders (none of the 6 engines installed in Robolectric test env)
     AutoBakeoffRunner.ENGINE_ORDER.forEach { harness.deleteEnginePack(it) }
 
     var acquireCount = 0
@@ -373,6 +373,35 @@ class AutoBakeoffRunnerTest {
     assertNotNull(summary.zipFile)
     assertTrue(summary.zipFile!!.isFile)
     assertTrue(summary.reportMarkdown.contains("MISSING_ENGINE:"))
+    harness.close()
+  }
+
+  @Test
+  fun phase1bEnginesRegisteredAndPlannedProperly() {
+    val specIds = VoiceLabCatalog.ENGINE_SPECS.map { it.id }
+    assertTrue("mesm_tts must be in VoiceLabCatalog", "mesm_tts" in specIds)
+    assertTrue("indic_tiny_en must be in VoiceLabCatalog", "indic_tiny_en" in specIds)
+    assertTrue("mesm_tts must be in ENGINE_ORDER", "mesm_tts" in AutoBakeoffRunner.ENGINE_ORDER)
+    assertTrue("indic_tiny_en must be in ENGINE_ORDER", "indic_tiny_en" in AutoBakeoffRunner.ENGINE_ORDER)
+    assertEquals(VoiceLabDownloader.MESM_TTS_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("mesm_tts"))
+    assertEquals(VoiceLabDownloader.INDIC_TINY_EN_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("indic_tiny_en"))
+
+    val harness = VoiceLabHarness(context)
+    val preset = AutoBakeoffRunner.defaultVoicePreset(context, harness)
+    val mesmPreset = preset.filter { it.engineId == "mesm_tts" }
+    assertEquals(9, mesmPreset.size)
+    assertEquals(
+      setOf("wren", "hadley", "miles", "bryony", "edwin"),
+      mesmPreset.filter { it.selected }.map { it.voiceKey }.toSet(),
+    )
+    val mesmPairs = AutoBakeoffRunner.planTasksForEngine("mesm_tts", BenchmarkMode.DEEP, mesmPreset.filter { it.selected })
+    assertTrue("US voices must only get US_EN", mesmPairs.filter { it.first.voiceKey == "wren" }.all { it.second.bucket == BakeoffBenchmarkSuite.BUCKET_US_EN })
+    assertTrue("UK voices must only get UK_EN", mesmPairs.filter { it.first.voiceKey == "bryony" }.all { it.second.bucket == BakeoffBenchmarkSuite.BUCKET_UK_EN })
+
+    val indicEnPreset = preset.filter { it.engineId == "indic_tiny_en" }
+    assertEquals(setOf("en_lim_F", "en_lim_M"), indicEnPreset.map { it.voiceKey }.toSet())
+    val indicEnPairs = AutoBakeoffRunner.planTasksForEngine("indic_tiny_en", BenchmarkMode.DEEP, indicEnPreset)
+    assertTrue("indic_tiny_en must only receive English sentences", indicEnPairs.all { it.second.lang.startsWith("en") })
     harness.close()
   }
 

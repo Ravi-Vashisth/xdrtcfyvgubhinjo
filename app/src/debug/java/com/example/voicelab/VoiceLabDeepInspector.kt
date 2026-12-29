@@ -49,7 +49,7 @@ internal class VoiceLabDeepInspector(
   fun inspectAll(onProgress: (String) -> Unit): DeepInspectReport {
     val combinedFile = File(rootDir, COMBINED_REPORT_NAME)
     val perEngineFiles = LinkedHashMap<String, File>()
-    val targets = mutableListOf("indic_tiny_hi", "mithi_edge", "phonon_en")
+    val targets = mutableListOf("mesm_tts", "indic_tiny_en", "indic_tiny_hi", "mithi_edge", "phonon_en")
     if (isKokoroAvailable()) {
       targets += "kokoro"
     }
@@ -206,7 +206,13 @@ internal class VoiceLabDeepInspector(
 
     val handledJsonNames = mutableSetOf("voices.json", "tokenizer.json")
     when (engineId) {
-      "indic_tiny_hi" -> {
+      "mesm_tts" -> {
+        val tokFile = File(dir, "tokenizer.json")
+        if (tokFile.isFile) {
+          VoiceLabBinaryParsers.dumpRawFileFull(sb, tokFile)
+        }
+      }
+      "indic_tiny_hi", "indic_tiny_en" -> {
         VoiceLabBinaryParsers.dumpRawFileFull(sb, File(dir, "onnx_manifest.json"))
         handledJsonNames += "onnx_manifest.json"
         VoiceLabBinaryParsers.dumpIndicExtraChecks(sb, dir)

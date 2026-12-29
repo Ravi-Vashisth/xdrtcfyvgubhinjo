@@ -20,6 +20,7 @@ import com.example.engine.speech.FolioBooksLoader
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.KokoroBakeoffEngine
+import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
 import com.example.voicelab.engines.PhononEnEngine
 import java.io.BufferedOutputStream
@@ -112,7 +113,14 @@ data class AutoBakeoffSummary(
  */
 object AutoBakeoffRunner {
 
-  val ENGINE_ORDER: List<String> = listOf("kokoro", "phonon_en", "indic_tiny_hi", "mithi_edge")
+  val ENGINE_ORDER: List<String> = listOf(
+    "kokoro",
+    "mesm_tts",
+    "indic_tiny_en",
+    "indic_tiny_hi",
+    "mithi_edge",
+    "phonon_en",
+  )
   const val DEFAULT_BETWEEN_ENGINE_COOLDOWN_MS = 20_000L
   private const val THERMAL_COOLDOWN_MAX_MS = 30_000L
   private const val THERMAL_COOLDOWN_POLL_MS = 2000L
@@ -238,6 +246,35 @@ object AutoBakeoffRunner {
       )
     }
 
+    // 5. Mesm-TTS (US/UK EN category-matched)
+    val mesmDefaultChecked = setOf("wren", "hadley", "miles", "bryony", "edwin")
+    val mesmVoices = harness.listMesmVoices().ifEmpty { MesmTtsEngine.ALL_KNOWN_VOICES }
+    mesmVoices.forEach { vk ->
+      val isUk = vk in MesmTtsEngine.UK_VOICES
+      val catFilter = setOf(
+        if (isUk) BakeoffBenchmarkSuite.BUCKET_UK_EN else BakeoffBenchmarkSuite.BUCKET_US_EN,
+      )
+      val accent = if (isUk) "UK EN" else "US EN"
+      options += AutoVoiceOption(
+        engineId = "mesm_tts",
+        voiceKey = vk,
+        label = "$vk ($accent)",
+        categoryFilter = catFilter,
+        selected = vk in mesmDefaultChecked,
+      )
+    }
+
+    // 6. Indic Tiny English (Indian English, US/UK EN sentences)
+    val indicEnVoices = harness.listIndicEnVoices().ifEmpty { listOf("en_lim_F", "en_lim_M") }
+    indicEnVoices.forEach { vk ->
+      options += AutoVoiceOption(
+        engineId = "indic_tiny_en",
+        voiceKey = vk,
+        label = "$vk (IN EN)",
+        selected = true,
+      )
+    }
+
     return options
   }
 
@@ -267,11 +304,17 @@ object AutoBakeoffRunner {
           File(dir, "tokenizer.json").let { it.isFile && it.length() > 0L } &&
           hasBins
       }
-      "indic_tiny_hi" -> {
+      "indic_tiny_hi", "indic_tiny_en" -> {
         File(dir, "text_encoder.onnx").let { it.isFile && it.length() > 0L } &&
           File(dir, "flow_decoder.onnx").let { it.isFile && it.length() > 0L } &&
           File(dir, "vocoder.onnx").let { it.isFile && it.length() > 0L } &&
           File(dir, "config.json").let { it.isFile && it.length() > 0L }
+      }
+      "mesm_tts" -> {
+        val hasVoiceOnnx = dir.listFiles()?.any {
+          it.isFile && it.name.endsWith(".onnx", ignoreCase = true) && it.length() > 0L
+        } == true
+        File(dir, "tokenizer.json").let { it.isFile && it.length() > 0L } && hasVoiceOnnx
       }
       "mithi_edge" -> {
         File(dir, "config.json").let { it.isFile && it.length() > 0L } &&
@@ -719,6 +762,8 @@ object AutoBakeoffRunner {
   ): BakeoffEngine =
     when (engineId) {
       "kokoro" -> KokoroBakeoffEngine(context)
+      "mesm_tts" -> MesmTtsEngine(context = context)
+      "indic_tiny_en" -> IndicTinyHindiEngine(id = "indic_tiny_en", isEnglishModel = true)
       "phonon_en" -> PhononEnEngine(temperature = PhononEnEngine.DEFAULT_TEMPERATURE)
       "indic_tiny_hi" -> IndicTinyHindiEngine()
       "mithi_edge" -> MithiEdgeEngine(context = context, unpackedDir = harness.unpackedDir("mithi_edge"))
@@ -1232,6 +1277,8 @@ object AutoBakeoffRunner {
   private fun shortEngineName(id: String): String =
     when (id) {
       "kokoro" -> "Kokoro"
+      "mesm_tts" -> "Mesm"
+      "indic_tiny_en" -> "Indic EN"
       "phonon_en" -> "Phonon"
       "indic_tiny_hi" -> "Indic Tiny"
       "mithi_edge" -> "Mithi"

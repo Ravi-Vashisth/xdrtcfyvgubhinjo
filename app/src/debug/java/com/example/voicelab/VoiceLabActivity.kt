@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.FolioVoiceTheme
+import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
 import com.example.voicelab.engines.PhononVoiceOption
 import java.util.Locale
@@ -166,6 +167,16 @@ private fun VoiceLabScreen(
   var mithiGreedy by remember { mutableStateOf(false) }
   var mithiDiag by remember { mutableStateOf(harness.lastMithiDiagnostics) }
 
+  var mesmVoices by remember { mutableStateOf(harness.listMesmVoices()) }
+  var selectedMesmVoice by remember { mutableStateOf(mesmVoices.firstOrNull().orEmpty().ifBlank { "wren" }) }
+  var mesmSpeed by remember { mutableStateOf(MesmTtsEngine.DEFAULT_SPEED) }
+  var mesmDiag by remember { mutableStateOf(harness.lastMesmDiagnostics) }
+
+  var indicEnVoices by remember { mutableStateOf(harness.listIndicEnVoices()) }
+  var selectedIndicEnVoice by remember { mutableStateOf(indicEnVoices.firstOrNull().orEmpty().ifBlank { "en_lim_F" }) }
+  var indicEnTemperature by remember { mutableStateOf(0.667f) }
+  var indicEnDiag by remember { mutableStateOf(harness.dumpIndicEnConfigHeader()) }
+
   fun syncRubricCandidates(newRows: List<BakeoffResult>) {
     val cands = newRows.filter { it.error == null }.map { it.engine to it.voice }.distinct()
     cands.forEach { key ->
@@ -204,6 +215,18 @@ private fun VoiceLabScreen(
       selectedMithiVoice = mVoices.firstOrNull().orEmpty().ifBlank { "charvi" }
     }
     mithiDiag = harness.lastMithiDiagnostics
+    val msVoices = harness.listMesmVoices()
+    mesmVoices = msVoices
+    if (selectedMesmVoice !in msVoices) {
+      selectedMesmVoice = msVoices.firstOrNull().orEmpty().ifBlank { "wren" }
+    }
+    mesmDiag = harness.lastMesmDiagnostics
+    val ieVoices = harness.listIndicEnVoices()
+    indicEnVoices = ieVoices
+    if (selectedIndicEnVoice !in ieVoices) {
+      selectedIndicEnVoice = ieVoices.firstOrNull().orEmpty().ifBlank { "en_lim_F" }
+    }
+    indicEnDiag = harness.lastIndicEnDiagnostics.ifBlank { harness.dumpIndicEnConfigHeader() }
     installedEngines = AutoBakeoffRunner.detectInstalledEngines(context, harness)
     val prevSelected = autoVoiceOptions.associate { it.uniqueId to it.selected }
     autoVoiceOptions = AutoBakeoffRunner.defaultVoicePreset(context, harness).map { opt ->
@@ -493,6 +516,54 @@ private fun VoiceLabScreen(
               applySuiteOutput("mithi_edge", out)
               if (harness.lastMithiDiagnostics.isNotBlank()) {
                 mithiDiag = harness.lastMithiDiagnostics
+              }
+              isBusy = false
+            }
+          },
+          mesmVoices = if (engineId == "mesm_tts") mesmVoices else emptyList(),
+          selectedMesmVoice = selectedMesmVoice,
+          mesmSpeed = mesmSpeed,
+          mesmDiagnostics = if (engineId == "mesm_tts") mesmDiag else "",
+          onSelectMesmVoice = { selectedMesmVoice = it },
+          onSelectMesmSpeed = { mesmSpeed = it },
+          onRunMesm = {
+            scope.launch {
+              isBusy = true
+              revealBlind = false
+              val out = harness.runMesmTtsSuite(
+                voiceKey = selectedMesmVoice,
+                speed = mesmSpeed,
+                mode = benchmarkMode,
+                determinismCheck = determinismCheck,
+                onProgress = { msg -> statusMessage = msg },
+              )
+              applySuiteOutput("mesm_tts", out)
+              if (harness.lastMesmDiagnostics.isNotBlank()) {
+                mesmDiag = harness.lastMesmDiagnostics
+              }
+              isBusy = false
+            }
+          },
+          indicEnVoices = if (engineId == "indic_tiny_en") indicEnVoices else emptyList(),
+          selectedIndicEnVoice = selectedIndicEnVoice,
+          indicEnTemperature = indicEnTemperature,
+          indicEnDiagnostics = if (engineId == "indic_tiny_en") indicEnDiag else "",
+          onSelectIndicEnVoice = { selectedIndicEnVoice = it },
+          onSelectIndicEnTemperature = { indicEnTemperature = it },
+          onRunIndicEn = {
+            scope.launch {
+              isBusy = true
+              revealBlind = false
+              val out = harness.runIndicTinyEnSuite(
+                voiceKey = selectedIndicEnVoice,
+                temperature = indicEnTemperature,
+                mode = benchmarkMode,
+                determinismCheck = determinismCheck,
+                onProgress = { msg -> statusMessage = msg },
+              )
+              applySuiteOutput("indic_tiny_en", out)
+              if (harness.lastIndicEnDiagnostics.isNotBlank()) {
+                indicEnDiag = harness.lastIndicEnDiagnostics
               }
               isBusy = false
             }
@@ -836,6 +907,20 @@ private fun EngineStatusCard(
   onSelectMithiVoice: (String) -> Unit,
   onToggleMithiGreedy: (Boolean) -> Unit,
   onRunMithi: () -> Unit,
+  mesmVoices: List<String>,
+  selectedMesmVoice: String,
+  mesmSpeed: Float,
+  mesmDiagnostics: String,
+  onSelectMesmVoice: (String) -> Unit,
+  onSelectMesmSpeed: (Float) -> Unit,
+  onRunMesm: () -> Unit,
+  indicEnVoices: List<String>,
+  selectedIndicEnVoice: String,
+  indicEnTemperature: Float,
+  indicEnDiagnostics: String,
+  onSelectIndicEnVoice: (String) -> Unit,
+  onSelectIndicEnTemperature: (Float) -> Unit,
+  onRunIndicEn: () -> Unit,
   onUrlChange: (String) -> Unit,
   onDownload: () -> Unit,
   onCancelDownload: () -> Unit,
@@ -866,7 +951,7 @@ private fun EngineStatusCard(
           onValueChange = onUrlChange,
           enabled = enabled && !isDownloadingThis,
           singleLine = true,
-          label = { Text("ZIP URL (HTTPS)") },
+          label = { Text(if (downloadUrl.startsWith("hf://")) "HF Manifest (Direct Download)" else "ZIP URL (HTTPS)") },
           modifier = Modifier.fillMaxWidth().testTag("voicelab_url_${status.spec.id}"),
         )
       }
@@ -1072,6 +1157,107 @@ private fun EngineStatusCard(
           SelectionContainer {
             Text(
               text = mithiDiagnostics,
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      if (status.spec.id == "mesm_tts" && isInstalled && !isDownloadingThis) {
+        val enCount = BakeoffBenchmarkSuite.sentencesForEngine(mode, "mesm_tts").size
+        if (mesmVoices.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            mesmVoices.forEach { voiceKey ->
+              val accent = if (voiceKey in MesmTtsEngine.UK_VOICES) "UK" else "US"
+              FilterChip(
+                selected = voiceKey == selectedMesmVoice,
+                onClick = { onSelectMesmVoice(voiceKey) },
+                enabled = enabled,
+                label = { Text("$voiceKey ($accent)") },
+              )
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text("Speed:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          listOf(0.9f to "0.9x", 1.0f to "1.0x", 1.1f to "1.1x").forEach { (spdVal, spdLabel) ->
+            FilterChip(
+              selected = kotlin.math.abs(mesmSpeed - spdVal) < 0.01f,
+              onClick = { onSelectMesmSpeed(spdVal) },
+              enabled = enabled,
+              label = { Text(spdLabel) },
+            )
+          }
+        }
+        Button(
+          onClick = onRunMesm,
+          enabled = enabled && mesmVoices.isNotEmpty(),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_mesm_button"),
+        ) {
+          Text("Run $enCount EN Sentences (Mesm-TTS)")
+        }
+        if (mesmDiagnostics.isNotBlank()) {
+          SelectionContainer {
+            Text(
+              text = mesmDiagnostics,
+              style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      if (status.spec.id == "indic_tiny_en" && isInstalled && !isDownloadingThis) {
+        val enCount = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_en").size
+        if (indicEnVoices.isNotEmpty()) {
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            indicEnVoices.forEach { voiceKey ->
+              FilterChip(
+                selected = voiceKey == selectedIndicEnVoice,
+                onClick = { onSelectIndicEnVoice(voiceKey) },
+                enabled = enabled,
+                label = { Text(voiceKey) },
+              )
+            }
+          }
+        }
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Text("Temp:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          listOf(0.0f to "0.0", 0.35f to "0.35", 0.667f to "0.667").forEach { (tempVal, tempLabel) ->
+            FilterChip(
+              selected = kotlin.math.abs(indicEnTemperature - tempVal) < 0.01f,
+              onClick = { onSelectIndicEnTemperature(tempVal) },
+              enabled = enabled,
+              label = { Text(tempLabel) },
+            )
+          }
+        }
+        Button(
+          onClick = onRunIndicEn,
+          enabled = enabled,
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_indic_en_button"),
+        ) {
+          Text("Run $enCount EN Sentences (Indic Tiny EN)")
+        }
+        if (indicEnDiagnostics.isNotBlank()) {
+          SelectionContainer {
+            Text(
+              text = indicEnDiagnostics,
               style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

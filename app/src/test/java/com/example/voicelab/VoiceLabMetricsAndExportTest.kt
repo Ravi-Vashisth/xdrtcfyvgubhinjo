@@ -462,4 +462,115 @@ class VoiceLabMetricsAndExportTest {
     val zeroMean = VoiceMetricsAnalyzer.removeExactClipMean(biased)
     assertEquals(0.0, zeroMean.map { it.toDouble() }.average(), 1e-5)
   }
+
+  @Test
+  fun indicTinyEnConfigPerSpeakerLengthScaleCasePreservationAndVocosDsp() {
+    val cfgFile = File(context.cacheDir, "indic_en_test_config.json")
+    cfgFile.writeText(
+      """
+      {
+        "sample_rate": 24000,
+        "vocab": {
+          "mode": "chr",
+          "add_blank": true,
+          "symbols": ["<blank>", "<unk>", "c: ", "c:H", "c:e", "c:l", "c:o"]
+        },
+        "synthesis": {
+          "n_timesteps": 4,
+          "temperature": 0.667,
+          "length_scale": { "en_lim_F": 0.92, "en_lim_M": 1.08 }
+        },
+        "ids": {
+          "languages": { "en": 7, "hi": 1 },
+          "speakers": { "en_lim_F": 4, "en_lim_M": 5 }
+        }
+      }
+      """.trimIndent(),
+    )
+    try {
+      val cfg = com.example.voicelab.engines.IndicTinyHindiEngine.parseConfig(cfgFile, preferLang = "en")
+      assertEquals(7L, cfg.languageId)
+      assertEquals(0.92f, cfg.speakerLengthScales["en_lim_F"] ?: 0f, 1e-4f)
+      assertEquals(1.08f, cfg.speakerLengthScales["en_lim_M"] ?: 0f, 1e-4f)
+      assertEquals(0.92f, cfg.lengthScale, 1e-4f)
+    } finally {
+      cfgFile.delete()
+    }
+
+    val preEn = com.example.voicelab.engines.IndicTinyHindiEngine.preprocessEnglishText("Hello — \"World\" (Test)")
+    assertTrue("English preprocessor must preserve uppercase H: $preEn", preEn.contains('H'))
+    assertTrue("English preprocessor must preserve uppercase W: $preEn", preEn.contains('W'))
+    assertFalse("English preprocessor should remove em-dash: $preEn", preEn.contains('—'))
+
+    // Build speech (0.2) -> 600 ms silence -> speech (0.2) at 1000 Hz for fast exact check
+    val sr = 1000
+    val signal = FloatArray(1000) { i ->
+      when {
+        i < 200 -> 0.2f
+        i >= 800 -> 0.2f
+        else -> 0f
+      }
+    }
+    val trimmed = com.example.voicelab.engines.IndicTinyHindiEngine.trimExcessiveInternalSilence(
+      samples = signal,
+      sampleRateHz = sr,
+      maxPauseMs = 350,
+      targetPauseMs = 220,
+      crossfadeMs = 5,
+    )
+    assertTrue("600ms internal silence should trim down near 620ms total (got ${trimmed.size})", trimmed.size in 600..640)
+
+    val hot = floatArrayOf(0.5f, 1.8f, -2.0f, 0.7f)
+    val limited = com.example.voicelab.engines.IndicTinyHindiEngine.applySoftPeakLimiter(hot, threshold = 0.70f, ceiling = 0.92f)
+    assertEquals(0.5f, limited[0], 1e-5f)
+    assertTrue("Soft limiter must cap positive peaks <= 0.92", limited[1] <= 0.92f && limited[1] > 0.70f)
+    assertTrue("Soft limiter must cap negative peaks >= -0.92", limited[2] >= -0.92f && limited[2] < -0.70f)
+
+    val filtered = com.example.voicelab.engines.IndicTinyHindiEngine.applyDeHarshFilter(floatArrayOf(0f, 1f, 0f, 1f), alpha = 0.12f)
+    assertEquals(0.88f, filtered[1], 1e-4f)
+  }
+
+  @Test
+  fun mithiClauseSplittingAndSoftLimiterBehaveCorrectly() {
+    val longSentence =
+      "Every morning, the quiet lane echoed with footsteps past the bakery — while warm mist drifted gently over the canal and stone tower behind us."
+    val chunks = com.example.voicelab.engines.MithiEdgeEngine.splitTextIntoChunks(longSentence, maxChars = 140, sampleRateHz = 24_000)
+    assertTrue("Oversized sentence >120 chars should split at clause punctuation", chunks.size >= 2)
+    assertEquals("Clause pause should be 60ms (1440 samples)", 1440, chunks.first().pauseAfterSamples)
+    assertEquals("Final sentence pause should be 150ms (3600 samples)", 3600, chunks.last().pauseAfterSamples)
+
+    val limited = com.example.voicelab.engines.MithiEdgeEngine.applySoftPeakLimiter(
+      floatArrayOf(0.3f, 1.5f, -1.5f),
+      threshold = 0.55f,
+      ceiling = 0.85f,
+    )
+    assertEquals(0.3f, limited[0], 1e-5f)
+    assertTrue("Mithi soft limiter must stay below 0.85 ceiling", limited[1] <= 0.85f && limited[1] > 0.55f)
+    assertTrue("Mithi soft limiter must stay above -0.85 ceiling", limited[2] >= -0.85f && limited[2] < -0.55f)
+  }
+
+  @Test
+  fun mesmTokenizerJsonAndChunkingWorkCorrectly() {
+    val hfStyleJson = """{"model":{"vocab":{"$":0," ":1,"a":2,"b":3,"ə":4}}}"""
+    val vocab = com.example.voicelab.engines.MesmTtsEngine.parseTokenizerJson(hfStyleJson)
+    assertEquals(5, vocab.size)
+    assertEquals(0L, vocab["$"])
+    assertEquals(4L, vocab["ə"])
+
+    val flatStyleJson = """{"$":0,"h":10,"i":11}"""
+    val flatVocab = com.example.voicelab.engines.MesmTtsEngine.parseTokenizerJson(flatStyleJson)
+    assertEquals(10L, flatVocab["h"])
+
+    val (ids, dropped) = com.example.voicelab.engines.MesmTtsEngine.encodeIpaToIds("abə?", vocab)
+    assertEquals(listOf(2L, 3L, 4L), ids.toList())
+    assertEquals(listOf("?"), dropped)
+
+    val bigIds = LongArray(600) { (it % 4 + 1).toLong() }
+    val chunks = com.example.voicelab.engines.MesmTtsEngine.chunkTokenIds(bigIds, padTokenId = 0L, maxPayloadTokens = 510)
+    assertEquals(2, chunks.size)
+    assertEquals(512, chunks[0].size)
+    assertEquals(0L, chunks[0].first())
+    assertEquals(0L, chunks[0].last())
+    assertEquals(92, chunks[1].size)
+  }
 }
