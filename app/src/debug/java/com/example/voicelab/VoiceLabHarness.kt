@@ -12,8 +12,11 @@ import androidx.core.content.FileProvider
 import com.example.data.ModelDownloadWorker
 import com.example.engine.audio.AudioDspProcessor
 import com.example.engine.audio.KokoroOrtEngine
+import com.example.engine.speech.FolioBooksLoader
 import com.example.engine.text.SpokenTextNormalizer
+import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.KokoroBakeoffEngine
+import com.example.voicelab.engines.MithiEdgeEngine
 import com.example.voicelab.engines.PhononEnEngine
 import com.example.voicelab.engines.PhononVoiceOption
 import java.io.BufferedOutputStream
@@ -30,6 +33,11 @@ data class EngineFolderStatus(
   val foundFiles: List<String>,
   val totalBytes: Long,
   val usingAppKokoroFallback: Boolean = false,
+)
+
+data class SuiteRunOutput(
+  val results: List<BakeoffResult>,
+  val summary: SuiteObjectiveSummary,
 )
 
 class VoiceLabHarness(
@@ -116,158 +124,360 @@ class VoiceLabHarness(
   @Volatile var lastPhononDiagnostics: String = ""
     private set
 
+  @Volatile var lastIndicDiagnostics: String = ""
+    private set
+
+  @Volatile var lastMithiDiagnostics: String = ""
+    private set
+
   fun listPhononVoices(): List<PhononVoiceOption> = PhononEnEngine.listVoices(engineDir("phonon_en"))
 
   fun dumpPhononTokenizerHeader(): String = PhononEnEngine.dumpTokenizerHeader(engineDir("phonon_en"))
 
+  fun listIndicVoices(): List<String> = IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_hi"))
+
+  fun dumpIndicConfigHeader(): String = IndicTinyHindiEngine.dumpConfigHeader(engineDir("indic_tiny_hi"))
+
+  fun listMithiVoices(): List<String> = MithiEdgeEngine.listVoices(engineDir("mithi_edge"))
+
   suspend fun runKokoroSuite(
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
     onProgress: (String) -> Unit = {},
-  ): List<BakeoffResult> =
+  ): SuiteRunOutput =
     runSuiteForEngine(
       engineFactory = { KokoroBakeoffEngine(appContext) },
       engineId = "kokoro",
-      sentences = VoiceLabCatalog.BENCHMARK_SUITE,
+      sentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "kokoro"),
       voice = "",
+      determinismCheck = determinismCheck,
       onProgress = onProgress,
     )
+
+  suspend fun runMithiSuite(
+    voiceKey: String,
+    greedy: Boolean,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val temp = if (greedy) 0.0f else MithiEdgeEngine.DEFAULT_WRITER_TEMP
+    val mithiEngine = MithiEdgeEngine(
+      context = appContext,
+      unpackedDir = unpackedDir("mithi_edge"),
+      writerTemp = temp,
+    )
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { mithiEngine },
+      engineId = "mithi_edge",
+      sentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "mithi_edge"),
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && mithiEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${mithiEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    lastMithiDiagnostics = if (perSentenceDiags.isNotEmpty()) {
+      perSentenceDiags.joinToString("\n")
+    } else {
+      mithiEngine.lastDiagnostics
+    }
+    out
+  }
+
+  suspend fun runIndicTinySuite(
+    voiceKey: String,
+    temperature: Float,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val hiSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_hi")
+    val indicEngine = IndicTinyHindiEngine(temperatureOverride = temperature)
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { indicEngine },
+      engineId = "indic_tiny_hi",
+      sentences = hiSentences,
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && indicEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${indicEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    lastIndicDiagnostics = if (perSentenceDiags.isNotEmpty()) {
+      perSentenceDiags.joinToString("\n")
+    } else {
+      indicEngine.lastDiagnostics
+    }
+    out
+  }
 
   suspend fun runPhononEnSuite(
     voiceFileName: String,
     useGaussianNoise: Boolean,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
     onProgress: (String) -> Unit = {},
-  ): List<BakeoffResult> = withContext(Dispatchers.IO) {
-    val enSentences = VoiceLabCatalog.BENCHMARK_SUITE.filter { it.lang.startsWith("en") }
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "phonon_en")
     val phononEngine = PhononEnEngine(useGaussianNoise = useGaussianNoise)
-    val results = runSuiteForEngine(
+    val out = runSuiteForEngine(
       engineFactory = { phononEngine },
       engineId = "phonon_en",
       sentences = enSentences,
       voice = voiceFileName,
+      determinismCheck = determinismCheck,
       onProgress = onProgress,
     )
     if (phononEngine.lastDiagnostics.isNotBlank()) {
       lastPhononDiagnostics = phononEngine.lastDiagnostics
     }
-    results
+    out
   }
 
   private suspend fun runSuiteForEngine(
     engineFactory: () -> BakeoffEngine,
     engineId: String,
-    sentences: List<BakeoffSentence>,
+    sentences: List<BenchmarkSentence>,
     voice: String,
+    determinismCheck: Boolean,
     onProgress: (String) -> Unit,
-  ): List<BakeoffResult> = withContext(Dispatchers.IO) {
-    // Enforce strict 1-loaded-engine-in-RAM rule before loading the requested engine.
-    val candidate = engineFactory()
-    switchToEngine(candidate, engineDir(engineId)) { msg ->
-      onProgress(msg)
-    }.getOrElse { err ->
-      return@withContext listOf(
-        BakeoffResult(
-          engine = engineId,
-          sentenceId = 0,
-          bucket = "LOAD",
-          voice = voice.ifBlank { "-" },
-          synthMs = 0L,
-          ttfaMs = 0L,
-          audioMs = 0L,
-          rtf = 0f,
-          peakBeforeDsp = 0f,
-          clippedRaw = 0,
-          peakAfterDsp = 0f,
-          rssMemMb = sampleRssMb(),
-          droppedTokens = emptyList(),
-          wavPath = "",
-          normalizedText = "",
-          error = err.message ?: err.javaClass.simpleName,
-        ),
+    onAfterSentence: (BenchmarkSentence, BakeoffResult) -> Unit = { _, _ -> },
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    // Release any live shipping or debug reader engine before loading candidate (1-engine-in-RAM).
+    runCatching { DebugVoiceLabBridge.getInstance(appContext).releaseActiveExperimentalEngine() }
+
+    runCatching {
+      val books = FolioBooksLoader.getCachedSpeechBooks() ?: FolioBooksLoader.loadSpeechBooks(appContext)
+      SpokenTextNormalizer.installRuleBooks(
+        abbrevEn = books.abbrevEn,
+        abbrevHi = books.abbrevHi,
+        acronyms = books.acronyms,
+        hinglish = books.hinglishCore,
       )
     }
 
-    val engine = activeEngine ?: return@withContext emptyList()
+    val baselineRssMb = sampleRssMb()
+    val candidate = engineFactory()
+    val loadStartNs = System.nanoTime()
+    val loadRes = switchToEngine(candidate, engineDir(engineId)) { msg -> onProgress(msg) }
+    val coldLoadMs = (System.nanoTime() - loadStartNs) / 1_000_000L
+
+    if (loadRes.isFailure) {
+      val errMsg = loadRes.exceptionOrNull()?.message ?: "Load failed"
+      val failRow = BakeoffResult(
+        engine = engineId,
+        sentenceId = 0,
+        bucket = "LOAD",
+        voice = voice.ifBlank { "-" },
+        synthMs = 0L,
+        ttfaMs = 0L,
+        audioMs = 0L,
+        rtf = 0f,
+        peakBeforeDsp = 0f,
+        clippedRaw = 0,
+        peakAfterDsp = 0f,
+        rssMemMb = sampleRssMb(),
+        droppedTokens = emptyList(),
+        wavPath = "",
+        rawText = "",
+        normalizedText = "",
+        metrics = ObjectiveSentenceMetrics(coldLoadMs = coldLoadMs),
+        error = errMsg,
+      )
+      return@withContext SuiteRunOutput(
+        results = listOf(failRow),
+        summary = VoiceMetricsAnalyzer.summarizeSuite(engineId, voice.ifBlank { "-" }, listOf(failRow)),
+      )
+    }
+
+    val engine = activeEngine ?: return@withContext SuiteRunOutput(
+      results = emptyList(),
+      summary = VoiceMetricsAnalyzer.summarizeSuite(engineId, voice.ifBlank { "-" }, emptyList()),
+    )
     val outDir = outputDir(engine.id)
     val results = mutableListOf<BakeoffResult>()
 
     for ((idx, sentence) in sentences.withIndex()) {
       onProgress("${engine.id}: synthesizing ${idx + 1}/${sentences.size} (S${sentence.id} ${sentence.bucket})…")
-      val locale = localeForSentence(sentence.lang)
-      val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
-        SpokenTextNormalizer.normalize(
-          rawText = sentence.rawText,
-          locale = locale,
-          preserveQuotes = false,
-        ),
+      val result = synthesizeAndAnalyzeSentence(
+        engine = engine,
+        outDir = outDir,
+        sentence = sentence,
+        requestedVoice = voice,
+        coldLoadMs = coldLoadMs,
+        baselineRssMb = baselineRssMb,
       )
-      val t0 = System.nanoTime()
-      val result = runCatching {
-        val audio = engine.synthesize(
-          text = normalized,
-          voice = voice,
-          lang = sentence.lang,
-        )
-        val synthMs = (System.nanoTime() - t0) / 1_000_000L
-        val rawStats = measureRawFloatStats(audio.samples)
-        val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
-          floatSamples = audio.samples,
-          maxPeak = AudioDspProcessor.MAX_PEAK,
-        ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
-        val wavFile = File(outDir, "s${sentence.id}_${sentence.bucket.lowercase(Locale.ROOT)}.wav")
-        AudioDspProcessor.writeNormalizedFadedWav(
-          target = wavFile,
-          pcm = pcmResult.pcm,
-          sampleRate = engine.sampleRateHz,
-          targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
-          fadeDurationMs = 5,
-        )
-        val peakAfterDsp = measureWavPeak(wavFile)
-        val audioMs = ((pcmResult.pcm.size.toLong() * 1000L) / engine.sampleRateHz.coerceAtLeast(8000))
-        val rtf = if (audioMs > 0L) synthMs.toFloat() / audioMs.toFloat() else 0f
-
-        BakeoffResult(
-          engine = engine.id,
-          sentenceId = sentence.id,
-          bucket = sentence.bucket,
-          voice = audio.voice,
-          synthMs = synthMs,
-          ttfaMs = audio.ttfaMs,
-          audioMs = audioMs,
-          rtf = rtf,
-          peakBeforeDsp = rawStats.first,
-          clippedRaw = rawStats.second,
-          peakAfterDsp = peakAfterDsp,
-          rssMemMb = sampleRssMb(),
-          droppedTokens = audio.droppedTokens,
-          wavPath = wavFile.absolutePath,
-          normalizedText = normalized,
-        )
-      }.getOrElse { err ->
-        val synthMs = (System.nanoTime() - t0) / 1_000_000L
-        BakeoffResult(
-          engine = engine.id,
-          sentenceId = sentence.id,
-          bucket = sentence.bucket,
-          voice = voice.ifBlank { "-" },
-          synthMs = synthMs,
-          ttfaMs = 0L,
-          audioMs = 0L,
-          rtf = 0f,
-          peakBeforeDsp = 0f,
-          clippedRaw = 0,
-          peakAfterDsp = 0f,
-          rssMemMb = sampleRssMb(),
-          droppedTokens = emptyList(),
-          wavPath = "",
-          normalizedText = normalized,
-          error = err.message ?: err.javaClass.simpleName,
-        )
-      }
       results += result
+      onAfterSentence(sentence, result)
     }
 
-    onProgress("${engine.id} suite complete (${results.count { it.error == null }}/${results.size} OK).")
-    results
+    var detDurationDiffMs: Long? = null
+    var detRmsDiffDb: Float? = null
+    if (determinismCheck && sentences.isNotEmpty() && results.firstOrNull()?.error == null) {
+      val firstSentence = sentences.first()
+      val firstResult = results.first()
+      onProgress("${engine.id}: running Determinism Check on S${firstSentence.id}…")
+      val repeatRes = synthesizeAndAnalyzeSentence(
+        engine = engine,
+        outDir = outDir,
+        sentence = firstSentence,
+        requestedVoice = voice,
+        coldLoadMs = coldLoadMs,
+        baselineRssMb = baselineRssMb,
+        fileSuffix = "_det",
+      )
+      if (repeatRes.error == null && repeatRes.metrics.audioMs > 0L) {
+        detDurationDiffMs = abs(firstResult.metrics.audioMs - repeatRes.metrics.audioMs)
+        detRmsDiffDb = abs(firstResult.metrics.activeRmsDb - repeatRes.metrics.activeRmsDb)
+      }
+    }
+
+    val resolvedVoice = results.firstOrNull { it.error == null }?.voice ?: voice.ifBlank { "-" }
+    val summary = VoiceMetricsAnalyzer.summarizeSuite(
+      engineId = engine.id,
+      voiceId = resolvedVoice,
+      results = results,
+      detDurationDiffMs = detDurationDiffMs,
+      detRmsDiffDb = detRmsDiffDb,
+    )
+
+    onProgress(
+      String.format(
+        Locale.ROOT,
+        "%s complete (%d/%d OK, Obj %.1f/100, RTF %.2f).",
+        engine.id,
+        summary.okCount,
+        summary.totalCount,
+        summary.meanObjectiveScore,
+        summary.meanRtf,
+      ),
+    )
+    SuiteRunOutput(results = results, summary = summary)
   }
+
+  private suspend fun synthesizeAndAnalyzeSentence(
+    engine: BakeoffEngine,
+    outDir: File,
+    sentence: BenchmarkSentence,
+    requestedVoice: String,
+    coldLoadMs: Long,
+    baselineRssMb: Float,
+    fileSuffix: String = "",
+  ): BakeoffResult {
+    val normalized = BakeoffBenchmarkSuite.normalizeSentence(sentence)
+    val t0 = System.nanoTime()
+    return runCatching {
+      val audio = engine.synthesize(
+        text = normalized,
+        voice = requestedVoice,
+        lang = sentence.lang,
+      )
+      val synthMs = (System.nanoTime() - t0) / 1_000_000L
+      val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
+        floatSamples = audio.samples,
+        maxPeak = AudioDspProcessor.MAX_PEAK,
+      ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
+
+      val wavFile = File(outDir, "s${sentence.id}_${sentence.bucket.lowercase(Locale.ROOT)}$fileSuffix.wav")
+      AudioDspProcessor.writeNormalizedFadedWav(
+        target = wavFile,
+        pcm = pcmResult.pcm,
+        sampleRate = engine.sampleRateHz,
+        targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
+        fadeDurationMs = 5,
+      )
+      val finalWavPcm = AudioDspProcessor.readPcmFromWav(wavFile)?.pcm ?: pcmResult.pcm
+      val rssAfterMb = sampleRssMb()
+      val wordCount = BakeoffBenchmarkSuite.countWords(normalized)
+      val thermal = VoiceMetricsAnalyzer.readThermalStatus(appContext)
+
+      val metrics = withContext(Dispatchers.Default) {
+        VoiceMetricsAnalyzer.analyze(
+          rawFloatSamples = audio.samples,
+          finalPcm = finalWavPcm,
+          sampleRateHz = engine.sampleRateHz,
+          wordCount = wordCount,
+          droppedTokens = audio.droppedTokens,
+          coldLoadMs = coldLoadMs,
+          synthMs = synthMs,
+          ttfaMs = audio.ttfaMs,
+          peakRssMb = rssAfterMb,
+          deltaRssMb = (rssAfterMb - baselineRssMb).coerceAtLeast(0f),
+          thermalStatus = thermal,
+        )
+      }
+
+      BakeoffResult(
+        engine = engine.id,
+        sentenceId = sentence.id,
+        bucket = sentence.bucket,
+        voice = audio.voice,
+        synthMs = synthMs,
+        ttfaMs = audio.ttfaMs,
+        audioMs = metrics.audioMs,
+        rtf = metrics.rtf,
+        peakBeforeDsp = metrics.peakBeforeDsp,
+        clippedRaw = metrics.clippedRawCount,
+        peakAfterDsp = metrics.peakAfterDsp,
+        rssMemMb = rssAfterMb,
+        droppedTokens = audio.droppedTokens,
+        wavPath = wavFile.absolutePath,
+        rawText = sentence.rawText,
+        normalizedText = normalized,
+        metrics = metrics,
+      )
+    }.getOrElse { err ->
+      val synthMs = (System.nanoTime() - t0) / 1_000_000L
+      BakeoffResult(
+        engine = engine.id,
+        sentenceId = sentence.id,
+        bucket = sentence.bucket,
+        voice = requestedVoice.ifBlank { "-" },
+        synthMs = synthMs,
+        ttfaMs = 0L,
+        audioMs = 0L,
+        rtf = 0f,
+        peakBeforeDsp = 0f,
+        clippedRaw = 0,
+        peakAfterDsp = 0f,
+        rssMemMb = sampleRssMb(),
+        droppedTokens = emptyList(),
+        wavPath = "",
+        rawText = sentence.rawText,
+        normalizedText = normalized,
+        metrics = ObjectiveSentenceMetrics(coldLoadMs = coldLoadMs, synthMs = synthMs),
+        error = err.message ?: err.javaClass.simpleName,
+      )
+    }
+  }
+
+  suspend fun exportBlindTestPack(
+    results: List<BakeoffResult>,
+    suiteSummaries: Map<Pair<String, String>, SuiteObjectiveSummary>,
+    rubrics: Map<Pair<String, String>, HumanRubricEntry>,
+  ): Result<BlindPackExportResult> =
+    BlindTestPackExporter.exportZip(
+      context = appContext,
+      results = results,
+      suiteSummaries = suiteSummaries,
+      rubrics = rubrics,
+    )
+
+  fun buildShareBlindPackIntent(zipFile: File): Intent =
+    BlindTestPackExporter.buildShareZipIntent(appContext, zipFile)
 
   private fun deepInspector(): VoiceLabDeepInspector =
     VoiceLabDeepInspector(
@@ -277,20 +487,14 @@ class VoiceLabHarness(
       unpackedDirProvider = ::unpackedDir,
     )
 
-  /**
-   * Generates a 100% untruncated UTF-8 deep report across all installed engines to
-   * `voice_lab/deep_inspect_report.txt` AND individual `inspect_<engineId>.txt` files.
-   */
   suspend fun inspectAllDeep(
     onProgress: (String) -> Unit = {},
   ): DeepInspectReport = withContext(Dispatchers.IO) {
-    // Release any loaded synthesis model first to keep RAM strictly bounded.
     activeEngine?.close()
     activeEngine = null
     deepInspector().inspectAll(onProgress)
   }
 
-  /** Generates a standalone 100% untruncated report for a single engine (`inspect_<engineId>.txt`). */
   suspend fun inspectEngineDeep(
     engineId: String,
     onProgress: (String) -> Unit = {},
@@ -300,7 +504,6 @@ class VoiceLabHarness(
     deepInspector().inspectSingle(engineId, onProgress)
   }
 
-  /** Copies [sourceFile] into `cacheDir/` (covered by `shared_cache` in `file_paths.xml`) and builds an ACTION_SEND intent. */
   suspend fun buildShareReportIntent(sourceFile: File): Result<Intent> = withContext(Dispatchers.IO) {
     runCatching {
       require(sourceFile.isFile && sourceFile.length() > 0L) {
@@ -378,43 +581,6 @@ class VoiceLabHarness(
     return res
   }
 
-
-
-  private fun measureRawFloatStats(samples: FloatArray): Pair<Float, Int> {
-    if (samples.isEmpty()) return 0f to 0
-    var sum = 0.0
-    var finite = 0
-    for (s in samples) {
-      if (s.isFinite()) {
-        sum += s.toDouble()
-        finite++
-      }
-    }
-    if (finite == 0) return 0f to 0
-    val mean = (sum / finite).toFloat()
-    val removeDc = abs(mean) >= AudioDspProcessor.DC_OFFSET_THRESHOLD
-    var peak = 0f
-    var clipped = 0
-    for (s in samples) {
-      if (!s.isFinite()) continue
-      val centered = if (removeDc) s - mean else s
-      val a = abs(centered)
-      if (a > peak) peak = a
-      if (a > 1.0f) clipped++
-    }
-    return peak to clipped
-  }
-
-  private fun measureWavPeak(wavFile: File): Float {
-    val pcm = AudioDspProcessor.readPcmFromWav(wavFile)?.pcm ?: return 0f
-    var maxAbs = 0
-    for (s in pcm) {
-      val a = abs(s.toInt())
-      if (a > maxAbs) maxAbs = a
-    }
-    return maxAbs / 32767f
-  }
-
   private fun sampleRssMb(): Float =
     runCatching {
       val fields = File("/proc/self/statm").readText().trim().split(Regex("\\s+"))
@@ -432,12 +598,4 @@ class VoiceLabHarness(
     }
     return uri.lastPathSegment?.substringAfterLast('/')
   }
-
-  private fun localeForSentence(lang: String): Locale =
-    when (lang) {
-      "en-GB" -> Locale.UK
-      "hi", "hinglish" -> Locale.forLanguageTag("hi-IN")
-      else -> Locale.US
-    }
-
 }

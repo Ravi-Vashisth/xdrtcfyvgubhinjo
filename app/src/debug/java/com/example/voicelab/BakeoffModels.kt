@@ -4,7 +4,8 @@ import java.io.File
 import java.util.Locale
 
 interface BakeoffEngine : AutoCloseable {
-  val id: String; val sampleRateHz: Int
+  val id: String
+  val sampleRateHz: Int
   suspend fun load(dir: File): Result<String>
   suspend fun synthesize(text: String, voice: String, lang: String): BakeoffAudio
 }
@@ -38,33 +39,70 @@ data class BakeoffResult(
   val rssMemMb: Float,
   val droppedTokens: List<String>,
   val wavPath: String,
+  val rawText: String,
   val normalizedText: String,
+  val metrics: ObjectiveSentenceMetrics = ObjectiveSentenceMetrics(),
   val error: String? = null,
 ) {
   fun toCsvRow(): String {
-    val dropped = droppedTokens.joinToString("|").replace(',', ';')
-    return String.format(
-      Locale.ROOT,
-      "%s,%s,%d,%s,%d,%d,%d,%.3f,%.4f,%d,%.4f,%.1f,\"%s\"",
-      engine,
-      voice,
-      sentenceId,
-      bucket,
-      synthMs,
-      ttfaMs,
-      audioMs,
-      rtf,
-      peakBeforeDsp,
-      clippedRaw,
-      peakAfterDsp,
-      rssMemMb,
-      dropped,
-    )
+    val dropped = droppedTokens.joinToString("|")
+    return listOf(
+      escapeCsv(engine),
+      escapeCsv(voice),
+      sentenceId.toString(),
+      escapeCsv(bucket),
+      metrics.coldLoadMs.toString(),
+      synthMs.toString(),
+      ttfaMs.toString(),
+      audioMs.toString(),
+      String.format(Locale.ROOT, "%.3f", rtf),
+      String.format(Locale.ROOT, "%.1f", rssMemMb),
+      String.format(Locale.ROOT, "%.1f", metrics.deltaRssMb),
+      escapeCsv(metrics.thermalStatus),
+      String.format(Locale.ROOT, "%.4f", peakBeforeDsp),
+      clippedRaw.toString(),
+      String.format(Locale.ROOT, "%.4f", peakAfterDsp),
+      String.format(Locale.ROOT, "%.5f", metrics.dcOffset),
+      String.format(Locale.ROOT, "%.2f", metrics.activeRmsDb),
+      String.format(Locale.ROOT, "%.2f", metrics.noiseFloorDb),
+      String.format(Locale.ROOT, "%.2f", metrics.snrEstimateDb),
+      String.format(Locale.ROOT, "%.4f", metrics.zcrBrightness),
+      metrics.leadingSilenceMs.toString(),
+      metrics.trailingSilenceMs.toString(),
+      metrics.internalPauseCount.toString(),
+      metrics.longestInternalPauseMs.toString(),
+      String.format(Locale.ROOT, "%.3f", metrics.speechRatio),
+      String.format(Locale.ROOT, "%.1f", metrics.wordsPerMinute),
+      String.format(Locale.ROOT, "%.2f", metrics.energyDynamicRangeDb),
+      String.format(Locale.ROOT, "%.1f", metrics.pitchMedianHz),
+      String.format(Locale.ROOT, "%.3f", metrics.voicedFrameRatio),
+      String.format(Locale.ROOT, "%.2f", metrics.pitchStdevSemitones),
+      metrics.droppedTokenCount.toString(),
+      metrics.durationOutlier.toString(),
+      String.format(Locale.ROOT, "%.1f", metrics.objectiveHealthScore),
+      escapeCsv(dropped),
+      escapeCsv(rawText),
+      escapeCsv(normalizedText),
+      escapeCsv(error.orEmpty()),
+    ).joinToString(",")
   }
 
   companion object {
     const val CSV_HEADER =
-      "engine,voice,sentenceId,bucket,synthMs,ttfaMs,audioMs,rtf,peakBeforeDsp,clippedRaw,peakAfterDsp,rssMemMb,droppedTokens"
+      "engine,voice,sentenceId,bucket,coldLoadMs,synthMs,ttfaMs,audioMs,rtf,peakRssMb,deltaRssMb," +
+        "thermalStatus,peakBeforeDsp,clippedRaw,peakAfterDsp,dcOffset,activeRmsDb,noiseFloorDb," +
+        "snrEstimateDb,zcrBrightness,leadingSilenceMs,trailingSilenceMs,internalPauseCount," +
+        "longestInternalPauseMs,speechRatio,wordsPerMinute,energyDynamicRangeDb,pitchMedianHz," +
+        "voicedFrameRatio,pitchStdevSemitones,droppedTokenCount,durationOutlier,objectiveHealthScore," +
+        "droppedTokens,rawText,normalizedText,error"
+
+    /** Strict RFC-4180 CSV field escaping. */
+    fun escapeCsv(value: String): String {
+      val needsQuoting = value.indexOfAny(charArrayOf(',', '"', '\n', '\r')) >= 0
+      if (!needsQuoting) return value
+      val escaped = value.replace("\"", "\"\"")
+      return "\"$escaped\""
+    }
   }
 }
 
@@ -93,14 +131,15 @@ object VoiceLabCatalog {
         "text_encoder.onnx",
         "flow_decoder.onnx",
         "vocoder.onnx",
+        "config.json",
         "onnx_manifest.json",
       ),
-      isWired = false,
+      isWired = true,
     ),
     VoiceLabEngineSpec(
       id = "mithi_edge",
       displayName = "Engine C: Oomni/mithi-v1-edge",
-      licenseLabel = "Apache-2.0 • Pure-Kotlin G2P planned (zero eSpeak-NG)",
+      licenseLabel = "Apache-2.0 • Pure-Kotlin G2P (zero eSpeak-NG)",
       expectedFiles = listOf(
         "bert.onnx.gz",
         "decoder.onnx.gz",
@@ -115,7 +154,7 @@ object VoiceLabCatalog {
         "writer_mem.onnx.gz",
         "writer_step.onnx.gz",
       ),
-      isWired = false,
+      isWired = true,
     ),
     VoiceLabEngineSpec(
       id = "phonon_en",
@@ -136,54 +175,8 @@ object VoiceLabCatalog {
     ),
   )
 
-  val BENCHMARK_SUITE: List<BakeoffSentence> = listOf(
-    BakeoffSentence(
-      id = 1,
-      bucket = "US_EN",
-      lang = "en-US",
-      rawText = "Dr. R. K. Sharma joined the morning Zoom call and ordered 2 L of milk before reviewing the quarterly draft.",
-    ),
-    BakeoffSentence(
-      id = 2,
-      bucket = "US_EN",
-      lang = "en-US",
-      rawText = "When you read quietly at night, gentle pacing makes long technical chapters feel effortless to follow.",
-    ),
-    BakeoffSentence(
-      id = 3,
-      bucket = "UK_EN",
-      lang = "en-GB",
-      rawText = "Please check the revised schedule before Tuesday; the committee intends to organise the theatre programme calmly.",
-    ),
-    BakeoffSentence(
-      id = 4,
-      bucket = "UK_EN",
-      lang = "en-GB",
-      rawText = "Although the harbour mist deepened after dusk, the lighthouse beam kept a steady rhythm across the bay.",
-    ),
-    BakeoffSentence(
-      id = 5,
-      bucket = "PURE_HI",
-      lang = "hi",
-      rawText = "आज सुबह मौसम साफ था और बच्चे पार्क में खुशी से खेल रहे थे।",
-    ),
-    BakeoffSentence(
-      id = 6,
-      bucket = "PURE_HI",
-      lang = "hi",
-      rawText = "कृपया अपनी किताब का दूसरा अध्याय ध्यान से पढ़ें और मुख्य बिंदुओं को नोट करें।",
-    ),
-    BakeoffSentence(
-      id = 7,
-      bucket = "HINGLISH",
-      lang = "hinglish",
-      rawText = "FY 2025-26 में कंपनी का मुनाफ़ा ₹12.5 Cr रहा है और RBI ने नई GST गाइडलाइन जारी की पर रिपोर्ट अभी ड्राफ्ट है।",
-    ),
-    BakeoffSentence(
-      id = 8,
-      bucket = "HINGLISH",
-      lang = "hinglish",
-      rawText = "Dr. R. K. Sharma ने Zoom पर बताया कि 2 L of milk का खर्च छोटा है और टीम का फोकस क्वालिटी पर है।",
-    ),
-  )
+  val BENCHMARK_SUITE: List<BakeoffSentence> =
+    BakeoffBenchmarkSuite.sentencesFor(BenchmarkMode.QUICK).map {
+      BakeoffSentence(id = it.id, bucket = it.bucket, lang = it.lang, rawText = it.rawText)
+    }
 }

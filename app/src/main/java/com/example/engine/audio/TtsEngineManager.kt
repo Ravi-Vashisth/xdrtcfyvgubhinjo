@@ -80,6 +80,10 @@ class TtsEngineManager(
   val activeBlendKey: StateFlow<String?> = _activeBlendKey.asStateFlow()
 
   val systemHindiVoiceStatus: StateFlow<SystemHindiVoiceStatus> = voiceRouter.systemHindiVoiceStatus
+  val debugEngineNotice: StateFlow<String?> = voiceRouter.debugEngineNotice
+
+  @Volatile
+  private var lastDebugSelectionVersion: Long = -1L
 
   val synthesisQueue =
     AudioSynthesisQueue(
@@ -146,7 +150,9 @@ class TtsEngineManager(
       ReadingStyleEngine.installProsodyBook(book)
       val speechBooks = FolioBooksLoader.loadSpeechBooks(appContext)
       installSpeechBooks(speechBooks)
-      if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
+      val debugExpActive =
+        BuildConfig.DEBUG && DebugTtsBridge.getOrNull(appContext)?.isExperimentalEngineActive() == true
+      if (!debugExpActive && !ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
         ensureKokoroInitialized()
       }
     }
@@ -297,6 +303,34 @@ class TtsEngineManager(
     voiceRouter.refreshSystemHindiVoices()
   }
 
+  fun clearDebugEngineNotice() {
+    voiceRouter.clearDebugEngineNotice()
+  }
+
+  fun syncDebugEngineSelectionIfChanged(): Boolean {
+    if (!BuildConfig.DEBUG) return false
+    val delegate = DebugTtsBridge.getOrNull(appContext) ?: return false
+    val currentVersion = delegate.selectionVersion()
+    val expActive = delegate.isExperimentalEngineActive()
+    if (expActive && ttsWrapper.isInitialized) {
+      ttsWrapper.release()
+      _numSpeakers.value = 0
+      _activeEngine.value = ActiveTtsEngine.SYSTEM_TTS
+    } else if (!expActive && lastDebugSelectionVersion != -1L && lastDebugSelectionVersion != currentVersion) {
+      delegate.releaseActiveExperimentalEngine()
+      if (!ttsWrapper.isInitialized && voicePackManager.isKokoroInstalled()) {
+        scope.launch(Dispatchers.IO) { ensureKokoroInitialized() }
+      }
+    }
+    val changed = lastDebugSelectionVersion != -1L && lastDebugSelectionVersion != currentVersion
+    lastDebugSelectionVersion = currentVersion
+    if (changed) {
+      voiceRouter.clearDebugEngineNotice()
+      notifySessionInvalidation()
+    }
+    return changed
+  }
+
   suspend fun synthesizeVoicePreview(
     speakerId: Int,
     sampleText: String,
@@ -351,6 +385,9 @@ class TtsEngineManager(
 
   private suspend fun ensureKokoroInitialized() {
     initMutex.withLock {
+      if (BuildConfig.DEBUG && DebugTtsBridge.getOrNull(appContext)?.isExperimentalEngineActive() == true) {
+        return
+      }
       if (ttsWrapper.isInitialized) {
         _numSpeakers.value = ttsWrapper.numSpeakers
         voicePackManager.updateDetectedSpeakerCount(ttsWrapper.numSpeakers)

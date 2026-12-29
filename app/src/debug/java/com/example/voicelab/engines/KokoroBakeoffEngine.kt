@@ -3,6 +3,8 @@ package com.example.voicelab.engines
 import android.content.Context
 import com.example.data.ModelDownloadWorker
 import com.example.engine.audio.KokoroOrtEngine
+import com.example.engine.audio.KokoroVoiceCatalog
+import com.example.engine.audio.KokoroVoiceGroup
 import com.example.engine.audio.TtsEngineConfig
 import com.example.engine.audio.TtsModelType
 import com.example.engine.speech.FolioBooksLoader
@@ -75,6 +77,30 @@ class KokoroBakeoffEngine(
     lang: String,
   ): BakeoffAudio = withContext(Dispatchers.IO) {
     val engine = checkNotNull(ortEngine) { "KokoroBakeoffEngine not loaded" }
+    val blendComponents = if (voice.isNotBlank()) {
+      KokoroVoiceCatalog.resolveBlendComponents(voice, engine.numSpeakers)
+    } else {
+      null
+    }
+    if (blendComponents != null) {
+      val blendProfile = KokoroVoiceCatalog.blendByKey(voice)
+      val languageHint = if (blendProfile?.language?.startsWith("hi") == true || lang.startsWith("hi")) "hi" else "en"
+      val dropped = probeDroppedTokens(engine, text, languageHint)
+      val t0 = System.nanoTime()
+      val samples = engine.synthesizeWithBlend(
+        text = text,
+        languageHint = languageHint,
+        components = blendComponents,
+      ) ?: throw IllegalStateException(engine.lastError?.message ?: "Kokoro blend returned null audio")
+      val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
+      return@withContext BakeoffAudio(
+        samples = samples,
+        voice = voice,
+        ttfaMs = elapsedMs,
+        droppedTokens = dropped,
+      )
+    }
+
     val (speakerId, resolvedVoice, languageHint) = resolveVoiceAndLang(engine.numSpeakers, voice, lang)
     val dropped = probeDroppedTokens(engine, text, languageHint)
     val t0 = System.nanoTime()
@@ -116,6 +142,11 @@ class KokoroBakeoffEngine(
     lang: String,
   ): Triple<Int, String, String> {
     if (requestedVoice.isNotBlank()) {
+      val catalogMeta = KokoroVoiceCatalog.voiceByKey(requestedVoice, numSpeakers)
+      if (catalogMeta != null) {
+        val hint = if (catalogMeta.group == KokoroVoiceGroup.HINDI || lang.startsWith("hi")) "hi" else "en"
+        return Triple(catalogMeta.speakerId, catalogMeta.key, hint)
+      }
       return when (requestedVoice) {
         "af_heart" -> Triple(if (numSpeakers >= 28) 3 else 0, "af_heart", "en")
         "bf_emma" -> Triple(if (numSpeakers >= 28) 21 else 7.coerceAtMost(numSpeakers - 1), "bf_emma", "en")

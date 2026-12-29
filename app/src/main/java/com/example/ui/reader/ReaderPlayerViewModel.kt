@@ -24,6 +24,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.example.BuildConfig
 import com.example.ReaderApplication
 import com.example.R
 import com.example.SessionTraceLogger
@@ -112,6 +113,7 @@ data class ReaderUiState(
   val loopEndIndex: Int? = null,
   val listenLog: List<ListenLogEntry> = emptyList(),
   val statusMessage: String? = null,
+  val debugEngineNotice: String? = null,
 )
 
 enum class PlaybackErrorAction {
@@ -714,6 +716,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     val safeSpeed = playbackSpeed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
 
     // Pre-warm both Kokoro OfflineTts and Android hi-IN TextToSpeech silently.
+    if (BuildConfig.DEBUG) {
+      ttsEngineManager.syncDebugEngineSelectionIfChanged()
+    }
     ttsEngineManager.prewarmEngines()
 
     stopVoicePreview()
@@ -871,6 +876,9 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
         return
       }
 
+      if (BuildConfig.DEBUG) {
+        ttsEngineManager.syncDebugEngineSelectionIfChanged()
+      }
       playWhenSynthesized = true
       _uiState.update { it.copy(isPlaying = true, isBuffering = true, statusMessage = null) }
       recordListenLogEvent(sentenceIndex = state.currentSentenceIndex, reason = "PLAY")
@@ -1676,6 +1684,11 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
     _uiState.update { it.copy(statusMessage = null) }
   }
 
+  fun clearDebugEngineNotice() {
+    ttsEngineManager.clearDebugEngineNotice()
+    _uiState.update { it.copy(debugEngineNotice = null) }
+  }
+
   fun onSetLoopStart() {
     val state = _uiState.value
     if (state.sentencesList.isEmpty()) return
@@ -1902,6 +1915,13 @@ class ReaderPlayerViewModel(application: Application) : AndroidViewModel(applica
               systemHindiVoiceStatus = status,
               isMissingOfflineHindiVoice = status.isChecked && !status.hasOfflineVoice,
             )
+          }
+        }
+      }
+      if (BuildConfig.DEBUG) {
+        launch {
+          ttsEngineManager.debugEngineNotice.collect { notice ->
+            _uiState.update { it.copy(debugEngineNotice = notice) }
           }
         }
       }

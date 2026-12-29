@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.HindiVoiceEngine
 import com.example.data.VoicePackState
@@ -371,6 +372,7 @@ fun ReaderPlayerScreen(
     hasProAccess = hasProAccess,
     canSavePronunciationRule = canSavePronunciation,
     onOpenPaywall = onOpenPaywall,
+    onClearDebugEngineNotice = viewModel::clearDebugEngineNotice,
     modifier = modifier,
     onNavigateBack = onNavigateBack,
   )
@@ -418,6 +420,7 @@ fun ReaderPlayerContent(
   hasProAccess: Boolean = true,
   canSavePronunciationRule: (String) -> Boolean = { true },
   onOpenPaywall: () -> Unit = {},
+  onClearDebugEngineNotice: () -> Unit = {},
   onNavigateBack: (() -> Unit)? = null,
 ) {
   if (onNavigateBack != null) {
@@ -929,6 +932,43 @@ fun ReaderPlayerContent(
         accentColor = themeState.mode.accentColor,
         modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
       )
+
+      if (BuildConfig.DEBUG && !uiState.debugEngineNotice.isNullOrBlank()) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = themeState.mode.surfaceColor,
+          border = BorderStroke(1.dp, themeState.mode.accentColor.copy(alpha = 0.4f)),
+          modifier = Modifier
+            .widthIn(max = 680.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("reader_debug_engine_notice"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = uiState.debugEngineNotice,
+              style = MaterialTheme.typography.bodySmall,
+              color = themeState.mode.textColor,
+              modifier = Modifier.weight(1f),
+            )
+            IconButton(
+              onClick = onClearDebugEngineNotice,
+              modifier = Modifier.testTag("reader_debug_engine_notice_dismiss"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Dismiss notice",
+                tint = themeState.mode.textColor.copy(alpha = 0.65f),
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
+        }
+      }
 
       AnimatedVisibility(
         visible = uiState.isCurrentDocHindi && uiState.isMissingOfflineHindiVoice && !uiState.hindiInstallBannerDismissed,

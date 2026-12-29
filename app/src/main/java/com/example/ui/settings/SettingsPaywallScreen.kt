@@ -241,6 +241,9 @@ fun SettingsPaywallScreen(
     manager.clearStatusMessage()
   }
 
+  val debugDelegate =
+    remember(context) { com.example.engine.audio.DebugTtsBridge.getOrNull(context) }
+
   Scaffold(
     modifier = modifier.fillMaxSize(),
     containerColor = MaterialTheme.colorScheme.background,
@@ -294,58 +297,56 @@ fun SettingsPaywallScreen(
 
         if (BuildConfig.DEBUG) {
           item(key = "diagnostics_log_card") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-              DiagnosticsLogCard(
-                enabled = traceLogEnabled,
-                logSizeBytes = traceLogSizeBytes,
-                onToggle = { enable ->
-                  traceLogEnabled = enable
-                  SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
-                  SessionTraceLogger.setEnabled(enable, context)
-                  coroutineScope.launch {
-                    readerPreferences.setSessionTraceEnabled(enable)
-                    withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
-                    traceLogSizeBytes =
-                      withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+            DiagnosticsLogCard(
+              enabled = traceLogEnabled,
+              logSizeBytes = traceLogSizeBytes,
+              onToggle = { enable ->
+                traceLogEnabled = enable
+                SessionTraceLogger.setActiveVoicePackInfo(studioVoiceState, detectedSpeakers)
+                SessionTraceLogger.setEnabled(enable, context)
+                coroutineScope.launch {
+                  readerPreferences.setSessionTraceEnabled(enable)
+                  withContext(Dispatchers.IO) { SessionTraceLogger.flush() }
+                  traceLogSizeBytes =
+                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                }
+              },
+              onExport = {
+                coroutineScope.launch {
+                  val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
+                  if (!ok) {
+                    snackbarHostState.showSnackbar(
+                      context.getString(R.string.diagnostics_log_export_failed),
+                    )
                   }
-                },
-                onExport = {
-                  coroutineScope.launch {
-                    val ok = withContext(Dispatchers.IO) { SessionTraceLogger.shareLog(context) }
-                    if (!ok) {
-                      snackbarHostState.showSnackbar(
-                        context.getString(R.string.diagnostics_log_export_failed),
-                      )
-                    }
+                }
+              },
+              onClear = {
+                coroutineScope.launch {
+                  withContext(Dispatchers.IO) {
+                    SessionTraceLogger.clear(context)
+                    SessionTraceLogger.flush()
                   }
-                },
-                onClear = {
+                  traceLogSizeBytes =
+                    withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
+                  snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
+                }
+              },
+            )
+          }
+
+          if (debugDelegate != null) {
+            item(key = "debug_engine_switcher_card") {
+              debugDelegate.NarrationEngineSwitcherCard(
+                modifier = Modifier.fillMaxWidth(),
+                onSelectionChanged = {
                   coroutineScope.launch {
-                    withContext(Dispatchers.IO) {
-                      SessionTraceLogger.clear(context)
-                      SessionTraceLogger.flush()
-                    }
-                    traceLogSizeBytes =
-                      withContext(Dispatchers.IO) { SessionTraceLogger.getLogSizeBytes(context) }
-                    snackbarHostState.showSnackbar(context.getString(R.string.diagnostics_log_cleared))
-                  }
-                },
-              )
-              OutlinedButton(
-                onClick = {
-                  runCatching {
-                    context.startActivity(
-                      Intent().setClassName(context, "com.example.voicelab.VoiceLabActivity"),
+                    snackbarHostState.showSnackbar(
+                      "Active engine: ${debugDelegate.activeEngineId()} (${debugDelegate.activeVoiceId().ifBlank { "default" }})",
                     )
                   }
                 },
-                modifier = Modifier
-                  .fillMaxWidth()
-                  .heightIn(min = 48.dp)
-                  .testTag("settings_open_voice_lab_button"),
-              ) {
-                Text("Open Voice Lab (Debug)")
-              }
+              )
             }
           }
         }
@@ -570,7 +571,7 @@ fun SettingsPaywallScreen(
     com.example.ui.common.ProUpgradeDialog(
       feature = promptedFeature,
       onOpenPaywall = {
-        coroutineScope.launch { listState.animateScrollToItem(if (BuildConfig.DEBUG) 6 else 5) }
+        coroutineScope.launch { listState.animateScrollToItem(if (BuildConfig.DEBUG) 7 else 5) }
       },
       onDismiss = { pendingProFeaturePrompt = null },
     )

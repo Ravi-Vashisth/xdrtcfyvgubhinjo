@@ -98,6 +98,13 @@ class VoiceEngineRouter(
   private val _systemHindiVoiceStatus = MutableStateFlow(SystemHindiVoiceStatus())
   val systemHindiVoiceStatus: StateFlow<SystemHindiVoiceStatus> = _systemHindiVoiceStatus.asStateFlow()
 
+  private val _debugEngineNotice = MutableStateFlow<String?>(null)
+  val debugEngineNotice: StateFlow<String?> = _debugEngineNotice.asStateFlow()
+
+  fun clearDebugEngineNotice() {
+    _debugEngineNotice.value = null
+  }
+
   init {
     initializeAndroidTts()
   }
@@ -283,6 +290,66 @@ class VoiceEngineRouter(
     val shouldUseKokoroHindi = hasDevanagari && shouldUseKokoroForHindi(forceKokoroHindi = false)
     val useSystemHindi = hasDevanagari && !shouldUseKokoroHindi
 
+    var debugKokoroVoiceSpeakerOverride: Int? = null
+    var debugKokoroBlendOverride: String? = null
+    if (BuildConfig.DEBUG) {
+      val debugDelegate = DebugTtsBridge.getOrNull(context)
+      if (debugDelegate != null) {
+        if (debugDelegate.isExperimentalEngineActive()) {
+          val outcome = debugDelegate.synthesizeChunkToWav(
+            rawText = chunk.text,
+            preparedText = preparedText,
+            langHint = if (hasDevanagari) "hi" else "en-US",
+            targetFile = targetFile,
+            tmpFile = tmpFile,
+            prePauseMs = chunk.prePauseMs,
+            postPauseMs = postPauseMsOverride ?: chunk.postPauseMs,
+            onReleaseShippingKokoro = {
+              if (ttsWrapper.isInitialized) {
+                ttsWrapper.release()
+              }
+            },
+            onNotice = { msg -> _debugEngineNotice.value = msg },
+          )
+          if (!isSessionActive(sessionId)) {
+            runCatching { tmpFile.delete() }
+            runCatching { targetFile.delete() }
+            return@withContext targetFile
+          }
+          if (outcome == DebugSynthOutcome.SYNTHESIZED && targetFile.isFile && targetFile.length() > 44L) {
+            _debugEngineNotice.value = null
+            return@withContext targetFile
+          }
+          if (outcome == DebugSynthOutcome.INCOMPATIBLE_LANGUAGE || outcome == DebugSynthOutcome.FAILED) {
+            return@withContext generateFallbackSentenceWav(
+              chunk = chunk,
+              targetFile = targetFile,
+              postPauseMsOverride = postPauseMsOverride,
+            )
+          }
+        } else {
+          debugDelegate.releaseActiveExperimentalEngine()
+          _debugEngineNotice.value = null
+          val kokoroKey = debugDelegate.kokoroVoiceOverrideKey()
+          if (!kokoroKey.isNullOrBlank()) {
+            if (KokoroVoiceCatalog.blendByKey(kokoroKey) != null) {
+              debugKokoroBlendOverride = kokoroKey
+            } else {
+              val voiceMeta = KokoroVoiceCatalog.voiceByKey(
+                key = kokoroKey,
+                numSpeakers = KokoroVoiceCatalog.DEFAULT_SPEAKER_COUNT,
+              )
+              if (voiceMeta != null) {
+                debugKokoroVoiceSpeakerOverride = voiceMeta.speakerId
+              }
+            }
+          }
+        }
+      }
+    }
+
+    val effectiveSpeakerId = debugKokoroVoiceSpeakerOverride ?: speakerId
+
     // 1. If ONNX model is ready, route pure English via Kokoro, and Devanagari/Hinglish via
     //    either Hybrid (Kokoro English + System hi-IN Hindi) or Kokoro Hindi Beta.
     if (hasOnnxModel()) {
@@ -294,10 +361,11 @@ class VoiceEngineRouter(
           index = index,
           targetFile = targetFile,
           tmpFile = tmpFile,
-          speakerId = speakerId,
+          speakerId = effectiveSpeakerId,
           genderHint = genderHint,
           postPauseMsOverride = postPauseMsOverride,
           forceKokoroHindi = false,
+          blendKeyOverride = debugKokoroBlendOverride,
           sessionId = sessionId,
           isSessionActive = isSessionActive,
         )
@@ -397,6 +465,19 @@ class VoiceEngineRouter(
     isSessionActive: (Long) -> Boolean = { true },
   ): File = withContext(Dispatchers.IO) {
     if (!isSessionActive(sessionId)) return@withContext targetFile
+    if (BuildConfig.DEBUG && DebugTtsBridge.getOrNull(context)?.isExperimentalEngineActive() == true) {
+      return@withContext synthesizeChunk(
+        chunk = chunk,
+        index = index,
+        targetFile = targetFile,
+        tmpFile = tmpFile,
+        speakerId = segments.firstOrNull()?.speakerId ?: 0,
+        postPauseMsOverride = postPauseMsOverride,
+        genderHint = segments.firstOrNull()?.genderHint ?: CastGenderHint.NEUTRAL,
+        sessionId = sessionId,
+        isSessionActive = isSessionActive,
+      )
+    }
     if (segments.isEmpty()) {
       return@withContext synthesizeChunk(
         chunk = chunk,
@@ -571,6 +652,32 @@ class VoiceEngineRouter(
         voiceRole = com.example.engine.text.VoiceRole.DIALOGUE,
         script = if (hasDevanagari) ScriptType.DEVANAGARI else ScriptType.LATIN,
       )
+    if (BuildConfig.DEBUG) {
+      val debugDelegate = DebugTtsBridge.getOrNull(context)
+      if (debugDelegate != null && debugDelegate.isExperimentalEngineActive()) {
+        val outcome = debugDelegate.synthesizeChunkToWav(
+          rawText = sampleText,
+          preparedText = prepared,
+          langHint = if (hasDevanagari) "hi" else "en-US",
+          targetFile = targetFile,
+          tmpFile = tmpFile,
+          prePauseMs = 0L,
+          postPauseMs = 120L,
+          onReleaseShippingKokoro = {
+            if (ttsWrapper.isInitialized) {
+              ttsWrapper.release()
+            }
+          },
+          onNotice = { msg -> _debugEngineNotice.value = msg },
+        )
+        return@withContext if (outcome == DebugSynthOutcome.SYNTHESIZED && targetFile.isFile && targetFile.length() > 44L) {
+          _debugEngineNotice.value = null
+          targetFile
+        } else {
+          null
+        }
+      }
+    }
     if (hasOnnxModel()) {
       val onnxFile =
         synthesizeViaHybridOrKokoro(
@@ -1626,6 +1733,9 @@ class VoiceEngineRouter(
       }
     }
     ttsWrapper.release()
+    if (BuildConfig.DEBUG) {
+      DebugTtsBridge.getOrNull(context)?.releaseActiveExperimentalEngine()
+    }
     pendingUtterances.clear()
   }
 }
