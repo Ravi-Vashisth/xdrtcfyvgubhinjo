@@ -55,7 +55,6 @@ import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.text.HindiDevanagariG2p
 import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.MithiEdgeEngine
-import com.example.voicelab.engines.PhononEnEngine
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -71,7 +70,7 @@ import kotlinx.coroutines.withContext
  * Debug-only implementation of [DebugTtsDelegate] invoked by `src/main/` via [DebugTtsBridge]
  * strictly when `BuildConfig.DEBUG` is true.
  *
- * Enforces the 1-engine-in-RAM rule across shipping Kokoro and the 3 experimental engines,
+ * Enforces the 1-engine-in-RAM rule across shipping Kokoro and the 2 experimental engines,
  * persists the active test engine & per-engine voice in `SharedPreferences("voice_lab_active")`,
  * and renders the unified Settings "Narration Engine (Test Switcher)" card.
  */
@@ -162,10 +161,6 @@ class DebugVoiceLabBridge private constructor(
     if (engineId == "kokoro") return@withContext DebugSynthOutcome.NOT_HANDLED
 
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(preparedText)
-    if (engineId == "phonon_en" && hasDevanagari) {
-      onNotice("Phonon-31M-EN is English-only — Devanagari sentence skipped.")
-      return@withContext DebugSynthOutcome.INCOMPATIBLE_LANGUAGE
-    }
     if (engineId == "indic_tiny_hi" && !hasDevanagari) {
       onNotice("Indic Tiny TTS Hindi requires Devanagari — Latin-only text skipped.")
       return@withContext DebugSynthOutcome.INCOMPATIBLE_LANGUAGE
@@ -197,28 +192,13 @@ class DebugVoiceLabBridge private constructor(
       val voiceId = activeVoiceId()
       val effectiveLang = when {
         engineId == "indic_tiny_hi" -> "hi"
-        engineId == "phonon_en" -> "en-US"
         hasDevanagari -> if (preparedText.any { it in 'a'..'z' || it in 'A'..'Z' }) "hinglish" else "hi"
         else -> langHint.ifBlank { "en-US" }
       }
 
-      val inputForEngine = if (engineId == "phonon_en") {
-        com.example.engine.text.SpokenTextNormalizer.normalize(
-          rawText = rawText,
-          locale = if (langHint.contains("GB", ignoreCase = true) || langHint.equals("uk", ignoreCase = true)) {
-            Locale.UK
-          } else {
-            Locale.US
-          },
-          preserveQuotes = true,
-        ).ifBlank { preparedText }
-      } else {
-        preparedText
-      }
-
       val synthRes = runCatching {
         val audio = engine.synthesize(
-          text = inputForEngine,
+          text = preparedText,
           voice = voiceId,
           lang = effectiveLang,
         )
@@ -257,7 +237,6 @@ class DebugVoiceLabBridge private constructor(
     when (engineId) {
       "indic_tiny_hi" -> IndicTinyHindiEngine()
       "mithi_edge" -> MithiEdgeEngine(appContext, unpackedDir("mithi_edge"))
-      "phonon_en" -> PhononEnEngine()
       else -> null
     }
 
@@ -265,7 +244,6 @@ class DebugVoiceLabBridge private constructor(
     when (engineId) {
       "indic_tiny_hi" -> "hi_F"
       "mithi_edge" -> "charvi"
-      "phonon_en" -> "default.bin"
       else -> ""
     }
 
@@ -287,11 +265,6 @@ class DebugVoiceLabBridge private constructor(
           File(dir, "mithi.json").isFile &&
           File(dir, "voices.json").isFile &&
           File(dir, "decoder.onnx.gz").isFile
-      "phonon_en" ->
-        File(dir, "model_int8.onnx").isFile &&
-          File(dir, "mimi_decoder_int8.onnx").isFile &&
-          File(dir, "tokenizer.json").isFile &&
-          PhononEnEngine.listVoices(dir).isNotEmpty()
       else -> false
     }
 
@@ -330,12 +303,6 @@ class DebugVoiceLabBridge private constructor(
         ids.map { id ->
           id to if (id in MithiEdgeEngine.TOP_PICKS) "★ $id" else id
         }
-      }
-      "phonon_en" -> {
-        val dir = engineDir("phonon_en")
-        val disk = if (dir.isDirectory) PhononEnEngine.listVoices(dir) else emptyList()
-        if (disk.isEmpty()) listOf("default.bin" to "default")
-        else disk.map { it.fileName to it.displayName }
       }
       else -> emptyList()
     }
@@ -635,7 +602,7 @@ class DebugVoiceLabBridge private constructor(
   companion object {
     const val PREFS_NAME = "voice_lab_active"
     private const val KEY_ACTIVE_ENGINE = "active_engine"
-    private val VALID_ENGINE_IDS = setOf("kokoro", "indic_tiny_hi", "mithi_edge", "phonon_en")
+    private val VALID_ENGINE_IDS = setOf("kokoro", "indic_tiny_hi", "mithi_edge")
 
     @Volatile
     private var instance: DebugVoiceLabBridge? = null

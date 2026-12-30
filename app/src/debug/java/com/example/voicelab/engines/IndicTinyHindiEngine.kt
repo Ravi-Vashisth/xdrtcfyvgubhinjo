@@ -21,7 +21,6 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -261,7 +260,7 @@ class IndicTinyHindiEngine(
         if (v > stftImagMax) stftImagMax = v
       }
 
-      val pcm = stft.inverseCenter(vocOut.real, vocOut.imag, vocOut.nBins, fValid)
+      val pcm = DebugAudioPolish.removeDcOffset(stft.inverseCenter(vocOut.real, vocOut.imag, vocOut.nBins, fValid))
       if (pcm.isNotEmpty()) {
         if (ttfaMs < 0L) ttfaMs = (System.nanoTime() - tStart) / 1_000_000L
         audioChunks += pcm
@@ -274,11 +273,7 @@ class IndicTinyHindiEngine(
     }
 
     val combined = concatWithPause(audioChunks, pauseSamples)
-    val trimmed = trimExcessiveInternalSilence(combined, config.sampleRateHz)
-    val deHarshed = applyDeHarshFilter(trimmed)
-    val softLimited = applySoftPeakLimiter(deHarshed)
-    val scaled = normalizeVocoderPeakIfHot(softLimited)
-    val samples = scaled.samples
+    val (samples, scaled) = postProcessVocosOutput(combined, config.sampleRateHz)
 
     var pcmMin = Float.POSITIVE_INFINITY
     var pcmMax = Float.NEGATIVE_INFINITY
@@ -573,8 +568,8 @@ class IndicTinyHindiEngine(
 
   companion object {
     private const val MAX_FRAMES_PER_SEGMENT = 3000 // ~32s @ 93.75 fps
-    private const val VOCODER_PEAK_CEILING = 0.98f
-    private const val VOCODER_PEAK_TARGET = 0.95f
+    private const val VOCODER_PEAK_CEILING = DebugAudioPolish.DEFAULT_PEAK_CEILING
+    private const val VOCODER_PEAK_TARGET = DebugAudioPolish.DEFAULT_PEAK_TARGET
     private val HINDI_LOCALE: Locale = Locale.forLanguageTag("hi-IN")
     private val ENGLISH_INDIA_LOCALE: Locale = Locale.forLanguageTag("en-IN")
     private val SENTENCE_SPLIT_REGEX = Regex("(?<=[।॥?!])\\s+|(?<!\\d)(?<![A-Z])\\.(?=\\s|$)")
@@ -716,70 +711,41 @@ class IndicTinyHindiEngine(
       return FloatArray(out.size) { idx -> out[idx] }
     }
 
-    internal fun applyDeHarshFilter(samples: FloatArray, alpha: Float = 0.12f): FloatArray {
-      if (samples.isEmpty()) return samples
-      val a = alpha.coerceIn(0f, 0.95f)
-      if (a == 0f) return samples
-      val oneMinusA = 1f - a
-      val out = FloatArray(samples.size)
-      var prev = if (samples[0].isFinite()) samples[0] else 0f
-      out[0] = prev
-      for (i in 1 until samples.size) {
-        val x = if (samples[i].isFinite()) samples[i] else 0f
-        prev = oneMinusA * x + a * prev
-        out[i] = prev
-      }
-      return out
-    }
-
-    internal fun applySoftPeakLimiter(
-      samples: FloatArray,
-      threshold: Float = 0.70f,
-      ceiling: Float = 0.92f,
-    ): FloatArray {
-      if (samples.isEmpty()) return samples
-      val range = (ceiling - threshold).coerceAtLeast(1e-4f)
-      var needsLimit = false
-      for (s in samples) {
-        if (s.isFinite() && abs(s) > threshold) {
-          needsLimit = true
-          break
-        }
-      }
-      if (!needsLimit) return samples
-      return FloatArray(samples.size) { i ->
-        val x = samples[i]
-        if (!x.isFinite()) {
-          0f
-        } else {
-          val a = abs(x)
-          if (a <= threshold) {
-            x
-          } else {
-            val shaped = threshold + range * tanh(((a - threshold) / range).toDouble()).toFloat()
-            if (x < 0f) -shaped else shaped
-          }
-        }
-      }
+    internal fun postProcessVocosOutput(
+      combined: FloatArray,
+      sampleRateHz: Int,
+    ): Pair<FloatArray, PeakScaleResult> {
+      val centered = DebugAudioPolish.removeDcOffset(combined)
+      val scaled = normalizeVocoderPeakIfHot(centered)
+      val trimmedInternal = trimExcessiveInternalSilence(
+        samples = scaled.samples,
+        sampleRateHz = sampleRateHz,
+        threshold = DebugAudioPolish.DEFAULT_SILENCE_THRESHOLD,
+        maxPauseMs = 350,
+        targetPauseMs = 220,
+        crossfadeMs = 5,
+      )
+      val trimmedEdges = DebugAudioPolish.trimEdgeSilence(
+        samples = trimmedInternal,
+        sampleRateHz = sampleRateHz,
+        threshold = DebugAudioPolish.DEFAULT_SILENCE_THRESHOLD,
+        maxLeadMs = 80,
+        targetLeadMs = 40,
+        maxTrailMs = 200,
+        targetTrailMs = 140,
+      )
+      val safeBuf = if (trimmedEdges === combined) trimmedEdges.copyOf() else trimmedEdges
+      val faded = DebugAudioPolish.applyRaisedCosineEdgeFadeInPlace(safeBuf, sampleRateHz, fadeMs = 5)
+      return faded to scaled
     }
 
     internal fun normalizeVocoderPeakIfHot(combined: FloatArray): PeakScaleResult {
-      var rawPeak = 0f
-      for (s in combined) {
-        if (s.isFinite()) {
-          val a = abs(s)
-          if (a > rawPeak) rawPeak = a
-        }
-      }
-      if (rawPeak <= VOCODER_PEAK_CEILING || rawPeak <= 0f) {
-        return PeakScaleResult(combined, rawPeak, 1.0f)
-      }
-      val gain = VOCODER_PEAK_TARGET / rawPeak
-      val out = FloatArray(combined.size) { i ->
-        val s = combined[i]
-        if (s.isFinite()) s * gain else 0f
-      }
-      return PeakScaleResult(out, rawPeak, gain)
+      val res = DebugAudioPolish.scaleLinearIfHot(
+        samples = combined,
+        ceiling = VOCODER_PEAK_CEILING,
+        target = VOCODER_PEAK_TARGET,
+      )
+      return PeakScaleResult(res.samples, res.rawPeak, res.appliedGain)
     }
 
     fun parseConfig(cfgFile: File, manifestFile: File? = null, preferLang: String? = null): IndicTinyConfig {

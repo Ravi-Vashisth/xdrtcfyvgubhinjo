@@ -153,16 +153,15 @@ class MesmTtsEngine(
 
     val chunks = chunkTokenIds(rawIds, padTokenId = padTokenId, maxPayloadTokens = MAX_PAYLOAD_TOKENS)
     val pauseSamples = (CHUNK_PAUSE_S * SAMPLE_RATE_HZ).roundToInt()
-    val fadeSamples = (EDGE_FADE_MS * SAMPLE_RATE_HZ / 1000f).roundToInt()
     val audioChunks = ArrayList<FloatArray>(chunks.size)
     val effSpeed = speed.coerceIn(0.5f, 2.0f)
 
     for (chunkIds in chunks) {
       val pcm = runVoiceInference(env, session, chunkIds, effSpeed)
       if (pcm.isNotEmpty()) {
-        applyEdgeFade(pcm, fadeSamples)
+        val polished = polishChunk(pcm, SAMPLE_RATE_HZ)
         if (ttfaMs < 0L) ttfaMs = (System.nanoTime() - tStart) / 1_000_000L
-        audioChunks += pcm
+        audioChunks += polished
       }
     }
 
@@ -388,6 +387,34 @@ class MesmTtsEngine(
         offset = end
       }
       return chunks
+    }
+
+    internal fun polishChunk(
+      pcm: FloatArray,
+      sampleRateHz: Int = SAMPLE_RATE_HZ,
+    ): FloatArray {
+      if (pcm.isEmpty()) return pcm
+      val centered = DebugAudioPolish.removeDcOffset(pcm)
+      val trimmed = DebugAudioPolish.trimEdgeSilence(
+        samples = centered,
+        sampleRateHz = sampleRateHz,
+        threshold = DebugAudioPolish.DEFAULT_SILENCE_THRESHOLD,
+        maxLeadMs = 60,
+        targetLeadMs = 30,
+        maxTrailMs = 200,
+        targetTrailMs = 140,
+      )
+      val scaled = DebugAudioPolish.scaleLinearIfHot(
+        samples = trimmed,
+        ceiling = DebugAudioPolish.DEFAULT_PEAK_CEILING,
+        target = DebugAudioPolish.DEFAULT_PEAK_TARGET,
+      ).samples
+      val safeBuf = if (scaled === pcm) scaled.copyOf() else scaled
+      return DebugAudioPolish.applyRaisedCosineEdgeFadeInPlace(
+        samples = safeBuf,
+        sampleRateHz = sampleRateHz,
+        fadeMs = EDGE_FADE_MS.roundToInt(),
+      )
     }
 
     internal fun applyEdgeFade(samples: FloatArray, fadeSamples: Int) {

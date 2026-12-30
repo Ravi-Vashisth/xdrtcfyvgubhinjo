@@ -192,16 +192,14 @@ class VoiceLabMetricsAndExportTest {
       "kokoro" to "af_heart",
       "mithi_edge" to "charvi",
       "indic_tiny_hi" to "hi_F",
-      "phonon_en" to "default.bin",
     )
     val mapped = BlindTestPackExporter.createOpaqueLabelMap(candidates, Random(42))
-    assertEquals(4, mapped.size)
-    assertEquals(listOf("Voice_A", "Voice_B", "Voice_C", "Voice_D"), mapped.map { it.opaqueLabel })
+    assertEquals(3, mapped.size)
+    assertEquals(listOf("Voice_A", "Voice_B", "Voice_C"), mapped.map { it.opaqueLabel })
     mapped.forEach { m ->
       assertFalse(m.opaqueLabel.contains("kokoro"))
       assertFalse(m.opaqueLabel.contains("mithi"))
       assertFalse(m.opaqueLabel.contains("charvi"))
-      assertFalse(m.opaqueLabel.contains("phonon"))
     }
 
     // Write two real WAV files and export Blind Test Pack ZIP
@@ -391,7 +389,7 @@ class VoiceLabMetricsAndExportTest {
     val scaled = com.example.voicelab.engines.IndicTinyHindiEngine.normalizeVocoderPeakIfHot(hot)
     assertEquals(7.5f, scaled.rawPeak, 1e-4f)
     assertTrue(scaled.appliedGain < 0.2f)
-    assertEquals(0.95f, scaled.samples.maxOf { abs(it) }, 1e-4f)
+    assertEquals(0.85f, scaled.samples.maxOf { abs(it) }, 1e-4f)
   }
 
   @Test
@@ -413,15 +411,14 @@ class VoiceLabMetricsAndExportTest {
   }
 
   @Test
-  fun phononDefaultsAndQuotePreservingNormalization() {
-    assertEquals(0.3f, com.example.voicelab.engines.PhononEnEngine.DEFAULT_TEMPERATURE, 1e-6f)
-    assertEquals(8, com.example.voicelab.engines.PhononEnEngine.PrefillLayout.entries.size)
-
+  fun phononAbsentFromCatalogAndNormalizationStripsQuotes() {
+    assertFalse(
+      "phonon_en must be removed from ENGINE_SPECS",
+      VoiceLabCatalog.ENGINE_SPECS.any { it.id == "phonon_en" },
+    )
     val s1 = BakeoffBenchmarkSuite.ALL_SENTENCES.first { it.id == 1 }
-    val forPhonon = BakeoffBenchmarkSuite.normalizeSentence(s1, "phonon_en")
-    val forKokoro = BakeoffBenchmarkSuite.normalizeSentence(s1, "kokoro")
-    assertTrue("Phonon normalization should preserve quotes: $forPhonon", forPhonon.contains("\""))
-    assertFalse("Kokoro normalization strips quotes: $forKokoro", forKokoro.contains("\""))
+    val normalized = BakeoffBenchmarkSuite.normalizeSentence(s1, "kokoro")
+    assertFalse("Normalization should strip quotes: $normalized", normalized.contains("\""))
   }
 
   @Test
@@ -520,18 +517,35 @@ class VoiceLabMetricsAndExportTest {
     )
     assertTrue("600ms internal silence should trim down near 620ms total (got ${trimmed.size})", trimmed.size in 600..640)
 
-    val hot = floatArrayOf(0.5f, 1.8f, -2.0f, 0.7f)
-    val limited = com.example.voicelab.engines.IndicTinyHindiEngine.applySoftPeakLimiter(hot, threshold = 0.70f, ceiling = 0.92f)
-    assertEquals(0.5f, limited[0], 1e-5f)
-    assertTrue("Soft limiter must cap positive peaks <= 0.92", limited[1] <= 0.92f && limited[1] > 0.70f)
-    assertTrue("Soft limiter must cap negative peaks >= -0.92", limited[2] >= -0.92f && limited[2] < -0.70f)
-
-    val filtered = com.example.voicelab.engines.IndicTinyHindiEngine.applyDeHarshFilter(floatArrayOf(0f, 1f, 0f, 1f), alpha = 0.12f)
-    assertEquals(0.88f, filtered[1], 1e-4f)
+    // Verify postProcessVocosOutput scales a ±6.0f + DC wave linearly without tanh distortion
+    val srVocos = 24_000
+    val lenVocos = 4800 // 200ms
+    val dcBias = 0.25f
+    val rawHotWave = FloatArray(lenVocos) { i ->
+      val env = if (i < 400 || i >= lenVocos - 400) 0.5f else 1.0f
+      dcBias + env * 6.0f * sin(2.0 * PI * 200.0 * i / srVocos).toFloat()
+    }
+    val (processed, scaleInfo) = com.example.voicelab.engines.IndicTinyHindiEngine.postProcessVocosOutput(
+      combined = rawHotWave,
+      sampleRateHz = srVocos,
+    )
+    assertEquals(lenVocos, processed.size)
+    assertEquals(6.0f, scaleInfo.rawPeak, 0.05f)
+    assertEquals(0.85f, processed.maxOf { abs(it) }, 1e-3f)
+    // Interior mean should be near 0 (DC removed)
+    val interiorMean = (1000 until lenVocos - 1000).map { processed[it].toDouble() }.average()
+    assertEquals(0.0, interiorMean, 1e-2)
+    // Linearity check: ratio of half-amplitude vs full-amplitude sample stays exact (no tanh compression)
+    val centeredRef = VoiceMetricsAnalyzer.removeExactClipMean(rawHotWave)
+    val idxFull = (1000 until lenVocos - 1000).maxBy { abs(centeredRef[it]) }
+    val idxMid = (1000 until lenVocos - 1000).minBy { abs(abs(centeredRef[it]) - 3.0f) }
+    val expectedRatio = centeredRef[idxMid] / centeredRef[idxFull]
+    val actualRatio = processed[idxMid] / processed[idxFull]
+    assertEquals("Vocos scaling must stay strictly linear", expectedRatio, actualRatio, 1e-3f)
   }
 
   @Test
-  fun mithiClauseSplittingAndSoftLimiterBehaveCorrectly() {
+  fun mithiClauseSplittingDcRemovalAndLinearHeadroomBehaveCorrectly() {
     val longSentence =
       "Every morning, the quiet lane echoed with footsteps past the bakery — while warm mist drifted gently over the canal and stone tower behind us."
     val chunks = com.example.voicelab.engines.MithiEdgeEngine.splitTextIntoChunks(longSentence, maxChars = 140, sampleRateHz = 24_000)
@@ -539,14 +553,19 @@ class VoiceLabMetricsAndExportTest {
     assertEquals("Clause pause should be 60ms (1440 samples)", 1440, chunks.first().pauseAfterSamples)
     assertEquals("Final sentence pause should be 150ms (3600 samples)", 3600, chunks.last().pauseAfterSamples)
 
-    val limited = com.example.voicelab.engines.MithiEdgeEngine.applySoftPeakLimiter(
-      floatArrayOf(0.3f, 1.5f, -1.5f),
-      threshold = 0.55f,
-      ceiling = 0.85f,
-    )
-    assertEquals(0.3f, limited[0], 1e-5f)
-    assertTrue("Mithi soft limiter must stay below 0.85 ceiling", limited[1] <= 0.85f && limited[1] > 0.55f)
-    assertTrue("Mithi soft limiter must stay above -0.85 ceiling", limited[2] >= -0.85f && limited[2] < -0.55f)
+    // Verify DC removal strips Mithi's +0.028 floor cleanly
+    val biased = FloatArray(1000) { i -> 0.028f + 0.3f * sin(2.0 * PI * 180.0 * i / 24_000.0).toFloat() }
+    val centered = com.example.voicelab.engines.DebugAudioPolish.removeDcOffset(biased)
+    assertEquals(0.0, centered.map { it.toDouble() }.average(), 1e-4)
+
+    // Verify linear headroom scales only above 0.88f -> 0.85f (no 0.55f tanh compression)
+    val hotLinear = FloatArray(2400) { i ->
+      val env = if (i == 1200) 1.5f else if (i == 1100) 0.75f else 0.2f
+      if (i % 2 == 0) env else -env
+    }
+    val polished = com.example.voicelab.engines.MithiEdgeEngine.postProcessCombinedAudio(hotLinear, sampleRateHz = 24_000)
+    assertEquals(0.85f, polished.maxOf { abs(it) }, 1e-3f)
+    assertEquals("0.75 vs 1.5 must scale linearly", 0.5f, abs(polished[1100]) / abs(polished[1200]), 1e-3f)
   }
 
   @Test
@@ -572,5 +591,21 @@ class VoiceLabMetricsAndExportTest {
     assertEquals(0L, chunks[0].first())
     assertEquals(0L, chunks[0].last())
     assertEquals(92, chunks[1].size)
+
+    // Verify Mesm polishChunk removes DC offset and trims trailing silence > 200ms -> 140ms
+    val sr = 1000
+    val raw = FloatArray(700) { i ->
+      val dc = 0.05f
+      when {
+        i < 100 -> dc // 100ms lead silence (>60ms -> 30ms)
+        i in 100 until 300 -> dc + 0.4f * sin(2.0 * PI * 100.0 * i / sr).toFloat()
+        else -> dc // 400ms trailing silence (>200ms -> 140ms)
+      }
+    }
+    val polished = com.example.voicelab.engines.MesmTtsEngine.polishChunk(raw, sampleRateHz = sr)
+    // Expect ~30ms lead + 200ms speech + 140ms trail = 370ms (allowing minor zero-crossing samples around sine)
+    assertTrue("Expected lead+trail trim near 370ms, got ${polished.size}", polished.size in 355..385)
+    assertEquals(0.0f, polished.first(), 1e-3f)
+    assertEquals(0.0f, polished.last(), 1e-3f)
   }
 }

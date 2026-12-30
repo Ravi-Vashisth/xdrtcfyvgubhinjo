@@ -22,7 +22,6 @@ import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.KokoroBakeoffEngine
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
-import com.example.voicelab.engines.PhononEnEngine
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -119,7 +118,6 @@ object AutoBakeoffRunner {
     "indic_tiny_en",
     "indic_tiny_hi",
     "mithi_edge",
-    "phonon_en",
   )
   const val DEFAULT_BETWEEN_ENGINE_COOLDOWN_MS = 20_000L
   private const val THERMAL_COOLDOWN_MAX_MS = 30_000L
@@ -188,38 +186,7 @@ object AutoBakeoffRunner {
       selected = true,
     )
 
-    // 2. Phonon EN (US/UK EN only)
-    val phononVoices = harness.listPhononVoices()
-    if (phononVoices.isEmpty()) {
-      options += AutoVoiceOption("phonon_en", "LMDIYE0Oa377Qh6Z.bin", "Easton (US M)", selected = true)
-      options += AutoVoiceOption("phonon_en", "NbpkqMVS3CJeq2j8.bin", "Zoey (US F)", selected = true)
-      options += AutoVoiceOption("phonon_en", "default.bin", "Default", selected = true)
-    } else {
-      val preferredStems = setOf("LMDIYE0Oa377Qh6Z", "NbpkqMVS3CJeq2j8", "default")
-      var anyChecked = false
-      phononVoices.forEach { pv ->
-        val stem = pv.fileName.removeSuffix(".bin")
-        val combinedTag = "${pv.displayName} ${pv.fileName}".lowercase(Locale.ROOT)
-        val isUk = combinedTag.contains("uk") ||
-          combinedTag.contains("british") ||
-          combinedTag.contains("en-gb") ||
-          combinedTag.contains("en_gb")
-        val shouldCheck = stem in preferredStems || isUk
-        if (shouldCheck) anyChecked = true
-        options += AutoVoiceOption(
-          engineId = "phonon_en",
-          voiceKey = pv.fileName,
-          label = "${pv.displayName} (${pv.fileName.removeSuffix(".bin")})",
-          selected = shouldCheck,
-        )
-      }
-      if (!anyChecked && options.any { it.engineId == "phonon_en" }) {
-        val firstIdx = options.indexOfFirst { it.engineId == "phonon_en" }
-        options[firstIdx] = options[firstIdx].copy(selected = true)
-      }
-    }
-
-    // 3. Indic Tiny Hindi (HI + Hinglish only)
+    // 2. Indic Tiny Hindi (HI + Hinglish only)
     val indicVoices = harness.listIndicVoices().ifEmpty { listOf("hi_F", "hi_M") }
     indicVoices.forEach { vk ->
       val lbl = when (vk) {
@@ -296,13 +263,6 @@ object AutoBakeoffRunner {
           File(dir, "tokens.txt").let { it.isFile && it.length() > 0L } &&
           File(dir, "voices.bin").let { it.isFile && it.length() > 0L }
         localReady || status?.usingAppKokoroFallback == true || ModelDownloadWorker.isKokoroInstalled(context)
-      }
-      "phonon_en" -> {
-        val hasBins = dir.listFiles()?.any { it.isFile && it.name.endsWith(".bin", ignoreCase = true) && it.length() > 0L } == true
-        File(dir, "model_int8.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "mimi_decoder_int8.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "tokenizer.json").let { it.isFile && it.length() > 0L } &&
-          hasBins
       }
       "indic_tiny_hi", "indic_tiny_en" -> {
         File(dir, "text_encoder.onnx").let { it.isFile && it.length() > 0L } &&
@@ -764,7 +724,6 @@ object AutoBakeoffRunner {
       "kokoro" -> KokoroBakeoffEngine(context)
       "mesm_tts" -> MesmTtsEngine(context = context)
       "indic_tiny_en" -> IndicTinyHindiEngine(id = "indic_tiny_en", isEnglishModel = true)
-      "phonon_en" -> PhononEnEngine(temperature = PhononEnEngine.DEFAULT_TEMPERATURE)
       "indic_tiny_hi" -> IndicTinyHindiEngine()
       "mithi_edge" -> MithiEdgeEngine(context = context, unpackedDir = harness.unpackedDir("mithi_edge"))
       else -> error("Unknown engineId: $engineId")
@@ -825,16 +784,19 @@ object AutoBakeoffRunner {
     val centeredForWav = VoiceMetricsAnalyzer.removeExactClipMean(audio.samples)
     val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
       floatSamples = centeredForWav,
-      maxPeak = AudioDspProcessor.MAX_PEAK,
+      maxPeak = 0.89f,
     ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
 
     val wavFile = File(outDir, "s${sentence.id}_${sentence.bucket.lowercase(Locale.ROOT)}$fileSuffix.wav")
-    AudioDspProcessor.writeNormalizedFadedWav(
+    AudioDspProcessor.applyBoundaryFade(
+      pcmData = pcmResult.pcm,
+      sampleRate = engine.sampleRateHz,
+      fadeDurationMs = 5,
+    )
+    AudioDspProcessor.writeWavWithPauses(
       target = wavFile,
       pcm = pcmResult.pcm,
       sampleRate = engine.sampleRateHz,
-      targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
-      fadeDurationMs = 5,
     )
     val finalWavPcm = AudioDspProcessor.readPcmFromWav(wavFile)?.pcm ?: pcmResult.pcm
     val rssAfterMb = sampleRssMb()
@@ -894,7 +856,6 @@ object AutoBakeoffRunner {
       timeZone = TimeZone.getTimeZone("UTC")
     }.format(Date())
     val zipFile = File(context.cacheDir, "auto_bakeoff_report_$ts.zip")
-    val tmpWav = File(context.cacheDir, "auto_norm_tmp_$ts.wav")
 
     val validResults = results.filter { it.error == null && it.wavPath.isNotBlank() && File(it.wavPath).isFile }
     val candidates = validResults.map { it.engine to it.voice }.distinct()
@@ -927,33 +888,23 @@ object AutoBakeoffRunner {
     val seenZipPaths = HashSet<String>()
     var clipCount = 0
 
-    try {
-      ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
-        // 1. Shuffled loudness-matched blind WAV clips (`clips/...`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
-        for (r in sortedValid) {
-          val opaque = labelByCandidate[r.engine to r.voice] ?: continue
-          val pcmData = AudioDspProcessor.readPcmFromWav(File(r.wavPath)) ?: continue
-          AudioDspProcessor.writeNormalizedFadedWav(
-            target = tmpWav,
-            pcm = pcmData.pcm,
-            sampleRate = pcmData.sampleRate,
-            prePauseMs = 0L,
-            postPauseMs = 0L,
-            targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
-            fadeDurationMs = 5,
-          )
-          val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
-          val clipRelPath = BlindTestPackExporter.buildBlindClipPath(r, opaque)
-          if (seenZipPaths.add(clipRelPath)) {
-            zos.putNextEntry(ZipEntry(clipRelPath))
-            tmpWav.inputStream().use { input -> input.copyTo(zos) }
-            zos.closeEntry()
-          }
-
-          val labeledRelPath = BlindTestPackExporter.buildLabeledClipPath(r, seenZipPaths)
-          zos.putNextEntry(ZipEntry(labeledRelPath))
-          tmpWav.inputStream().use { input -> input.copyTo(zos) }
+    ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
+      // 1. Shuffled natural-loudness blind WAV clips (`clips/...`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
+      for (r in sortedValid) {
+        val opaque = labelByCandidate[r.engine to r.voice] ?: continue
+        val srcWav = File(r.wavPath)
+        val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
+        val clipRelPath = BlindTestPackExporter.buildBlindClipPath(r, opaque)
+        if (seenZipPaths.add(clipRelPath)) {
+          zos.putNextEntry(ZipEntry(clipRelPath))
+          srcWav.inputStream().use { input -> input.copyTo(zos) }
           zos.closeEntry()
+        }
+
+        val labeledRelPath = BlindTestPackExporter.buildLabeledClipPath(r, seenZipPaths)
+        zos.putNextEntry(ZipEntry(labeledRelPath))
+        srcWav.inputStream().use { input -> input.copyTo(zos) }
+        zos.closeEntry()
 
           clipCount++
           clipIndexRows += ClipIndexEntry(
@@ -1016,10 +967,7 @@ object AutoBakeoffRunner {
             appendLine("${m.opaqueLabel} => engine=${m.engineId}  voice=${m.voiceId.ifBlank { "default" }}")
           }
         }
-        writeZipText(zos, "ANSWER_KEY_DO_NOT_SHARE.txt", keyTxt)
-      }
-    } finally {
-      runCatching { if (tmpWav.exists()) tmpWav.delete() }
+      writeZipText(zos, "ANSWER_KEY_DO_NOT_SHARE.txt", keyTxt)
     }
 
     return Triple(zipFile, reportMd, clipCount)
@@ -1279,7 +1227,6 @@ object AutoBakeoffRunner {
       "kokoro" -> "Kokoro"
       "mesm_tts" -> "Mesm"
       "indic_tiny_en" -> "Indic EN"
-      "phonon_en" -> "Phonon"
       "indic_tiny_hi" -> "Indic Tiny"
       "mithi_edge" -> "Mithi"
       else -> id

@@ -43,8 +43,6 @@ object VoiceLabDownloader {
     "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/kok.1.zip"
   const val INDIC_TINY_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.1/in.ti.1.zip"
-  const val PHONON_EN_ZIP_URL =
-    "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.2/pho1.zip"
   const val MITHI_EDGE_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.3/Mit1.zip"
   const val MESM_TTS_MANIFEST_URL = "hf://mesmertech/mesm-tts"
@@ -89,7 +87,6 @@ object VoiceLabDownloader {
       "mesm_tts" -> MESM_TTS_MANIFEST_URL
       "indic_tiny_en" -> INDIC_TINY_EN_MANIFEST_URL
       "indic_tiny_hi" -> INDIC_TINY_ZIP_URL
-      "phonon_en" -> PHONON_EN_ZIP_URL
       "mithi_edge" -> MITHI_EDGE_ZIP_URL
       else -> null
     }

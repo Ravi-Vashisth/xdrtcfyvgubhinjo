@@ -26,7 +26,6 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.tanh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -55,6 +54,7 @@ class MithiEdgeEngine(
   private var writerKvSession: OrtSession? = null
   private var writerStepSession: OrtSession? = null
   private var decoderSession: OrtSession? = null
+  private var modelSrcDir: File? = null
 
   private var frontend: MithiFrontend? = null
   private var sentencePiece: MithiSentencePiece? = null
@@ -109,7 +109,6 @@ class MithiEdgeEngine(
       val readerFile = resolveOnnxFile(dir, unpackedDir, "reader.onnx")
       val memFile = resolveOnnxFile(dir, unpackedDir, "writer_mem.onnx")
       val kvFile = resolveOnnxFile(dir, unpackedDir, "writer_kv.onnx")
-      val stepFile = resolveOnnxFile(dir, unpackedDir, "writer_step.onnx")
       val decFile = resolveOnnxFile(dir, unpackedDir, "decoder.onnx")
 
       val env = OrtEnvironment.getEnvironment()
@@ -119,17 +118,15 @@ class MithiEdgeEngine(
       var sReader: OrtSession? = null
       var sMem: OrtSession? = null
       var sKv: OrtSession? = null
-      var sStep: OrtSession? = null
       var sDec: OrtSession? = null
       try {
         sBert = createSession(env, bertFile, threads)
         sReader = createSession(env, readerFile, threads)
-        sMem = createSession(env, memFile, threads)
-        sKv = createSession(env, kvFile, threads)
-        sStep = createSession(env, stepFile, threads)
+        sMem = createSession(env, memFile, 1)
+        sKv = createSession(env, kvFile, 1)
         sDec = createSession(env, decFile, threads)
       } catch (t: Throwable) {
-        listOf(sDec, sStep, sKv, sMem, sReader, sBert).forEach { s -> runCatching { s?.close() } }
+        listOf(sDec, sKv, sMem, sReader, sBert).forEach { s -> runCatching { s?.close() } }
         throw t
       }
 
@@ -138,14 +135,15 @@ class MithiEdgeEngine(
       val detectedSeqAxis = pastKShapeRaw.indexOfFirst { it < 0L }
         .takeIf { it >= 0 }
         ?: (pastKShapeRaw.size - 2).coerceAtLeast(0)
-      val kvDesc = "past_k=${pastKShapeRaw.contentToString()} seqAx=$detectedSeqAxis stepOuts=${sStep.outputNames.joinToString(",")}"
+      val kvDesc = "past_k=${pastKShapeRaw.contentToString()} seqAx=$detectedSeqAxis stepOuts=lazy"
 
       envRef = env
+      modelSrcDir = dir
       bertSession = sBert
       readerSession = sReader
       writerMemSession = sMem
       writerKvSession = sKv
-      writerStepSession = sStep
+      writerStepSession = null
       decoderSession = sDec
 
       frontend = loadedFrontend
@@ -161,8 +159,8 @@ class MithiEdgeEngine(
       kvIoDesc = kvDesc
 
       val spStatus = if (loadedSp != null && loadedOld2New != null) "sp=OK" else "sp=FALLBACK_ZERO"
-      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t arena=false temp=$writerTemp topP=$writerTopP $kvDesc"
-      "Loaded Mithi v1-edge (${loadedVoices.size} voices, ${threads}t, $spStatus)"
+      lastDiagnostics = "loaded: voices=${loadedVoices.size} vocab=${loadedFrontend.vocab.size} $spStatus threads=${threads}t ar=1t arena=false temp=$writerTemp topP=$writerTopP $kvDesc"
+      "Loaded Mithi v1-edge (${loadedVoices.size} voices, ${threads}t/ar1t, $spStatus)"
     }
   }
 
@@ -231,7 +229,7 @@ class MithiEdgeEngine(
     }
 
     val combinedRaw = concatChunksWithPauses(pcmChunks)
-    val combined = applySoftPeakLimiter(combinedRaw)
+    val combined = postProcessCombinedAudio(combinedRaw, SAMPLE_RATE_HZ)
     var pMin = Float.POSITIVE_INFINITY
     var pMax = Float.NEGATIVE_INFINITY
     for (s in combined) {
@@ -358,8 +356,9 @@ class MithiEdgeEngine(
       codes = ar.codes,
       style128 = style128,
     )
-    val list = if (pcm.audio.isNotEmpty()) listOf(pcm.audio to pauseAfterSamples) else emptyList()
-    val ttfa = if (pcm.audio.isNotEmpty()) (System.nanoTime() - tStartNs) / 1_000_000L else -1L
+    val chunkAudio = if (pcm.audio.isNotEmpty()) DebugAudioPolish.removeDcOffset(pcm.audio) else pcm.audio
+    val list = if (chunkAudio.isNotEmpty()) listOf(chunkAudio to pauseAfterSamples) else emptyList()
+    val ttfa = if (chunkAudio.isNotEmpty()) (System.nanoTime() - tStartNs) / 1_000_000L else -1L
     return ChunkSynthResult(
       audioWithPauses = list,
       droppedTokens = enc.droppedTokens,
@@ -388,6 +387,7 @@ class MithiEdgeEngine(
     sentencePiece = null
     old2new = null
     depthMlp = null
+    modelSrcDir = null
     envRef = null
   }
 
@@ -725,7 +725,11 @@ class MithiEdgeEngine(
     memKT: OnnxTensor,
     memVT: OnnxTensor,
   ): StepFallbackOutput {
-    val stepSess = checkNotNull(writerStepSession) { "writer_step.onnx unavailable for fallback" }
+    val stepSess = writerStepSession ?: run {
+      val srcDir = checkNotNull(modelSrcDir) { "writer_step.onnx unavailable for fallback (modelDir not set)" }
+      val stepFile = resolveOnnxFile(srcDir, unpackedDir, "writer_step.onnx")
+      createSession(env, stepFile, 1).also { writerStepSession = it }
+    }
     val sLen = seqDecIds.size
     val hFlat = FloatArray(sLen * H_DIM)
     for (i in 0 until sLen) System.arraycopy(seqHrows[i], 0, hFlat, i * H_DIM, H_DIM)
@@ -1039,35 +1043,27 @@ class MithiEdgeEngine(
       return out
     }
 
-    internal fun applySoftPeakLimiter(
-      samples: FloatArray,
-      threshold: Float = 0.55f,
-      ceiling: Float = 0.85f,
+    internal fun postProcessCombinedAudio(
+      combinedRaw: FloatArray,
+      sampleRateHz: Int = SAMPLE_RATE_HZ,
     ): FloatArray {
-      if (samples.isEmpty()) return samples
-      val range = (ceiling - threshold).coerceAtLeast(1e-4f)
-      var needsLimit = false
-      for (s in samples) {
-        if (s.isFinite() && abs(s) > threshold) {
-          needsLimit = true
-          break
-        }
-      }
-      if (!needsLimit) return samples
-      return FloatArray(samples.size) { i ->
-        val x = samples[i]
-        if (!x.isFinite()) {
-          0f
-        } else {
-          val a = abs(x)
-          if (a <= threshold) {
-            x
-          } else {
-            val shaped = threshold + range * tanh(((a - threshold) / range).toDouble()).toFloat()
-            if (x < 0f) -shaped else shaped
-          }
-        }
-      }
+      if (combinedRaw.isEmpty()) return combinedRaw
+      val trimmed = DebugAudioPolish.trimEdgeSilence(
+        samples = combinedRaw,
+        sampleRateHz = sampleRateHz,
+        threshold = DebugAudioPolish.DEFAULT_SILENCE_THRESHOLD,
+        maxLeadMs = 80,
+        targetLeadMs = 40,
+        maxTrailMs = 220,
+        targetTrailMs = 140,
+      )
+      val scaled = DebugAudioPolish.scaleLinearIfHot(
+        samples = trimmed,
+        ceiling = DebugAudioPolish.DEFAULT_PEAK_CEILING,
+        target = DebugAudioPolish.DEFAULT_PEAK_TARGET,
+      ).samples
+      val safeBuf = if (scaled === combinedRaw) scaled.copyOf() else scaled
+      return DebugAudioPolish.applyRaisedCosineEdgeFadeInPlace(safeBuf, sampleRateHz, fadeMs = 5)
     }
 
     val TOP_PICKS = listOf("charvi", "satvik", "vaidehi", "anirban")

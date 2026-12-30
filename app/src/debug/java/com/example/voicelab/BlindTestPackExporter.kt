@@ -146,43 +146,31 @@ object BlindTestPackExporter {
 
       val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
       val zipFile = File(context.cacheDir, "blind_test_pack_$ts.zip")
-      val tmpWav = File(context.cacheDir, "blind_norm_tmp_$ts.wav")
       val groundTruthArr = JSONArray()
       val clipIndexRows = mutableListOf<ClipIndexEntry>()
       val seenZipPaths = HashSet<String>()
       var clipCount = 0
 
-      try {
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
-          // 1. Opaque blind clips (`clips/Voice_A_us_en_1.wav`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
-          val sortedResults = validResults.sortedWith(
-            compareBy<BakeoffResult>({ labelByCandidate[it.engine to it.voice].orEmpty() }, { it.sentenceId }),
-          )
-          for (r in sortedResults) {
-            val opaque = labelByCandidate[r.engine to r.voice] ?: continue
-            val srcWav = File(r.wavPath)
-            val pcmData = AudioDspProcessor.readPcmFromWav(srcWav) ?: continue
-            AudioDspProcessor.writeNormalizedFadedWav(
-              target = tmpWav,
-              pcm = pcmData.pcm,
-              sampleRate = pcmData.sampleRate,
-              prePauseMs = 0L,
-              postPauseMs = 0L,
-              targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
-              fadeDurationMs = 5,
-            )
-            val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
-            val clipRelPath = buildBlindClipPath(r, opaque)
-            if (seenZipPaths.add(clipRelPath)) {
-              zos.putNextEntry(ZipEntry(clipRelPath))
-              tmpWav.inputStream().use { input -> input.copyTo(zos) }
-              zos.closeEntry()
-            }
-
-            val labeledRelPath = buildLabeledClipPath(r, seenZipPaths)
-            zos.putNextEntry(ZipEntry(labeledRelPath))
-            tmpWav.inputStream().use { input -> input.copyTo(zos) }
+      ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile), 32 * 1024)).use { zos ->
+        // 1. Opaque blind clips (`clips/Voice_A_us_en_1.wav`) + browsable (`labeled_clips/<engine>__<voice>__<bucket>__S<id>.wav`)
+        val sortedResults = validResults.sortedWith(
+          compareBy<BakeoffResult>({ labelByCandidate[it.engine to it.voice].orEmpty() }, { it.sentenceId }),
+        )
+        for (r in sortedResults) {
+          val opaque = labelByCandidate[r.engine to r.voice] ?: continue
+          val srcWav = File(r.wavPath)
+          val isEndurance = BakeoffBenchmarkSuite.isEnduranceSentence(r.sentenceId)
+          val clipRelPath = buildBlindClipPath(r, opaque)
+          if (seenZipPaths.add(clipRelPath)) {
+            zos.putNextEntry(ZipEntry(clipRelPath))
+            srcWav.inputStream().use { input -> input.copyTo(zos) }
             zos.closeEntry()
+          }
+
+          val labeledRelPath = buildLabeledClipPath(r, seenZipPaths)
+          zos.putNextEntry(ZipEntry(labeledRelPath))
+          srcWav.inputStream().use { input -> input.copyTo(zos) }
+          zos.closeEntry()
 
             clipCount++
             clipIndexRows += ClipIndexEntry(
@@ -242,15 +230,12 @@ object BlindTestPackExporter {
           // 7. whisper_eval.py (~40-line offline WER/CER helper)
           writeTextEntry(zos, "whisper_eval.py", WHISPER_EVAL_SCRIPT)
 
-          // 8. ANSWER_KEY_DO_NOT_SHARE.txt
-          writeTextEntry(
-            zos = zos,
-            name = "ANSWER_KEY_DO_NOT_SHARE.txt",
-            content = buildAnswerKey(mappings, ts),
-          )
-        }
-      } finally {
-        runCatching { if (tmpWav.exists()) tmpWav.delete() }
+        // 8. ANSWER_KEY_DO_NOT_SHARE.txt
+        writeTextEntry(
+          zos = zos,
+          name = "ANSWER_KEY_DO_NOT_SHARE.txt",
+          content = buildAnswerKey(mappings, ts),
+        )
       }
 
       BlindPackExportResult(

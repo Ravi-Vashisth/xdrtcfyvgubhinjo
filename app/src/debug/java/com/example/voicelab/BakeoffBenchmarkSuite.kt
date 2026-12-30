@@ -264,7 +264,7 @@ object BakeoffBenchmarkSuite {
   fun sentencesForEngine(mode: BenchmarkMode, engineId: String): List<BenchmarkSentence> {
     val base = sentencesFor(mode)
     return when (engineId) {
-      "phonon_en", "mesm_tts", "indic_tiny_en" -> base.filter { it.lang.startsWith("en") }
+      "mesm_tts", "indic_tiny_en" -> base.filter { it.lang.startsWith("en") }
       "indic_tiny_hi" -> base.filter { it.lang == "hi" || it.lang == "hinglish" }
       else -> base
     }
@@ -278,21 +278,13 @@ object BakeoffBenchmarkSuite {
     }
 
   fun normalizeSentence(sentence: BenchmarkSentence, engineId: String = ""): String =
-    if (engineId == "phonon_en") {
+    SpokenTextNormalizer.stripLeadingListHyphens(
       SpokenTextNormalizer.normalize(
         rawText = sentence.rawText,
         locale = localeForLang(sentence.lang),
-        preserveQuotes = true,
-      )
-    } else {
-      SpokenTextNormalizer.stripLeadingListHyphens(
-        SpokenTextNormalizer.normalize(
-          rawText = sentence.rawText,
-          locale = localeForLang(sentence.lang),
-          preserveQuotes = false,
-        ),
-      )
-    }
+        preserveQuotes = false,
+      ),
+    )
 
   fun countWords(text: String): Int =
     text.trim().split(Regex("""\s+""")).count { it.isNotEmpty() }

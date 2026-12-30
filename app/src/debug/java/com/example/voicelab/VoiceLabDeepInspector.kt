@@ -49,7 +49,7 @@ internal class VoiceLabDeepInspector(
   fun inspectAll(onProgress: (String) -> Unit): DeepInspectReport {
     val combinedFile = File(rootDir, COMBINED_REPORT_NAME)
     val perEngineFiles = LinkedHashMap<String, File>()
-    val targets = mutableListOf("mesm_tts", "indic_tiny_en", "indic_tiny_hi", "mithi_edge", "phonon_en")
+    val targets = mutableListOf("mesm_tts", "indic_tiny_en", "indic_tiny_hi", "mithi_edge")
     if (isKokoroAvailable()) {
       targets += "kokoro"
     }
@@ -232,14 +232,6 @@ internal class VoiceLabDeepInspector(
         VoiceLabBinaryParsers.dumpMithiDepthBinCheck(sb, File(dir, "depth.bin.gz"), File(dir, "depth.json"))
         VoiceLabBinaryParsers.dumpNumpyNpyGz(sb, File(dir, "old2new.npy.gz"))
         VoiceLabBinaryParsers.dumpSentencePieceProtoGz(sb, File(dir, "spiece.model.gz"))
-      }
-      "phonon_en" -> {
-        VoiceLabBinaryParsers.dumpRawFileFull(sb, File(dir, "config.json"))
-        handledJsonNames += "config.json"
-        VoiceLabBinaryParsers.dumpRawFileFull(sb, File(dir, "tokenizer_config.json"))
-        handledJsonNames += "tokenizer_config.json"
-        VoiceLabBinaryParsers.dumpPhononTokenizerJson(sb, File(dir, "tokenizer.json"))
-        VoiceLabBinaryParsers.dumpPhononVoicesJsonlAndBins(sb, dir, File(dir, "voices.jsonl"))
       }
       "kokoro" -> {
         dumpKokoroExtras(sb, dir)

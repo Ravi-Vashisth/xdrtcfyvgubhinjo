@@ -69,19 +69,7 @@ class AutoBakeoffRunnerTest {
       val kokoroDeep = AutoBakeoffRunner.planTasksForEngine("kokoro", BenchmarkMode.DEEP, kokoroSelected)
       assertEquals(60, kokoroDeep.size) // 3*8 + 2*6 + 2*8 + 1*8
 
-      val phononAll = preset.filter { it.engineId == "phonon_en" }
-      assertEquals(
-        listOf("LMDIYE0Oa377Qh6Z.bin", "NbpkqMVS3CJeq2j8.bin", "default.bin"),
-        phononAll.map { it.voiceKey },
-      )
-      val phononSelected = phononAll.filter { it.selected }.take(1)
-      val phononQuick = AutoBakeoffRunner.planTasksForEngine("phonon_en", BenchmarkMode.QUICK, phononSelected)
-      assertEquals(4, phononQuick.size)
-      assertTrue(
-        phononQuick.all { (_, s) ->
-          s.bucket == BakeoffBenchmarkSuite.BUCKET_US_EN || s.bucket == BakeoffBenchmarkSuite.BUCKET_UK_EN
-        },
-      )
+      assertTrue(preset.none { it.engineId == "phonon_en" })
 
       val indicSelected = preset.filter { it.engineId == "indic_tiny_hi" && it.selected }
       assertEquals(listOf("hi_F", "hi_M"), indicSelected.map { it.voiceKey })
@@ -164,8 +152,8 @@ class AutoBakeoffRunnerTest {
         detRmsDiffDb = 0.0f,
       ),
       EngineRunRecord(
-        engineId = "phonon_en",
-        displayName = "Phonon 31M EN",
+        engineId = "indic_tiny_en",
+        displayName = "Indic Tiny EN",
         status = "SKIPPED_NOT_INSTALLED",
       ),
       EngineRunRecord(
@@ -236,7 +224,7 @@ class AutoBakeoffRunnerTest {
     assertTrue(md.contains("DURATION_OUTLIER: [UK_EN] mithi_edge (charvi) S7"))
     assertTrue(md.contains("ERROR: [PURE_HI] indic_tiny_hi (hi_F) S13"))
     assertTrue(md.contains("MEMORY_LEAK_RISK: mithi_edge retained 35.0 MB after close()"))
-    assertTrue(md.contains("MISSING_ENGINE: phonon_en not installed on device"))
+    assertTrue(md.contains("MISSING_ENGINE: indic_tiny_en not installed on device"))
   }
 
   @Test
@@ -246,7 +234,7 @@ class AutoBakeoffRunnerTest {
     val wavC = writeSineWav("auto_test_wav_zip_c.wav", freqHz = 165.0)
     val r1 = makeSampleResult("kokoro", "af_heart", 1, BakeoffBenchmarkSuite.BUCKET_US_EN, wavA)
     val r2 = makeSampleResult("mithi_edge", "charvi", 22, BakeoffBenchmarkSuite.BUCKET_PURE_HI, wavB)
-    val r3 = makeSampleResult("phonon_en", "LMDIYE0Oa377Qh6Z.bin", 10, BakeoffBenchmarkSuite.BUCKET_UK_EN, wavC)
+    val r3 = makeSampleResult("indic_tiny_en", "en_lim_F", 10, BakeoffBenchmarkSuite.BUCKET_UK_EN, wavC)
     val snap = DeviceSnapshot("Pixel Test", Build.VERSION.SDK_INT, "14", 8, 4096, 2048, false, 90, false, "NONE", "2026-12-28 UTC", "1.32.0")
 
     val (zipFile, _, clipCount) = AutoBakeoffRunner.exportAutoReportZip(
@@ -255,7 +243,7 @@ class AutoBakeoffRunnerTest {
       engineRecords = listOf(
         EngineRunRecord("kokoro", "Kokoro-82M", "COMPLETED", okCount = 1, rssAfterLoadMb = 310f),
         EngineRunRecord("mithi_edge", "Mithi Edge", "COMPLETED", okCount = 1, rssAfterLoadMb = 260f),
-        EngineRunRecord("phonon_en", "Phonon 31M EN", "COMPLETED", okCount = 1, rssAfterLoadMb = 330f),
+        EngineRunRecord("indic_tiny_en", "Indic Tiny EN", "COMPLETED", okCount = 1, rssAfterLoadMb = 330f),
       ),
       eventsLog = listOf("[2026-12-28 UTC] START mode=DEEP", "[2026-12-28 UTC] FINISH"),
       mode = BenchmarkMode.DEEP,
@@ -294,10 +282,10 @@ class AutoBakeoffRunnerTest {
     clipNames.forEach { clipName ->
       assertFalse(clipName.contains("kokoro"))
       assertFalse(clipName.contains("mithi"))
-      assertFalse(clipName.contains("phonon"))
+      assertFalse(clipName.contains("indic_tiny_en"))
       assertFalse(clipName.contains("af_heart"))
       assertFalse(clipName.contains("charvi"))
-      assertFalse(clipName.contains("LMDIYE0Oa377Qh6Z"))
+      assertFalse(clipName.contains("en_lim_F"))
       val wavBytes = entries.getValue(clipName)
       assertEquals("RIFF", String(wavBytes, 0, 4, Charsets.US_ASCII))
     }
@@ -305,9 +293,9 @@ class AutoBakeoffRunnerTest {
     val labeledClipNames = entries.keys.filter { it.startsWith("labeled_clips/") && it.endsWith(".wav") }.sorted()
     assertEquals(
       listOf(
+        "labeled_clips/indic_tiny_en__en_lim_F__UK_EN__S10.wav",
         "labeled_clips/kokoro__af_heart__US_EN__S1.wav",
         "labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav",
-        "labeled_clips/phonon_en__LMDIYE0Oa377Qh6Z__UK_EN__S10.wav",
       ),
       labeledClipNames,
     )
@@ -318,7 +306,7 @@ class AutoBakeoffRunnerTest {
     val clipIndexTxt = String(entries.getValue("CLIP_INDEX.txt"), Charsets.UTF_8)
     assertTrue(clipIndexTxt.contains("kokoro | af_heart | US_EN | S1 | labeled_clips/kokoro__af_heart__US_EN__S1.wav"))
     assertTrue(clipIndexTxt.contains("mithi_edge | charvi | PURE_HI | S22 [ENDURANCE] | labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav"))
-    assertTrue(clipIndexTxt.contains("phonon_en | LMDIYE0Oa377Qh6Z.bin | UK_EN | S10 | labeled_clips/phonon_en__LMDIYE0Oa377Qh6Z__UK_EN__S10.wav"))
+    assertTrue(clipIndexTxt.contains("indic_tiny_en | en_lim_F | UK_EN | S10 | labeled_clips/indic_tiny_en__en_lim_F__UK_EN__S10.wav"))
 
     val autoMd = String(entries.getValue("AUTO_REPORT.md"), Charsets.UTF_8)
     assertTrue(autoMd.contains("## Endurance Paragraphs (Listen First — Long-Form Comfort)"))
@@ -328,7 +316,7 @@ class AutoBakeoffRunnerTest {
     assertTrue(raterSheet.contains("S22 [PURE_HI] [ENDURANCE PARAGRAPH - Listen First]"))
     assertFalse(raterSheet.contains("kokoro"))
     assertFalse(raterSheet.contains("mithi_edge"))
-    assertFalse(raterSheet.contains("phonon_en"))
+    assertFalse(raterSheet.contains("indic_tiny_en"))
     assertFalse(raterSheet.contains("af_heart"))
 
     val gtJson = JSONObject(String(entries.getValue("ground_truth.json"), Charsets.UTF_8))
@@ -340,13 +328,13 @@ class AutoBakeoffRunnerTest {
     val keyTxt = String(entries.getValue("ANSWER_KEY_DO_NOT_SHARE.txt"), Charsets.UTF_8)
     assertTrue(keyTxt.contains("engine=kokoro"))
     assertTrue(keyTxt.contains("engine=mithi_edge"))
-    assertTrue(keyTxt.contains("engine=phonon_en"))
+    assertTrue(keyTxt.contains("engine=indic_tiny_en"))
   }
 
   @Test
   fun runFullAutoBakeoffHandlesAllEnginesMissingAndBalancesKeepScreenOn() = runTest {
     val harness = VoiceLabHarness(context)
-    // Ensure clean folders (none of the 6 engines installed in Robolectric test env)
+    // Ensure clean folders (none of the 5 engines installed in Robolectric test env)
     AutoBakeoffRunner.ENGINE_ORDER.forEach { harness.deleteEnginePack(it) }
 
     var acquireCount = 0
@@ -383,6 +371,8 @@ class AutoBakeoffRunnerTest {
     assertTrue("indic_tiny_en must be in VoiceLabCatalog", "indic_tiny_en" in specIds)
     assertTrue("mesm_tts must be in ENGINE_ORDER", "mesm_tts" in AutoBakeoffRunner.ENGINE_ORDER)
     assertTrue("indic_tiny_en must be in ENGINE_ORDER", "indic_tiny_en" in AutoBakeoffRunner.ENGINE_ORDER)
+    assertFalse("phonon_en must not be in VoiceLabCatalog", "phonon_en" in specIds)
+    assertFalse("phonon_en must not be in ENGINE_ORDER", "phonon_en" in AutoBakeoffRunner.ENGINE_ORDER)
     assertEquals(VoiceLabDownloader.MESM_TTS_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("mesm_tts"))
     assertEquals(VoiceLabDownloader.INDIC_TINY_EN_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("indic_tiny_en"))
 

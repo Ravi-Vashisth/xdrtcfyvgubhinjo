@@ -178,23 +178,6 @@ object VoiceLabCatalog {
       ),
       isWired = true,
     ),
-    VoiceLabEngineSpec(
-      id = "phonon_en",
-      displayName = "Engine D: Phonon-31M-EN",
-      licenseLabel = "Apache-2.0 • Streaming flow_lm + mimi_decoder",
-      expectedFiles = listOf(
-        "model_int8.onnx",
-        "model_int8.onnx_data",
-        "mimi_decoder_int8.onnx",
-        "mimi_decoder_int8.onnx_data",
-        "config.json",
-        "tokenizer.json",
-        "tokenizer_config.json",
-        "voices.jsonl",
-        "default.bin",
-      ),
-      isWired = true,
-    ),
   )
 
   val BENCHMARK_SUITE: List<BakeoffSentence> =

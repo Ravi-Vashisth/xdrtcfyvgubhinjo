@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.FolioVoiceTheme
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
-import com.example.voicelab.engines.PhononVoiceOption
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -152,11 +151,6 @@ private fun VoiceLabScreen(
     }
   }
 
-  var phononVoices by remember { mutableStateOf(harness.listPhononVoices()) }
-  var selectedPhononVoice by remember { mutableStateOf(phononVoices.firstOrNull()?.fileName.orEmpty()) }
-  var phononUseNoise by remember { mutableStateOf(true) }
-  var phononDiag by remember { mutableStateOf(harness.dumpPhononTokenizerHeader()) }
-
   var indicVoices by remember { mutableStateOf(harness.listIndicVoices()) }
   var selectedIndicVoice by remember { mutableStateOf(indicVoices.firstOrNull().orEmpty().ifBlank { "hi_F" }) }
   var indicTemperature by remember { mutableStateOf(0.667f) }
@@ -197,12 +191,6 @@ private fun VoiceLabScreen(
 
   fun refreshFolders() {
     statuses = harness.scanEngineStatuses()
-    val voices = harness.listPhononVoices()
-    phononVoices = voices
-    if (voices.none { it.fileName == selectedPhononVoice }) {
-      selectedPhononVoice = voices.firstOrNull()?.fileName.orEmpty()
-    }
-    phononDiag = harness.lastPhononDiagnostics.ifBlank { harness.dumpPhononTokenizerHeader() }
     val iVoices = harness.listIndicVoices()
     indicVoices = iVoices
     if (selectedIndicVoice !in iVoices) {
@@ -448,30 +436,6 @@ private fun VoiceLabScreen(
           downloadUrl = if (supportsDownload) engineUrls[engineId].orEmpty() else null,
           isDownloadingThis = downloadingEngineId == engineId,
           progress = if (downloadingEngineId == engineId) downloadProgress else null,
-          phononVoices = if (engineId == "phonon_en") phononVoices else emptyList(),
-          selectedPhononVoice = selectedPhononVoice,
-          phononUseNoise = phononUseNoise,
-          phononDiagnostics = if (engineId == "phonon_en") phononDiag else "",
-          onSelectPhononVoice = { selectedPhononVoice = it },
-          onTogglePhononNoise = { phononUseNoise = it },
-          onRunPhonon = {
-            scope.launch {
-              isBusy = true
-              revealBlind = false
-              val out = harness.runPhononEnSuite(
-                voiceFileName = selectedPhononVoice,
-                useGaussianNoise = phononUseNoise,
-                mode = benchmarkMode,
-                determinismCheck = determinismCheck,
-                onProgress = { msg -> statusMessage = msg },
-              )
-              applySuiteOutput("phonon_en", out)
-              if (harness.lastPhononDiagnostics.isNotBlank()) {
-                phononDiag = harness.lastPhononDiagnostics
-              }
-              isBusy = false
-            }
-          },
           indicVoices = if (engineId == "indic_tiny_hi") indicVoices else emptyList(),
           selectedIndicVoice = selectedIndicVoice,
           indicTemperature = indicTemperature,
@@ -886,13 +850,6 @@ private fun EngineStatusCard(
   downloadUrl: String?,
   isDownloadingThis: Boolean,
   progress: DownloadProgress?,
-  phononVoices: List<PhononVoiceOption>,
-  selectedPhononVoice: String,
-  phononUseNoise: Boolean,
-  phononDiagnostics: String,
-  onSelectPhononVoice: (String) -> Unit,
-  onTogglePhononNoise: (Boolean) -> Unit,
-  onRunPhonon: () -> Unit,
   indicVoices: List<String>,
   selectedIndicVoice: String,
   indicTemperature: Float,
@@ -1005,56 +962,6 @@ private fun EngineStatusCard(
           modifier = Modifier.heightIn(min = 48.dp).testTag("voicelab_inspect_${status.spec.id}"),
         ) {
           Text("Inspect")
-        }
-      }
-
-      if (status.spec.id == "phonon_en" && isInstalled && !isDownloadingThis) {
-        val enCount = BakeoffBenchmarkSuite.sentencesForEngine(mode, "phonon_en").size
-        if (phononVoices.isNotEmpty()) {
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            phononVoices.forEach { v ->
-              FilterChip(
-                selected = v.fileName == selectedPhononVoice,
-                onClick = { onSelectPhononVoice(v.fileName) },
-                enabled = enabled,
-                label = { Text(v.displayName) },
-              )
-            }
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          Text(
-            text = if (phononUseNoise) "Noise: √0.3 Gaussian (temp=0.3)" else "Noise: 0.0 (greedy)",
-            style = MaterialTheme.typography.bodySmall,
-          )
-          Switch(
-            checked = phononUseNoise,
-            onCheckedChange = onTogglePhononNoise,
-            enabled = enabled,
-          )
-        }
-        Button(
-          onClick = onRunPhonon,
-          enabled = enabled && phononVoices.isNotEmpty(),
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_phonon_button"),
-        ) {
-          Text("Run $enCount EN Sentences (Phonon)")
-        }
-        if (phononDiagnostics.isNotBlank()) {
-          SelectionContainer {
-            Text(
-              text = phononDiagnostics,
-              style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
         }
       }
 

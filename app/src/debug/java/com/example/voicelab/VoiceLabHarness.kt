@@ -18,8 +18,6 @@ import com.example.voicelab.engines.IndicTinyHindiEngine
 import com.example.voicelab.engines.KokoroBakeoffEngine
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
-import com.example.voicelab.engines.PhononEnEngine
-import com.example.voicelab.engines.PhononVoiceOption
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -122,9 +120,6 @@ class VoiceLabHarness(
       }
     }
 
-  @Volatile var lastPhononDiagnostics: String = ""
-    private set
-
   @Volatile var lastIndicDiagnostics: String = ""
     private set
 
@@ -136,10 +131,6 @@ class VoiceLabHarness(
 
   @Volatile var lastIndicEnDiagnostics: String = ""
     private set
-
-  fun listPhononVoices(): List<PhononVoiceOption> = PhononEnEngine.listVoices(engineDir("phonon_en"))
-
-  fun dumpPhononTokenizerHeader(): String = PhononEnEngine.dumpTokenizerHeader(engineDir("phonon_en"))
 
   fun listIndicVoices(): List<String> = IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_hi"))
 
@@ -308,31 +299,6 @@ class VoiceLabHarness(
     out
   }
 
-  suspend fun runPhononEnSuite(
-    voiceFileName: String,
-    useGaussianNoise: Boolean,
-    mode: BenchmarkMode = BenchmarkMode.QUICK,
-    determinismCheck: Boolean = false,
-    onProgress: (String) -> Unit = {},
-  ): SuiteRunOutput = withContext(Dispatchers.IO) {
-    val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "phonon_en")
-    val phononEngine = PhononEnEngine(
-      temperature = if (useGaussianNoise) PhononEnEngine.DEFAULT_TEMPERATURE else 0.0f,
-    )
-    val out = runSuiteForEngine(
-      engineFactory = { phononEngine },
-      engineId = "phonon_en",
-      sentences = enSentences,
-      voice = voiceFileName,
-      determinismCheck = determinismCheck,
-      onProgress = onProgress,
-    )
-    if (phononEngine.lastDiagnostics.isNotBlank()) {
-      lastPhononDiagnostics = phononEngine.lastDiagnostics
-    }
-    out
-  }
-
   private suspend fun runSuiteForEngine(
     engineFactory: () -> BakeoffEngine,
     engineId: String,
@@ -475,16 +441,19 @@ class VoiceLabHarness(
       val centeredForWav = VoiceMetricsAnalyzer.removeExactClipMean(audio.samples)
       val pcmResult = KokoroOrtEngine.convertFloatSamplesToPcmWithStats(
         floatSamples = centeredForWav,
-        maxPeak = AudioDspProcessor.MAX_PEAK,
+        maxPeak = 0.89f,
       ) ?: error("Audio rejected by DSP (>5% non-finite or empty)")
 
       val wavFile = File(outDir, "s${sentence.id}_${sentence.bucket.lowercase(Locale.ROOT)}$fileSuffix.wav")
-      AudioDspProcessor.writeNormalizedFadedWav(
+      AudioDspProcessor.applyBoundaryFade(
+        pcmData = pcmResult.pcm,
+        sampleRate = engine.sampleRateHz,
+        fadeDurationMs = 5,
+      )
+      AudioDspProcessor.writeWavWithPauses(
         target = wavFile,
         pcm = pcmResult.pcm,
         sampleRate = engine.sampleRateHz,
-        targetRmsRatio = AudioDspProcessor.DEFAULT_TARGET_RMS_RATIO,
-        fadeDurationMs = 5,
       )
       val finalWavPcm = AudioDspProcessor.readPcmFromWav(wavFile)?.pcm ?: pcmResult.pcm
       val rssAfterMb = sampleRssMb()

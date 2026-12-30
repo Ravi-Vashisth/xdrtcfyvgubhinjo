@@ -102,9 +102,10 @@ class KokoroBakeoffEngine(
         languageHint = languageHint,
         components = blendComponents,
       ) ?: throw IllegalStateException(engine.lastError?.message ?: "Kokoro blend returned null audio")
+      val polished = polishSamples(samples, engine.sampleRateHz)
       val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
       return@withContext BakeoffAudio(
-        samples = samples,
+        samples = polished,
         voice = voice,
         ttfaMs = elapsedMs,
         droppedTokens = dropped,
@@ -119,13 +120,30 @@ class KokoroBakeoffEngine(
       speakerId = speakerId,
       languageHint = languageHint,
     ) ?: throw IllegalStateException(engine.lastError?.message ?: "Kokoro returned null audio")
+    val polished = polishSamples(samples, engine.sampleRateHz)
     val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
     BakeoffAudio(
-      samples = samples,
+      samples = polished,
       voice = resolvedVoice,
       ttfaMs = elapsedMs,
       droppedTokens = dropped,
     )
+  }
+
+  private fun polishSamples(raw: FloatArray, sampleRateHz: Int): FloatArray {
+    if (raw.isEmpty()) return raw
+    val centered = DebugAudioPolish.removeDcOffset(raw)
+    val trimmed = DebugAudioPolish.trimEdgeSilence(
+      samples = centered,
+      sampleRateHz = sampleRateHz,
+      threshold = DebugAudioPolish.DEFAULT_SILENCE_THRESHOLD,
+      maxLeadMs = -1,
+      targetLeadMs = 0,
+      maxTrailMs = 220,
+      targetTrailMs = 140,
+    )
+    val safeBuf = if (trimmed === raw) trimmed.copyOf() else trimmed
+    return DebugAudioPolish.applyRaisedCosineEdgeFadeInPlace(safeBuf, sampleRateHz, fadeMs = 5)
   }
 
   override fun close() {
