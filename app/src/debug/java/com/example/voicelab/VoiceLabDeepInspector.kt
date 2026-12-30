@@ -11,8 +11,6 @@ import android.content.Context
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
-import com.example.data.ModelDownloadWorker
-import com.example.engine.audio.KokoroOrtEngine
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedWriter
@@ -49,10 +47,7 @@ internal class VoiceLabDeepInspector(
   fun inspectAll(onProgress: (String) -> Unit): DeepInspectReport {
     val combinedFile = File(rootDir, COMBINED_REPORT_NAME)
     val perEngineFiles = LinkedHashMap<String, File>()
-    val targets = mutableListOf("mesm_tts", "indic_tiny_en", "indic_tiny_hi", "mithi_edge")
-    if (isKokoroAvailable()) {
-      targets += "kokoro"
-    }
+    val targets = listOf("mesm_tts", "ninada", "vachik_spanda_hi", "vachik_spanda_en", "mithi_edge")
 
     val header = buildDeviceHeader()
     BufferedWriter(OutputStreamWriter(FileOutputStream(combinedFile), Charsets.UTF_8), 32 * 1024).use { combined ->
@@ -212,11 +207,23 @@ internal class VoiceLabDeepInspector(
           VoiceLabBinaryParsers.dumpRawFileFull(sb, tokFile)
         }
       }
-      "indic_tiny_hi", "indic_tiny_en" -> {
-        VoiceLabBinaryParsers.dumpRawFileFull(sb, File(dir, "onnx_manifest.json"))
-        handledJsonNames += "onnx_manifest.json"
-        VoiceLabBinaryParsers.dumpIndicExtraChecks(sb, dir)
-        handledJsonNames += "config.json"
+      "ninada" -> {
+        val vocabsFile = File(dir, "vocabs.json")
+        if (vocabsFile.isFile) {
+          VoiceLabBinaryParsers.dumpRawFileFull(sb, vocabsFile)
+          handledJsonNames += "vocabs.json"
+        }
+      }
+      "vachik_spanda_hi", "vachik_spanda_en" -> {
+        val cfgFile = File(dir, "config.json")
+        if (cfgFile.isFile) {
+          VoiceLabBinaryParsers.dumpRawFileFull(sb, cfgFile)
+          handledJsonNames += "config.json"
+        }
+        val tokFile = File(dir, "tokenizer.json")
+        if (tokFile.isFile) {
+          VoiceLabBinaryParsers.dumpRawFileFull(sb, tokFile)
+        }
       }
       "mithi_edge" -> {
         VoiceLabBinaryParsers.dumpRawFileFull(sb, File(dir, "mithi.json"))
@@ -233,12 +240,9 @@ internal class VoiceLabDeepInspector(
         VoiceLabBinaryParsers.dumpNumpyNpyGz(sb, File(dir, "old2new.npy.gz"))
         VoiceLabBinaryParsers.dumpSentencePieceProtoGz(sb, File(dir, "spiece.model.gz"))
       }
-      "kokoro" -> {
-        dumpKokoroExtras(sb, dir)
-      }
     }
 
-    // Dump any extra *config*.json or *manifest*.json files (e.g. indic_encoder_config.json) in full.
+    // Dump any extra *config*.json or *manifest*.json files in full.
     val extraConfigs = files.filter { f ->
       val lower = f.name.lowercase(Locale.ROOT)
       lower.endsWith(".json") &&
@@ -340,47 +344,8 @@ internal class VoiceLabDeepInspector(
       else -> info.toString()
     }
 
-  private fun dumpKokoroExtras(sb: StringBuilder, dir: File) {
-    sb.appendLine("  [KOKORO_BASELINE] (read-only)")
-    val voicesBin = File(dir, "voices.bin")
-    if (voicesBin.isFile) {
-      val bytes = voicesBin.length()
-      val perSpeaker = KokoroOrtEngine.BYTES_PER_SPEAKER
-      val numSpeakers = if (perSpeaker > 0L) bytes / perSpeaker else 0L
-      val exactMultiple = bytes % perSpeaker == 0L
-      sb.appendLine("    voices.bin: bytes=$bytes numSpeakers=$numSpeakers exactMultiple=$exactMultiple (bytesPerSpeaker=$perSpeaker)")
-    } else {
-      sb.appendLine("    voices.bin: NOT PRESENT")
-    }
-    val tokens = File(dir, "tokens.txt")
-    if (tokens.isFile) {
-      val lineCount = runCatching {
-        var c = 0
-        tokens.forEachLine(Charsets.UTF_8) { c++ }
-        c
-      }.getOrElse { -1 }
-      sb.appendLine("    tokens.txt: bytes=${tokens.length()} lineCount=$lineCount")
-    }
-  }
-
-  private fun resolveEngineDir(engineId: String): Pair<File, String> {
-    if (engineId == "kokoro") {
-      val labDir = engineDirProvider("kokoro")
-      val labHasFiles = labDir.listFiles()?.any { it.isFile && it.length() > 0L } == true
-      if (labHasFiles) return labDir to "voice_lab/kokoro"
-      val appKokoro = File(appContext.filesDir, "kokoro")
-      if (appKokoro.isDirectory && appKokoro.listFiles()?.any { it.isFile && it.length() > 0L } == true) {
-        return appKokoro to "app filesDir/kokoro (read-only fallback)"
-      }
-    }
-    return engineDirProvider(engineId) to "voice_lab/$engineId"
-  }
-
-  private fun isKokoroAvailable(): Boolean {
-    val labDir = engineDirProvider("kokoro")
-    if (labDir.listFiles()?.any { it.isFile && it.length() > 0L } == true) return true
-    return ModelDownloadWorker.isKokoroInstalled(appContext)
-  }
+  private fun resolveEngineDir(engineId: String): Pair<File, String> =
+    engineDirProvider(engineId) to "voice_lab/$engineId"
 
   private fun gunzipIfNeeded(gzFile: File, engineId: String): File {
     val outName = gzFile.name.removeSuffix(".gz")

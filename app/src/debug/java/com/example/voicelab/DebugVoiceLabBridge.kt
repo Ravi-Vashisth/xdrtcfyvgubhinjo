@@ -53,8 +53,10 @@ import com.example.engine.audio.DebugTtsDelegate
 import com.example.engine.audio.KokoroOrtEngine
 import com.example.engine.audio.KokoroVoiceCatalog
 import com.example.engine.text.HindiDevanagariG2p
-import com.example.voicelab.engines.IndicTinyHindiEngine
+import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
+import com.example.voicelab.engines.NinadaEngine
+import com.example.voicelab.engines.VachikSpandaEngine
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
@@ -70,7 +72,7 @@ import kotlinx.coroutines.withContext
  * Debug-only implementation of [DebugTtsDelegate] invoked by `src/main/` via [DebugTtsBridge]
  * strictly when `BuildConfig.DEBUG` is true.
  *
- * Enforces the 1-engine-in-RAM rule across shipping Kokoro and the 2 experimental engines,
+ * Enforces the 1-engine-in-RAM rule across the temporary app default passthrough and Mithi Edge,
  * persists the active test engine & per-engine voice in `SharedPreferences("voice_lab_active")`,
  * and renders the unified Settings "Narration Engine (Test Switcher)" card.
  */
@@ -161,11 +163,6 @@ class DebugVoiceLabBridge private constructor(
     if (engineId == "kokoro") return@withContext DebugSynthOutcome.NOT_HANDLED
 
     val hasDevanagari = HindiDevanagariG2p.containsDevanagari(preparedText)
-    if (engineId == "indic_tiny_hi" && !hasDevanagari) {
-      onNotice("Indic Tiny TTS Hindi requires Devanagari — Latin-only text skipped.")
-      return@withContext DebugSynthOutcome.INCOMPATIBLE_LANGUAGE
-    }
-
     val dir = engineDir(engineId)
     if (!isEnginePackReady(engineId, dir)) {
       onNotice("Active test engine ($engineId) pack is not downloaded yet — open Settings to download.")
@@ -191,7 +188,6 @@ class DebugVoiceLabBridge private constructor(
       val engine = loadedEngine ?: return@withLock DebugSynthOutcome.FAILED
       val voiceId = activeVoiceId()
       val effectiveLang = when {
-        engineId == "indic_tiny_hi" -> "hi"
         hasDevanagari -> if (preparedText.any { it in 'a'..'z' || it in 'A'..'Z' }) "hinglish" else "hi"
         else -> langHint.ifBlank { "en-US" }
       }
@@ -235,14 +231,20 @@ class DebugVoiceLabBridge private constructor(
 
   private fun createExperimentalEngine(engineId: String): BakeoffEngine? =
     when (engineId) {
-      "indic_tiny_hi" -> IndicTinyHindiEngine()
+      "mesm_tts" -> MesmTtsEngine(appContext)
+      "ninada" -> NinadaEngine(appContext)
+      "vachik_spanda_hi" -> VachikSpandaEngine(appContext, id = "vachik_spanda_hi", isEnglishModel = false)
+      "vachik_spanda_en" -> VachikSpandaEngine(appContext, id = "vachik_spanda_en", isEnglishModel = true)
       "mithi_edge" -> MithiEdgeEngine(appContext, unpackedDir("mithi_edge"))
       else -> null
     }
 
   private fun defaultVoiceFor(engineId: String): String =
     when (engineId) {
-      "indic_tiny_hi" -> "hi_F"
+      "mesm_tts" -> "wren"
+      "ninada" -> "hi_female"
+      "vachik_spanda_hi" -> "synth_hi_kk"
+      "vachik_spanda_en" -> "synth_en_in"
       "mithi_edge" -> "charvi"
       else -> ""
     }
@@ -255,11 +257,12 @@ class DebugVoiceLabBridge private constructor(
           File(dir, "voices.bin").isFile
         localReady || ModelDownloadWorker.isKokoroInstalled(appContext)
       }
-      "indic_tiny_hi" ->
-        File(dir, "text_encoder.onnx").isFile &&
-          File(dir, "flow_decoder.onnx").isFile &&
-          File(dir, "vocoder.onnx").isFile &&
-          File(dir, "config.json").isFile
+      "mesm_tts" ->
+        File(dir, "tokenizer.json").let { it.isFile && it.length() > 0L } &&
+          dir.listFiles()?.any { it.isFile && it.name.endsWith(".onnx", ignoreCase = true) && it.length() > 0L } == true
+      "ninada" -> NinadaEngine.isInstalled(dir)
+      "vachik_spanda_hi" -> VachikSpandaEngine.isInstalled(dir)
+      "vachik_spanda_en" -> VachikSpandaEngine.isInstalled(dir)
       "mithi_edge" ->
         File(dir, "config.json").isFile &&
           File(dir, "mithi.json").isFile &&
@@ -282,24 +285,43 @@ class DebugVoiceLabBridge private constructor(
           add(b.id to "Blend: ${b.displayName}")
         }
       }
-      "indic_tiny_hi" -> {
-        val dir = engineDir("indic_tiny_hi")
-        val disk = if (dir.isDirectory) IndicTinyHindiEngine.listVoices(dir) else emptyList()
-        val ids = disk.ifEmpty { listOf("hi_F", "hi_M") }
+      "mesm_tts" -> {
+        val dir = engineDir("mesm_tts")
+        val disk = if (dir.isDirectory) MesmTtsEngine.listVoices(dir) else emptyList()
+        val ids = disk.ifEmpty { MesmTtsEngine.ALL_KNOWN_VOICES }
         ids.map { id ->
-          id to when (id) {
-            "hi_F" -> "hi_F (Female)"
-            "hi_M" -> "hi_M (Male)"
-            else -> id
-          }
+          val accent = if (id in MesmTtsEngine.UK_VOICES) "UK" else "US"
+          id to "$id ($accent)"
+        }
+      }
+      "ninada" -> {
+        val dir = engineDir("ninada")
+        val disk = if (dir.isDirectory) NinadaEngine.listVoices(dir) else emptyList()
+        val ids = disk.ifEmpty { NinadaEngine.ALLOWED_VOICES }
+        ids.map { id ->
+          val lang = if (id.startsWith("en")) "EN" else "HI"
+          id to "$id ($lang)"
+        }
+      }
+      "vachik_spanda_hi" -> {
+        val dir = engineDir("vachik_spanda_hi")
+        val disk = if (dir.isDirectory) VachikSpandaEngine.listVoices(dir, isEnglishModel = false) else emptyList()
+        val ids = disk.ifEmpty { VachikSpandaEngine.ALLOWED_VOICES_HI }
+        ids.map { id -> id to "$id (HI)" }
+      }
+      "vachik_spanda_en" -> {
+        val dir = engineDir("vachik_spanda_en")
+        val disk = if (dir.isDirectory) VachikSpandaEngine.listVoices(dir, isEnglishModel = true) else emptyList()
+        val ids = disk.ifEmpty { VachikSpandaEngine.ALLOWED_VOICES_EN }
+        ids.map { id ->
+          val accent = if (id == "synth_en_in") "IN-EN" else "EN"
+          id to "$id ($accent)"
         }
       }
       "mithi_edge" -> {
         val dir = engineDir("mithi_edge")
         val disk = if (dir.isDirectory) MithiEdgeEngine.listVoices(dir) else emptyList()
-        val ids = disk.ifEmpty {
-          listOf("satvik", "charvi", "ahana", "vaidehi", "malini", "jahnavi", "anirban", "nakul", "vasant", "siddhant")
-        }
+        val ids = disk.ifEmpty { MithiEdgeEngine.ALLOWED_VOICES }
         ids.map { id ->
           id to if (id in MithiEdgeEngine.TOP_PICKS) "★ $id" else id
         }
@@ -313,24 +335,45 @@ class DebugVoiceLabBridge private constructor(
     val totalBytes: Long,
     val isReady: Boolean,
     val usingAppKokoroFallback: Boolean,
+    val supportsDownload: Boolean,
   )
 
-  private fun scanEngineRows(): List<SwitcherEngineRowState> =
-    VoiceLabCatalog.ENGINE_SPECS.map { spec ->
-      val dir = engineDir(spec.id)
-      val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
-      val appFallback =
-        spec.id == "kokoro" &&
-          !(File(dir, "model.onnx").isFile && File(dir, "tokens.txt").isFile && File(dir, "voices.bin").isFile) &&
-          ModelDownloadWorker.isKokoroInstalled(appContext)
-      SwitcherEngineRowState(
-        spec = spec,
-        fileCount = files.size,
-        totalBytes = files.sumOf { it.length() },
-        isReady = isEnginePackReady(spec.id, dir),
-        usingAppKokoroFallback = appFallback,
-      )
-    }
+  private fun scanEngineRows(): List<SwitcherEngineRowState> {
+    val kokoroDir = engineDir("kokoro")
+    val kokoroFiles = kokoroDir.listFiles()?.filter { it.isFile }.orEmpty()
+    val kokoroFallback =
+      !(File(kokoroDir, "model.onnx").isFile && File(kokoroDir, "tokens.txt").isFile && File(kokoroDir, "voices.bin").isFile) &&
+        ModelDownloadWorker.isKokoroInstalled(appContext)
+    val defaultPassthroughRow = SwitcherEngineRowState(
+      spec = VoiceLabEngineSpec(
+        id = "kokoro",
+        displayName = "App Default (Temporary)",
+        licenseLabel = "Temporary passthrough until main-app migration",
+        expectedFiles = listOf("model.onnx", "tokens.txt", "voices.bin"),
+        isWired = true,
+      ),
+      fileCount = kokoroFiles.size,
+      totalBytes = kokoroFiles.sumOf { it.length() },
+      isReady = isEnginePackReady("kokoro", kokoroDir),
+      usingAppKokoroFallback = kokoroFallback,
+      supportsDownload = false,
+    )
+    val mithiRows = VoiceLabCatalog.ENGINE_SPECS
+      .filter { it.id in VALID_ENGINE_IDS }
+      .map { spec ->
+        val dir = engineDir(spec.id)
+        val files = dir.listFiles()?.filter { it.isFile }.orEmpty()
+        SwitcherEngineRowState(
+          spec = spec,
+          fileCount = files.size,
+          totalBytes = files.sumOf { it.length() },
+          isReady = isEnginePackReady(spec.id, dir),
+          usingAppKokoroFallback = false,
+          supportsDownload = VoiceLabDownloader.defaultUrlFor(spec.id) != null,
+        )
+      }
+    return listOf(defaultPassthroughRow) + mithiRows
+  }
 
   @Composable
   override fun NarrationEngineSwitcherCard(
@@ -483,52 +526,54 @@ class DebugVoiceLabBridge private constructor(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
-                if (isDownloadingThis) {
-                  OutlinedButton(
-                    onClick = { activeDownloadJob?.cancel() },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("switcher_cancel_$engineId"),
-                  ) {
-                    Text("Cancel")
-                  }
-                } else {
-                  OutlinedButton(
-                    onClick = {
-                      val url = VoiceLabDownloader.loadUrl(context, engineId)
-                      downloadingId = engineId
-                      downloadProgress = DownloadProgress(0L, -1L, "Connecting…")
-                      activeDownloadJob = scope.launch {
-                        val res = try {
-                          VoiceLabDownloader.downloadAndExtract(
-                            engineId = engineId,
-                            urlString = url,
-                            targetDir = engineDir(engineId),
-                            tmpDir = tmpDir(),
-                            unpackedDir = unpackedDir(engineId),
-                            onProgress = { prog -> downloadProgress = prog },
+                if (row.supportsDownload) {
+                  if (isDownloadingThis) {
+                    OutlinedButton(
+                      onClick = { activeDownloadJob?.cancel() },
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("switcher_cancel_$engineId"),
+                    ) {
+                      Text("Cancel")
+                    }
+                  } else {
+                    OutlinedButton(
+                      onClick = {
+                        val url = VoiceLabDownloader.loadUrl(context, engineId)
+                        downloadingId = engineId
+                        downloadProgress = DownloadProgress(0L, -1L, "Connecting…")
+                        activeDownloadJob = scope.launch {
+                          val res = try {
+                            VoiceLabDownloader.downloadAndExtract(
+                              engineId = engineId,
+                              urlString = url,
+                              targetDir = engineDir(engineId),
+                              tmpDir = tmpDir(),
+                              unpackedDir = unpackedDir(engineId),
+                              onProgress = { prog -> downloadProgress = prog },
+                            )
+                          } catch (ce: CancellationException) {
+                            actionStatus = "Cancelled download for $engineId."
+                            throw ce
+                          } finally {
+                            downloadingId = null
+                            downloadProgress = null
+                            activeDownloadJob = null
+                          }
+                          res.fold(
+                            onSuccess = { count ->
+                              actionStatus = "$engineId: installed $count file(s)."
+                              refreshTick++
+                            },
+                            onFailure = { err ->
+                              actionStatus = "$engineId download failed: ${err.message}"
+                            },
                           )
-                        } catch (ce: CancellationException) {
-                          actionStatus = "Cancelled download for $engineId."
-                          throw ce
-                        } finally {
-                          downloadingId = null
-                          downloadProgress = null
-                          activeDownloadJob = null
                         }
-                        res.fold(
-                          onSuccess = { count ->
-                            actionStatus = "$engineId: installed $count file(s)."
-                            refreshTick++
-                          },
-                          onFailure = { err ->
-                            actionStatus = "$engineId download failed: ${err.message}"
-                          },
-                        )
-                      }
-                    },
-                    enabled = downloadingId == null,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("switcher_download_$engineId"),
-                  ) {
-                    Text(if (row.fileCount > 0) "Re-download" else "Download")
+                      },
+                      enabled = downloadingId == null,
+                      modifier = Modifier.heightIn(min = 48.dp).testTag("switcher_download_$engineId"),
+                    ) {
+                      Text(if (row.fileCount > 0) "Re-download" else "Download")
+                    }
                   }
                 }
 
@@ -602,7 +647,7 @@ class DebugVoiceLabBridge private constructor(
   companion object {
     const val PREFS_NAME = "voice_lab_active"
     private const val KEY_ACTIVE_ENGINE = "active_engine"
-    private val VALID_ENGINE_IDS = setOf("kokoro", "indic_tiny_hi", "mithi_edge")
+    private val VALID_ENGINE_IDS = setOf("kokoro", "mesm_tts", "ninada", "vachik_spanda_hi", "vachik_spanda_en", "mithi_edge")
 
     @Volatile
     private var instance: DebugVoiceLabBridge? = null

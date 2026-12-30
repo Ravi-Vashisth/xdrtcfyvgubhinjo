@@ -146,10 +146,10 @@ class VoiceLabMetricsAndExportTest {
     assertEquals("\"line1\nline2\"", BakeoffResult.escapeCsv("line1\nline2"))
 
     val sampleRow = BakeoffResult(
-      engine = "kokoro",
+      engine = "mesm_tts",
       sentenceId = 1,
       bucket = BakeoffBenchmarkSuite.BUCKET_US_EN,
-      voice = "af_heart",
+      voice = "wren",
       synthMs = 140L,
       ttfaMs = 140L,
       audioMs = 1200L,
@@ -172,9 +172,9 @@ class VoiceLabMetricsAndExportTest {
     val fullCsv = BlindTestPackExporter.buildScorecardCsv(
       results = listOf(sampleRow),
       rubrics = mapOf(
-        ("kokoro" to "af_heart") to HumanRubricEntry(
-          engineId = "kokoro",
-          voiceId = "af_heart",
+        ("mesm_tts" to "wren") to HumanRubricEntry(
+          engineId = "mesm_tts",
+          voiceId = "wren",
           notes = "Warm, crisp \"studio\" tone",
           hasUserRatings = true,
         ),
@@ -189,17 +189,18 @@ class VoiceLabMetricsAndExportTest {
   @Test
   fun blindTestPackShufflesOpaqueLabelsAndZeroLeakageZipContainsAllArtifacts() = runTest {
     val candidates = listOf(
-      "kokoro" to "af_heart",
+      "mesm_tts" to "wren",
       "mithi_edge" to "charvi",
-      "indic_tiny_hi" to "hi_F",
+      "mesm_tts" to "bryony",
     )
     val mapped = BlindTestPackExporter.createOpaqueLabelMap(candidates, Random(42))
     assertEquals(3, mapped.size)
     assertEquals(listOf("Voice_A", "Voice_B", "Voice_C"), mapped.map { it.opaqueLabel })
     mapped.forEach { m ->
-      assertFalse(m.opaqueLabel.contains("kokoro"))
+      assertFalse(m.opaqueLabel.contains("mesm"))
       assertFalse(m.opaqueLabel.contains("mithi"))
       assertFalse(m.opaqueLabel.contains("charvi"))
+      assertFalse(m.opaqueLabel.contains("wren"))
     }
 
     // Write two real WAV files and export Blind Test Pack ZIP
@@ -213,10 +214,10 @@ class VoiceLabMetricsAndExportTest {
     try {
       val results = listOf(
         BakeoffResult(
-          engine = "kokoro",
+          engine = "mesm_tts",
           sentenceId = 1,
           bucket = BakeoffBenchmarkSuite.BUCKET_US_EN,
-          voice = "af_heart",
+          voice = "wren",
           synthMs = 100L,
           ttfaMs = 100L,
           audioMs = 200L,
@@ -253,7 +254,7 @@ class VoiceLabMetricsAndExportTest {
       )
 
       val summaries = mapOf(
-        ("kokoro" to "af_heart") to VoiceMetricsAnalyzer.summarizeSuite("kokoro", "af_heart", listOf(results[0])),
+        ("mesm_tts" to "wren") to VoiceMetricsAnalyzer.summarizeSuite("mesm_tts", "wren", listOf(results[0])),
         ("mithi_edge" to "charvi") to VoiceMetricsAnalyzer.summarizeSuite("mithi_edge", "charvi", listOf(results[1])),
       )
       val rubrics = emptyMap<Pair<String, String>, HumanRubricEntry>()
@@ -295,16 +296,16 @@ class VoiceLabMetricsAndExportTest {
       assertEquals(2, clipNames.size)
       clipNames.forEach { clipPath ->
         assertTrue(clipPath.matches(Regex("""clips/Voice_[A-Z]_us_en_1\.wav""")))
-        assertFalse(clipPath.contains("kokoro"))
+        assertFalse(clipPath.contains("mesm"))
         assertFalse(clipPath.contains("mithi"))
-        assertFalse(clipPath.contains("af_heart"))
+        assertFalse(clipPath.contains("wren"))
         assertFalse(clipPath.contains("charvi"))
       }
 
       val labeledClipNames = entries.keys.filter { it.startsWith("labeled_clips/") }.sorted()
       assertEquals(
         listOf(
-          "labeled_clips/kokoro__af_heart__US_EN__S1.wav",
+          "labeled_clips/mesm_tts__wren__US_EN__S1.wav",
           "labeled_clips/mithi_edge__charvi__US_EN__S1.wav",
         ),
         labeledClipNames,
@@ -316,23 +317,23 @@ class VoiceLabMetricsAndExportTest {
 
       val clipIndex = entries.getValue("CLIP_INDEX.txt").toString(Charsets.UTF_8)
       assertTrue(clipIndex.contains("model | voice | accent/bucket | sentence"))
-      assertTrue(clipIndex.contains("kokoro | af_heart | US_EN | S1 | labeled_clips/kokoro__af_heart__US_EN__S1.wav"))
+      assertTrue(clipIndex.contains("mesm_tts | wren | US_EN | S1 | labeled_clips/mesm_tts__wren__US_EN__S1.wav"))
       assertTrue(clipIndex.contains("mithi_edge | charvi | US_EN | S1 | labeled_clips/mithi_edge__charvi__US_EN__S1.wav"))
 
       val raterSheet = entries.getValue("native_rater_sheet.txt").toString(Charsets.UTF_8)
-      assertFalse(raterSheet.contains("kokoro"))
+      assertFalse(raterSheet.contains("mesm_tts"))
       assertFalse(raterSheet.contains("mithi_edge"))
-      assertFalse(raterSheet.contains("af_heart"))
+      assertFalse(raterSheet.contains("wren"))
       assertFalse(raterSheet.contains("charvi"))
 
       val gtJsonStr = entries.getValue("ground_truth.json").toString(Charsets.UTF_8)
-      assertFalse(gtJsonStr.contains("kokoro"))
+      assertFalse(gtJsonStr.contains("mesm_tts"))
       assertFalse(gtJsonStr.contains("mithi_edge"))
       val gtJson = JSONObject(gtJsonStr)
       assertEquals(2, gtJson.getJSONArray("clips").length())
 
       val answerKey = entries.getValue("ANSWER_KEY_DO_NOT_SHARE.txt").toString(Charsets.UTF_8)
-      assertTrue(answerKey.contains("kokoro"))
+      assertTrue(answerKey.contains("mesm_tts"))
       assertTrue(answerKey.contains("mithi_edge"))
 
       exportRes.zipFile.delete()
@@ -343,81 +344,13 @@ class VoiceLabMetricsAndExportTest {
   }
 
   @Test
-  fun vocosIstftRoundTripReconstructsAmplitudeAndPeakGuardAttenuatesHotSignal() {
-    val nFft = 1024
-    val hop = 256
-    val half = nFft / 2
-    val nFrames = 16
-    val sigLen = (nFrames - 1) * hop
-    val sr = 24_000
-    val signal = DoubleArray(sigLen) { i -> 0.6 * sin(2.0 * PI * 440.0 * i / sr) }
-
-    // Centered periodic Hann STFT matching torch.stft(..., center=True)
-    val padded = DoubleArray(sigLen + 2 * half)
-    signal.copyInto(padded, destinationOffset = half)
-    val hann = DoubleArray(nFft) { n -> 0.5 * (1.0 - kotlin.math.cos(2.0 * PI * n / nFft)) }
-
-    val realSpec = FloatArray((half + 1) * nFrames)
-    val imagSpec = FloatArray((half + 1) * nFrames)
-    for (f in 0 until nFrames) {
-      val off = f * hop
-      for (k in 0..half) {
-        var re = 0.0
-        var im = 0.0
-        val baseAngle = 2.0 * PI * k / nFft
-        for (n in 0 until nFft) {
-          val w = padded[off + n] * hann[n]
-          val ang = baseAngle * n
-          re += w * kotlin.math.cos(ang)
-          im -= w * kotlin.math.sin(ang)
-        }
-        realSpec[k * nFrames + f] = re.toFloat()
-        imagSpec[k * nFrames + f] = im.toFloat()
-      }
-    }
-
-    val reconstructed = com.example.voicelab.engines.VocosIstft(nFft, hop)
-      .inverseCenter(realSpec, imagSpec, half + 1, nFrames)
-    assertEquals(sigLen, reconstructed.size)
-    // Interior samples away from zero-padded edge must match within < 1e-3 (zero 6x-9x blowup).
-    for (i in 600 until (sigLen - 600)) {
-      val diff = abs(reconstructed[i] - signal[i].toFloat())
-      assertTrue("Mismatch at $i: got=${reconstructed[i]} expected=${signal[i]}", diff < 1e-3f)
-    }
-
-    val hot = floatArrayOf(0f, 7.5f, -3.75f, 1.5f)
-    val scaled = com.example.voicelab.engines.IndicTinyHindiEngine.normalizeVocoderPeakIfHot(hot)
-    assertEquals(7.5f, scaled.rawPeak, 1e-4f)
-    assertTrue(scaled.appliedGain < 0.2f)
-    assertEquals(0.85f, scaled.samples.maxOf { abs(it) }, 1e-4f)
-  }
-
-  @Test
-  fun indicTinyPreprocessTransliteratesHinglishWithoutLatinLetters() {
-    val samples = listOf(
-      "Wait भाई, Rohan और Priya ज़ोर से laughed — बोले: \"ये budget और cloud backup तो super fast है!\"",
-      "2025-26 में company की FY revenue growth 18% रही; EBITDA और CAGR ₹12.5 Cr. रहे।",
-      "500 ml पानी (0.5 L) — ये सब exam में आते हैं! He paid ₹120 for 2 L of milk, while ₹12 L remained in reserve.",
-      "Evening mock test के बाद, \"Custom\" words की list review करो — keep going, all the best!",
-    )
-    val latinRegex = Regex("[A-Za-z]")
-    samples.forEach { raw ->
-      val pre = com.example.voicelab.engines.IndicTinyHindiEngine.preprocessHindiText(raw)
-      assertFalse("Unexpected Latin letters left in: $pre", latinRegex.containsMatchIn(pre))
-      assertFalse("Unexpected em-dash left in: $pre", pre.contains("—"))
-      assertFalse("Unexpected paren left in: $pre", pre.contains("(") || pre.contains(")"))
-      assertTrue("Expected non-empty Devanagari result for: $raw", pre.any { it in '\u0900'..'\u097F' })
-    }
-  }
-
-  @Test
-  fun phononAbsentFromCatalogAndNormalizationStripsQuotes() {
-    assertFalse(
-      "phonon_en must be removed from ENGINE_SPECS",
-      VoiceLabCatalog.ENGINE_SPECS.any { it.id == "phonon_en" },
+  fun catalogContainsAllFiveVoiceLabEnginesAndNormalizationStripsQuotes() {
+    assertEquals(
+      listOf("mesm_tts", "ninada", "vachik_spanda_hi", "vachik_spanda_en", "mithi_edge"),
+      VoiceLabCatalog.ENGINE_SPECS.map { it.id },
     )
     val s1 = BakeoffBenchmarkSuite.ALL_SENTENCES.first { it.id == 1 }
-    val normalized = BakeoffBenchmarkSuite.normalizeSentence(s1, "kokoro")
+    val normalized = BakeoffBenchmarkSuite.normalizeSentence(s1, "mesm_tts")
     assertFalse("Normalization should strip quotes: $normalized", normalized.contains("\""))
   }
 
@@ -445,103 +378,69 @@ class VoiceLabMetricsAndExportTest {
   }
 
   @Test
-  fun kokoroProbeAndExactClipMeanBehaveCorrectly() {
-    val supported = "həloʊwɜːld ".codePoints().toArray().toSet()
-    assertTrue(
-      com.example.voicelab.engines.KokoroBakeoffEngine.collectUnsupportedIpaCodepoints("həloʊ wɜːld ", supported).isEmpty(),
-    )
-    assertEquals(
-      listOf("ǂ"),
-      com.example.voicelab.engines.KokoroBakeoffEngine.collectUnsupportedIpaCodepoints("həloʊǂ", supported),
-    )
-
+  fun exactClipMeanRemovesDcBias() {
     val biased = floatArrayOf(0.25f, -0.15f, 0.35f, 0.15f) // mean = +0.15f
     val zeroMean = VoiceMetricsAnalyzer.removeExactClipMean(biased)
     assertEquals(0.0, zeroMean.map { it.toDouble() }.average(), 1e-5)
   }
 
   @Test
-  fun indicTinyEnConfigPerSpeakerLengthScaleCasePreservationAndVocosDsp() {
-    val cfgFile = File(context.cacheDir, "indic_en_test_config.json")
-    cfgFile.writeText(
-      """
-      {
-        "sample_rate": 24000,
-        "vocab": {
-          "mode": "chr",
-          "add_blank": true,
-          "symbols": ["<blank>", "<unk>", "c: ", "c:H", "c:e", "c:l", "c:o"]
-        },
-        "synthesis": {
-          "n_timesteps": 4,
-          "temperature": 0.667,
-          "length_scale": { "en_lim_F": 0.92, "en_lim_M": 1.08 }
-        },
-        "ids": {
-          "languages": { "en": 7, "hi": 1 },
-          "speakers": { "en_lim_F": 4, "en_lim_M": 5 }
-        }
-      }
-      """.trimIndent(),
+  fun mithiEdgeCapsToAllowedEightVoicesAndRejectsSiddhant() = runTest {
+    val allowed = com.example.voicelab.engines.MithiEdgeEngine.ALLOWED_VOICES
+    assertEquals(8, allowed.size)
+    assertFalse("siddhant" in allowed)
+    assertFalse("jahnavi" in allowed)
+    assertEquals(
+      com.example.voicelab.engines.MithiEdgeEngine.TOP_PICKS,
+      allowed.take(com.example.voicelab.engines.MithiEdgeEngine.TOP_PICKS.size),
     )
+
+    val tempDir = File(context.cacheDir, "mithi_voice_cap_test")
+    tempDir.mkdirs()
+    val allTen = listOf(
+      "siddhant",
+      "jahnavi",
+      "vasant",
+      "nakul",
+      "malini",
+      "ahana",
+      "anirban",
+      "vaidehi",
+      "satvik",
+      "charvi",
+    )
+    val voicesJson = JSONObject().apply {
+      allTen.forEachIndexed { idx, name ->
+        put(name, org.json.JSONArray(listOf(idx.toDouble(), 0.1, 0.2)))
+      }
+    }
+    val voicesFile = File(tempDir, "voices.json")
+    voicesFile.writeText(voicesJson.toString())
+
+    val tmpUnpacked = File(tempDir, "unpacked")
     try {
-      val cfg = com.example.voicelab.engines.IndicTinyHindiEngine.parseConfig(cfgFile, preferLang = "en")
-      assertEquals(7L, cfg.languageId)
-      assertEquals(0.92f, cfg.speakerLengthScales["en_lim_F"] ?: 0f, 1e-4f)
-      assertEquals(1.08f, cfg.speakerLengthScales["en_lim_M"] ?: 0f, 1e-4f)
-      assertEquals(0.92f, cfg.lengthScale, 1e-4f)
-    } finally {
-      cfgFile.delete()
-    }
+      assertEquals(allowed, com.example.voicelab.engines.MithiEdgeEngine.listVoices(tempDir))
+      assertEquals(allowed, com.example.voicelab.engines.MithiEdgeEngine.parseVoicesJson(voicesFile).keys.toList())
 
-    val preEn = com.example.voicelab.engines.IndicTinyHindiEngine.preprocessEnglishText("Hello — \"World\" (Test)")
-    assertTrue("English preprocessor must preserve uppercase H: $preEn", preEn.contains('H'))
-    assertTrue("English preprocessor must preserve uppercase W: $preEn", preEn.contains('W'))
-    assertFalse("English preprocessor should remove em-dash: $preEn", preEn.contains('—'))
-
-    // Build speech (0.2) -> 600 ms silence -> speech (0.2) at 1000 Hz for fast exact check
-    val sr = 1000
-    val signal = FloatArray(1000) { i ->
-      when {
-        i < 200 -> 0.2f
-        i >= 800 -> 0.2f
-        else -> 0f
+      val engine = com.example.voicelab.engines.MithiEdgeEngine(context, tmpUnpacked)
+      var rejectedSiddhant = false
+      try {
+        engine.synthesize("hello", "siddhant", "en-US")
+      } catch (_: IllegalArgumentException) {
+        rejectedSiddhant = true
       }
-    }
-    val trimmed = com.example.voicelab.engines.IndicTinyHindiEngine.trimExcessiveInternalSilence(
-      samples = signal,
-      sampleRateHz = sr,
-      maxPauseMs = 350,
-      targetPauseMs = 220,
-      crossfadeMs = 5,
-    )
-    assertTrue("600ms internal silence should trim down near 620ms total (got ${trimmed.size})", trimmed.size in 600..640)
+      assertTrue("MithiEdgeEngine must reject siddhant with IllegalArgumentException", rejectedSiddhant)
 
-    // Verify postProcessVocosOutput scales a ±6.0f + DC wave linearly without tanh distortion
-    val srVocos = 24_000
-    val lenVocos = 4800 // 200ms
-    val dcBias = 0.25f
-    val rawHotWave = FloatArray(lenVocos) { i ->
-      val env = if (i < 400 || i >= lenVocos - 400) 0.5f else 1.0f
-      dcBias + env * 6.0f * sin(2.0 * PI * 200.0 * i / srVocos).toFloat()
+      var rejectedJahnavi = false
+      try {
+        engine.synthesize("hello", "jahnavi", "en-US")
+      } catch (_: IllegalArgumentException) {
+        rejectedJahnavi = true
+      }
+      assertTrue("MithiEdgeEngine must reject jahnavi with IllegalArgumentException", rejectedJahnavi)
+    } finally {
+      tempDir.deleteRecursively()
     }
-    val (processed, scaleInfo) = com.example.voicelab.engines.IndicTinyHindiEngine.postProcessVocosOutput(
-      combined = rawHotWave,
-      sampleRateHz = srVocos,
-    )
-    assertEquals(lenVocos, processed.size)
-    assertEquals(6.0f, scaleInfo.rawPeak, 0.05f)
-    assertEquals(0.85f, processed.maxOf { abs(it) }, 1e-3f)
-    // Interior mean should be near 0 (DC removed)
-    val interiorMean = (1000 until lenVocos - 1000).map { processed[it].toDouble() }.average()
-    assertEquals(0.0, interiorMean, 1e-2)
-    // Linearity check: ratio of half-amplitude vs full-amplitude sample stays exact (no tanh compression)
-    val centeredRef = VoiceMetricsAnalyzer.removeExactClipMean(rawHotWave)
-    val idxFull = (1000 until lenVocos - 1000).maxBy { abs(centeredRef[it]) }
-    val idxMid = (1000 until lenVocos - 1000).minBy { abs(abs(centeredRef[it]) - 3.0f) }
-    val expectedRatio = centeredRef[idxMid] / centeredRef[idxFull]
-    val actualRatio = processed[idxMid] / processed[idxFull]
-    assertEquals("Vocos scaling must stay strictly linear", expectedRatio, actualRatio, 1e-3f)
   }
 
   @Test

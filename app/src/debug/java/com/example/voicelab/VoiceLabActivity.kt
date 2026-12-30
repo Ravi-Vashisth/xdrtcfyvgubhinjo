@@ -67,6 +67,8 @@ import androidx.compose.ui.unit.dp
 import com.example.ui.theme.FolioVoiceTheme
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
+import com.example.voicelab.engines.NinadaEngine
+import com.example.voicelab.engines.VachikSpandaEngine
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -151,11 +153,6 @@ private fun VoiceLabScreen(
     }
   }
 
-  var indicVoices by remember { mutableStateOf(harness.listIndicVoices()) }
-  var selectedIndicVoice by remember { mutableStateOf(indicVoices.firstOrNull().orEmpty().ifBlank { "hi_F" }) }
-  var indicTemperature by remember { mutableStateOf(0.667f) }
-  var indicDiag by remember { mutableStateOf(harness.dumpIndicConfigHeader()) }
-
   var mithiVoices by remember { mutableStateOf(harness.listMithiVoices()) }
   var selectedMithiVoice by remember { mutableStateOf(mithiVoices.firstOrNull().orEmpty().ifBlank { "charvi" }) }
   var mithiGreedy by remember { mutableStateOf(false) }
@@ -166,10 +163,20 @@ private fun VoiceLabScreen(
   var mesmSpeed by remember { mutableStateOf(MesmTtsEngine.DEFAULT_SPEED) }
   var mesmDiag by remember { mutableStateOf(harness.lastMesmDiagnostics) }
 
-  var indicEnVoices by remember { mutableStateOf(harness.listIndicEnVoices()) }
-  var selectedIndicEnVoice by remember { mutableStateOf(indicEnVoices.firstOrNull().orEmpty().ifBlank { "en_lim_F" }) }
-  var indicEnTemperature by remember { mutableStateOf(0.667f) }
-  var indicEnDiag by remember { mutableStateOf(harness.dumpIndicEnConfigHeader()) }
+  var ninadaVoices by remember { mutableStateOf(harness.listNinadaVoices()) }
+  var selectedNinadaVoice by remember { mutableStateOf(ninadaVoices.firstOrNull().orEmpty().ifBlank { "hi_female" }) }
+  var ninadaSpeed by remember { mutableStateOf(NinadaEngine.DEFAULT_SPEED) }
+  var ninadaDiag by remember { mutableStateOf(harness.lastNinadaDiagnostics) }
+
+  var vachikHiVoices by remember { mutableStateOf(harness.listVachikHiVoices()) }
+  var selectedVachikHiVoice by remember { mutableStateOf(vachikHiVoices.firstOrNull().orEmpty().ifBlank { "synth_hi_kk" }) }
+  var vachikHiSpeed by remember { mutableStateOf(VachikSpandaEngine.DEFAULT_SPEED) }
+  var vachikHiDiag by remember { mutableStateOf(harness.lastVachikHiDiagnostics) }
+
+  var vachikEnVoices by remember { mutableStateOf(harness.listVachikEnVoices()) }
+  var selectedVachikEnVoice by remember { mutableStateOf(vachikEnVoices.firstOrNull().orEmpty().ifBlank { "synth_en_in" }) }
+  var vachikEnSpeed by remember { mutableStateOf(VachikSpandaEngine.DEFAULT_SPEED) }
+  var vachikEnDiag by remember { mutableStateOf(harness.lastVachikEnDiagnostics) }
 
   fun syncRubricCandidates(newRows: List<BakeoffResult>) {
     val cands = newRows.filter { it.error == null }.map { it.engine to it.voice }.distinct()
@@ -191,12 +198,6 @@ private fun VoiceLabScreen(
 
   fun refreshFolders() {
     statuses = harness.scanEngineStatuses()
-    val iVoices = harness.listIndicVoices()
-    indicVoices = iVoices
-    if (selectedIndicVoice !in iVoices) {
-      selectedIndicVoice = iVoices.firstOrNull().orEmpty().ifBlank { "hi_F" }
-    }
-    indicDiag = harness.lastIndicDiagnostics.ifBlank { harness.dumpIndicConfigHeader() }
     val mVoices = harness.listMithiVoices()
     mithiVoices = mVoices
     if (selectedMithiVoice !in mVoices) {
@@ -209,12 +210,24 @@ private fun VoiceLabScreen(
       selectedMesmVoice = msVoices.firstOrNull().orEmpty().ifBlank { "wren" }
     }
     mesmDiag = harness.lastMesmDiagnostics
-    val ieVoices = harness.listIndicEnVoices()
-    indicEnVoices = ieVoices
-    if (selectedIndicEnVoice !in ieVoices) {
-      selectedIndicEnVoice = ieVoices.firstOrNull().orEmpty().ifBlank { "en_lim_F" }
+    val nVoices = harness.listNinadaVoices()
+    ninadaVoices = nVoices
+    if (selectedNinadaVoice !in nVoices) {
+      selectedNinadaVoice = nVoices.firstOrNull().orEmpty().ifBlank { "hi_female" }
     }
-    indicEnDiag = harness.lastIndicEnDiagnostics.ifBlank { harness.dumpIndicEnConfigHeader() }
+    ninadaDiag = harness.lastNinadaDiagnostics
+    val vhVoices = harness.listVachikHiVoices()
+    vachikHiVoices = vhVoices
+    if (selectedVachikHiVoice !in vhVoices) {
+      selectedVachikHiVoice = vhVoices.firstOrNull().orEmpty().ifBlank { "synth_hi_kk" }
+    }
+    vachikHiDiag = harness.lastVachikHiDiagnostics
+    val veVoices = harness.listVachikEnVoices()
+    vachikEnVoices = veVoices
+    if (selectedVachikEnVoice !in veVoices) {
+      selectedVachikEnVoice = veVoices.firstOrNull().orEmpty().ifBlank { "synth_en_in" }
+    }
+    vachikEnDiag = harness.lastVachikEnDiagnostics
     installedEngines = AutoBakeoffRunner.detectInstalledEngines(context, harness)
     val prevSelected = autoVoiceOptions.associate { it.uniqueId to it.selected }
     autoVoiceOptions = AutoBakeoffRunner.defaultVoicePreset(context, harness).map { opt ->
@@ -436,30 +449,6 @@ private fun VoiceLabScreen(
           downloadUrl = if (supportsDownload) engineUrls[engineId].orEmpty() else null,
           isDownloadingThis = downloadingEngineId == engineId,
           progress = if (downloadingEngineId == engineId) downloadProgress else null,
-          indicVoices = if (engineId == "indic_tiny_hi") indicVoices else emptyList(),
-          selectedIndicVoice = selectedIndicVoice,
-          indicTemperature = indicTemperature,
-          indicDiagnostics = if (engineId == "indic_tiny_hi") indicDiag else "",
-          onSelectIndicVoice = { selectedIndicVoice = it },
-          onSelectIndicTemperature = { indicTemperature = it },
-          onRunIndic = {
-            scope.launch {
-              isBusy = true
-              revealBlind = false
-              val out = harness.runIndicTinySuite(
-                voiceKey = selectedIndicVoice,
-                temperature = indicTemperature,
-                mode = benchmarkMode,
-                determinismCheck = determinismCheck,
-                onProgress = { msg -> statusMessage = msg },
-              )
-              applySuiteOutput("indic_tiny_hi", out)
-              if (harness.lastIndicDiagnostics.isNotBlank()) {
-                indicDiag = harness.lastIndicDiagnostics
-              }
-              isBusy = false
-            }
-          },
           mithiVoices = if (engineId == "mithi_edge") mithiVoices else emptyList(),
           selectedMithiVoice = selectedMithiVoice,
           mithiGreedy = mithiGreedy,
@@ -508,26 +497,82 @@ private fun VoiceLabScreen(
               isBusy = false
             }
           },
-          indicEnVoices = if (engineId == "indic_tiny_en") indicEnVoices else emptyList(),
-          selectedIndicEnVoice = selectedIndicEnVoice,
-          indicEnTemperature = indicEnTemperature,
-          indicEnDiagnostics = if (engineId == "indic_tiny_en") indicEnDiag else "",
-          onSelectIndicEnVoice = { selectedIndicEnVoice = it },
-          onSelectIndicEnTemperature = { indicEnTemperature = it },
-          onRunIndicEn = {
+          extraVoices = when (engineId) {
+            "ninada" -> ninadaVoices
+            "vachik_spanda_hi" -> vachikHiVoices
+            "vachik_spanda_en" -> vachikEnVoices
+            else -> emptyList()
+          },
+          selectedExtraVoice = when (engineId) {
+            "ninada" -> selectedNinadaVoice
+            "vachik_spanda_hi" -> selectedVachikHiVoice
+            "vachik_spanda_en" -> selectedVachikEnVoice
+            else -> ""
+          },
+          extraSpeed = when (engineId) {
+            "ninada" -> ninadaSpeed
+            "vachik_spanda_hi" -> vachikHiSpeed
+            "vachik_spanda_en" -> vachikEnSpeed
+            else -> 1.0f
+          },
+          extraDiagnostics = when (engineId) {
+            "ninada" -> ninadaDiag
+            "vachik_spanda_hi" -> vachikHiDiag
+            "vachik_spanda_en" -> vachikEnDiag
+            else -> ""
+          },
+          onSelectExtraVoice = { vk ->
+            when (engineId) {
+              "ninada" -> selectedNinadaVoice = vk
+              "vachik_spanda_hi" -> selectedVachikHiVoice = vk
+              "vachik_spanda_en" -> selectedVachikEnVoice = vk
+            }
+          },
+          onSelectExtraSpeed = { spd ->
+            when (engineId) {
+              "ninada" -> ninadaSpeed = spd
+              "vachik_spanda_hi" -> vachikHiSpeed = spd
+              "vachik_spanda_en" -> vachikEnSpeed = spd
+            }
+          },
+          onRunExtra = {
             scope.launch {
               isBusy = true
               revealBlind = false
-              val out = harness.runIndicTinyEnSuite(
-                voiceKey = selectedIndicEnVoice,
-                temperature = indicEnTemperature,
-                mode = benchmarkMode,
-                determinismCheck = determinismCheck,
-                onProgress = { msg -> statusMessage = msg },
-              )
-              applySuiteOutput("indic_tiny_en", out)
-              if (harness.lastIndicEnDiagnostics.isNotBlank()) {
-                indicEnDiag = harness.lastIndicEnDiagnostics
+              when (engineId) {
+                "ninada" -> {
+                  val out = harness.runNinadaSuite(
+                    voiceKey = selectedNinadaVoice,
+                    speed = ninadaSpeed,
+                    mode = benchmarkMode,
+                    determinismCheck = determinismCheck,
+                    onProgress = { msg -> statusMessage = msg },
+                  )
+                  applySuiteOutput("ninada", out)
+                  if (harness.lastNinadaDiagnostics.isNotBlank()) ninadaDiag = harness.lastNinadaDiagnostics
+                }
+                "vachik_spanda_hi" -> {
+                  val out = harness.runVachikHiSuite(
+                    voiceKey = selectedVachikHiVoice,
+                    speed = vachikHiSpeed,
+                    mode = benchmarkMode,
+                    determinismCheck = determinismCheck,
+                    onProgress = { msg -> statusMessage = msg },
+                  )
+                  applySuiteOutput("vachik_spanda_hi", out)
+                  if (harness.lastVachikHiDiagnostics.isNotBlank()) vachikHiDiag = harness.lastVachikHiDiagnostics
+                }
+                "vachik_spanda_en" -> {
+                  val out = harness.runVachikEnSuite(
+                    voiceKey = selectedVachikEnVoice,
+                    speed = vachikEnSpeed,
+                    mode = benchmarkMode,
+                    determinismCheck = determinismCheck,
+                    onProgress = { msg -> statusMessage = msg },
+                  )
+                  applySuiteOutput("vachik_spanda_en", out)
+                  if (harness.lastVachikEnDiagnostics.isNotBlank()) vachikEnDiag = harness.lastVachikEnDiagnostics
+                }
               }
               isBusy = false
             }
@@ -604,28 +649,6 @@ private fun VoiceLabScreen(
 
       item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          Button(
-            onClick = {
-              scope.launch {
-                isBusy = true
-                revealBlind = false
-                val out = harness.runKokoroSuite(
-                  mode = benchmarkMode,
-                  determinismCheck = determinismCheck,
-                ) { msg -> statusMessage = msg }
-                applySuiteOutput("kokoro", out)
-                isBusy = false
-              }
-            },
-            enabled = !anyWorkBusy,
-            modifier = Modifier
-              .fillMaxWidth()
-              .heightIn(min = 48.dp)
-              .testTag("voicelab_run_kokoro_button"),
-          ) {
-            Text("Run ${benchmarkMode.targetCount}-Sentence Kokoro Baseline")
-          }
-
           if (results.any { it.error == null }) {
             Button(
               onClick = {
@@ -850,13 +873,6 @@ private fun EngineStatusCard(
   downloadUrl: String?,
   isDownloadingThis: Boolean,
   progress: DownloadProgress?,
-  indicVoices: List<String>,
-  selectedIndicVoice: String,
-  indicTemperature: Float,
-  indicDiagnostics: String,
-  onSelectIndicVoice: (String) -> Unit,
-  onSelectIndicTemperature: (Float) -> Unit,
-  onRunIndic: () -> Unit,
   mithiVoices: List<String>,
   selectedMithiVoice: String,
   mithiGreedy: Boolean,
@@ -871,13 +887,13 @@ private fun EngineStatusCard(
   onSelectMesmVoice: (String) -> Unit,
   onSelectMesmSpeed: (Float) -> Unit,
   onRunMesm: () -> Unit,
-  indicEnVoices: List<String>,
-  selectedIndicEnVoice: String,
-  indicEnTemperature: Float,
-  indicEnDiagnostics: String,
-  onSelectIndicEnVoice: (String) -> Unit,
-  onSelectIndicEnTemperature: (Float) -> Unit,
-  onRunIndicEn: () -> Unit,
+  extraVoices: List<String>,
+  selectedExtraVoice: String,
+  extraSpeed: Float,
+  extraDiagnostics: String,
+  onSelectExtraVoice: (String) -> Unit,
+  onSelectExtraSpeed: (Float) -> Unit,
+  onRunExtra: () -> Unit,
   onUrlChange: (String) -> Unit,
   onDownload: () -> Unit,
   onCancelDownload: () -> Unit,
@@ -887,10 +903,10 @@ private fun EngineStatusCard(
 ) {
   val sizeMb = status.totalBytes / (1024f * 1024f)
   val isInstalled = status.foundFiles.isNotEmpty()
-  val summary = when {
-    status.usingAppKokoroFallback -> "Ready (using app filesDir/kokoro/)"
-    isInstalled -> "Ready (${status.foundFiles.size} files in voice_lab/${status.spec.id}/)"
-    else -> "Not installed — download ZIP or import into voice_lab/${status.spec.id}/"
+  val summary = if (isInstalled) {
+    "Ready (${status.foundFiles.size} files in voice_lab/${status.spec.id}/)"
+  } else {
+    "Not installed — download ZIP or import into voice_lab/${status.spec.id}/"
   }
 
   Card(modifier = Modifier.fillMaxWidth()) {
@@ -962,61 +978,6 @@ private fun EngineStatusCard(
           modifier = Modifier.heightIn(min = 48.dp).testTag("voicelab_inspect_${status.spec.id}"),
         ) {
           Text("Inspect")
-        }
-      }
-
-      if (status.spec.id == "indic_tiny_hi" && isInstalled && !isDownloadingThis) {
-        val hiCount = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_hi").size
-        if (indicVoices.isNotEmpty()) {
-          Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            indicVoices.forEach { voiceKey ->
-              val chipLabel = when (voiceKey) {
-                "hi_F" -> "hi_F (Female)"
-                "hi_M" -> "hi_M (Male)"
-                else -> voiceKey
-              }
-              FilterChip(
-                selected = voiceKey == selectedIndicVoice,
-                onClick = { onSelectIndicVoice(voiceKey) },
-                enabled = enabled,
-                label = { Text(chipLabel) },
-              )
-            }
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text("Temp:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          listOf(0.0f to "0.0", 0.35f to "0.35", 0.667f to "0.667").forEach { (tempVal, tempLabel) ->
-            FilterChip(
-              selected = kotlin.math.abs(indicTemperature - tempVal) < 0.01f,
-              onClick = { onSelectIndicTemperature(tempVal) },
-              enabled = enabled,
-              label = { Text(tempLabel) },
-            )
-          }
-        }
-        Button(
-          onClick = onRunIndic,
-          enabled = enabled,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_indic_button"),
-        ) {
-          Text("Run $hiCount HI/Hinglish Sentences (Indic Tiny)")
-        }
-        if (indicDiagnostics.isNotBlank()) {
-          SelectionContainer {
-            Text(
-              text = indicDiagnostics,
-              style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
         }
       }
 
@@ -1122,19 +1083,40 @@ private fun EngineStatusCard(
         }
       }
 
-      if (status.spec.id == "indic_tiny_en" && isInstalled && !isDownloadingThis) {
-        val enCount = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_en").size
-        if (indicEnVoices.isNotEmpty()) {
+      if (status.spec.id in setOf("ninada", "vachik_spanda_hi", "vachik_spanda_en") && isInstalled && !isDownloadingThis) {
+        val suiteCount = when (status.spec.id) {
+          "ninada" -> {
+            val all = BakeoffBenchmarkSuite.sentencesForEngine(mode, "ninada")
+            if (selectedExtraVoice.startsWith("en")) {
+              all.count { it.lang.startsWith("en") }
+            } else {
+              all.count { it.lang == "hi" || it.lang == "hinglish" }
+            }
+          }
+          else -> BakeoffBenchmarkSuite.sentencesForEngine(mode, status.spec.id).size
+        }
+        val shortLabel = when (status.spec.id) {
+          "ninada" -> "Ninada"
+          "vachik_spanda_hi" -> "Vachik HI"
+          else -> "Vachik EN"
+        }
+        if (extraVoices.isNotEmpty()) {
           Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
-            indicEnVoices.forEach { voiceKey ->
+            extraVoices.forEach { voiceKey ->
+              val tag = when {
+                status.spec.id == "ninada" && voiceKey.startsWith("en") -> " (EN)"
+                status.spec.id == "ninada" -> " (HI)"
+                voiceKey == "synth_en_in" -> " (IN-EN)"
+                else -> ""
+              }
               FilterChip(
-                selected = voiceKey == selectedIndicEnVoice,
-                onClick = { onSelectIndicEnVoice(voiceKey) },
+                selected = voiceKey == selectedExtraVoice,
+                onClick = { onSelectExtraVoice(voiceKey) },
                 enabled = enabled,
-                label = { Text(voiceKey) },
+                label = { Text("$voiceKey$tag") },
               )
             }
           }
@@ -1144,27 +1126,27 @@ private fun EngineStatusCard(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text("Temp:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          listOf(0.0f to "0.0", 0.35f to "0.35", 0.667f to "0.667").forEach { (tempVal, tempLabel) ->
+          Text("Speed:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+          listOf(0.9f to "0.9x", 1.0f to "1.0x", 1.1f to "1.1x").forEach { (spdVal, spdLabel) ->
             FilterChip(
-              selected = kotlin.math.abs(indicEnTemperature - tempVal) < 0.01f,
-              onClick = { onSelectIndicEnTemperature(tempVal) },
+              selected = kotlin.math.abs(extraSpeed - spdVal) < 0.01f,
+              onClick = { onSelectExtraSpeed(spdVal) },
               enabled = enabled,
-              label = { Text(tempLabel) },
+              label = { Text(spdLabel) },
             )
           }
         }
         Button(
-          onClick = onRunIndicEn,
-          enabled = enabled,
-          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_indic_en_button"),
+          onClick = onRunExtra,
+          enabled = enabled && extraVoices.isNotEmpty(),
+          modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("voicelab_run_${status.spec.id}_button"),
         ) {
-          Text("Run $enCount EN Sentences (Indic Tiny EN)")
+          Text("Run $suiteCount Sentences ($shortLabel)")
         }
-        if (indicEnDiagnostics.isNotBlank()) {
+        if (extraDiagnostics.isNotBlank()) {
           SelectionContainer {
             Text(
-              text = indicEnDiagnostics,
+              text = extraDiagnostics,
               style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

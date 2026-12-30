@@ -264,8 +264,8 @@ object BakeoffBenchmarkSuite {
   fun sentencesForEngine(mode: BenchmarkMode, engineId: String): List<BenchmarkSentence> {
     val base = sentencesFor(mode)
     return when (engineId) {
-      "mesm_tts", "indic_tiny_en" -> base.filter { it.lang.startsWith("en") }
-      "indic_tiny_hi" -> base.filter { it.lang == "hi" || it.lang == "hinglish" }
+      "mesm_tts", "vachik_spanda_en" -> base.filter { it.lang.startsWith("en") }
+      "vachik_spanda_hi" -> base.filter { it.lang == "hi" || it.lang == "hinglish" }
       else -> base
     }
   }

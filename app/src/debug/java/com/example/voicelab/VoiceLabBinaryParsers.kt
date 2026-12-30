@@ -49,18 +49,6 @@ internal object VoiceLabBinaryParsers {
     }
   }
 
-  /** Explicit extra presence check for indic_tiny_hi (`config.json` & `onnx_infer.py`). */
-  fun dumpIndicExtraChecks(out: Appendable, dir: File) {
-    out.appendLine("  [INDIC_CHECK]")
-    val cfg = File(dir, "config.json")
-    val py = File(dir, "onnx_infer.py")
-    out.appendLine("    config.json present: ${if (cfg.isFile) "YES (${cfg.length()} B)" else "NO"}")
-    out.appendLine("    onnx_infer.py present: ${if (py.isFile) "YES (${py.length()} B)" else "NO"}")
-    if (cfg.isFile) {
-      dumpRawFileFull(out, cfg, "config.json", indent = "    ")
-    }
-  }
-
   /** Inspects Mithi `voices.json`: voice count, full key list, schema preview, shape/dtype/min/max. */
   fun dumpMithiVoicesJson(out: Appendable, file: File) {
     if (!file.isFile) {

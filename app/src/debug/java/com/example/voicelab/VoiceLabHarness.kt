@@ -9,15 +9,14 @@ import android.provider.OpenableColumns
 import android.system.Os
 import android.system.OsConstants
 import androidx.core.content.FileProvider
-import com.example.data.ModelDownloadWorker
 import com.example.engine.audio.AudioDspProcessor
 import com.example.engine.audio.KokoroOrtEngine
 import com.example.engine.speech.FolioBooksLoader
 import com.example.engine.text.SpokenTextNormalizer
-import com.example.voicelab.engines.IndicTinyHindiEngine
-import com.example.voicelab.engines.KokoroBakeoffEngine
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
+import com.example.voicelab.engines.NinadaEngine
+import com.example.voicelab.engines.VachikSpandaEngine
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -31,7 +30,6 @@ data class EngineFolderStatus(
   val dir: File,
   val foundFiles: List<String>,
   val totalBytes: Long,
-  val usingAppKokoroFallback: Boolean = false,
 )
 
 data class SuiteRunOutput(
@@ -83,16 +81,11 @@ class VoiceLabHarness(
       val dir = engineDir(spec.id)
       val files = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.name }.orEmpty()
       val totalBytes = files.sumOf { it.length() }
-      val fallbackAppKokoro =
-        spec.id == "kokoro" &&
-          !spec.expectedFiles.all { File(dir, it).let { f -> f.isFile && f.length() > 0L } } &&
-          ModelDownloadWorker.isKokoroInstalled(appContext)
       EngineFolderStatus(
         spec = spec,
         dir = dir,
         foundFiles = files.map { it.name },
         totalBytes = totalBytes,
-        usingAppKokoroFallback = fallbackAppKokoro,
       )
     }
 
@@ -120,44 +113,30 @@ class VoiceLabHarness(
       }
     }
 
-  @Volatile var lastIndicDiagnostics: String = ""
-    private set
-
   @Volatile var lastMithiDiagnostics: String = ""
     private set
 
   @Volatile var lastMesmDiagnostics: String = ""
     private set
 
-  @Volatile var lastIndicEnDiagnostics: String = ""
+  @Volatile var lastNinadaDiagnostics: String = ""
     private set
 
-  fun listIndicVoices(): List<String> = IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_hi"))
+  @Volatile var lastVachikHiDiagnostics: String = ""
+    private set
 
-  fun dumpIndicConfigHeader(): String = IndicTinyHindiEngine.dumpConfigHeader(engineDir("indic_tiny_hi"))
-
-  fun listIndicEnVoices(): List<String> =
-    IndicTinyHindiEngine.listVoices(engineDir("indic_tiny_en"), isEnglishModel = true)
-
-  fun dumpIndicEnConfigHeader(): String = IndicTinyHindiEngine.dumpConfigHeader(engineDir("indic_tiny_en"))
+  @Volatile var lastVachikEnDiagnostics: String = ""
+    private set
 
   fun listMesmVoices(): List<String> = MesmTtsEngine.listVoices(engineDir("mesm_tts"))
 
-  fun listMithiVoices(): List<String> = MithiEdgeEngine.listVoices(engineDir("mithi_edge"))
+  fun listNinadaVoices(): List<String> = NinadaEngine.listVoices(engineDir("ninada"))
 
-  suspend fun runKokoroSuite(
-    mode: BenchmarkMode = BenchmarkMode.QUICK,
-    determinismCheck: Boolean = false,
-    onProgress: (String) -> Unit = {},
-  ): SuiteRunOutput =
-    runSuiteForEngine(
-      engineFactory = { KokoroBakeoffEngine(appContext) },
-      engineId = "kokoro",
-      sentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "kokoro"),
-      voice = "",
-      determinismCheck = determinismCheck,
-      onProgress = onProgress,
-    )
+  fun listVachikHiVoices(): List<String> = VachikSpandaEngine.listVoices(engineDir("vachik_spanda_hi"), isEnglishModel = false)
+
+  fun listVachikEnVoices(): List<String> = VachikSpandaEngine.listVoices(engineDir("vachik_spanda_en"), isEnglishModel = true)
+
+  fun listMithiVoices(): List<String> = MithiEdgeEngine.listVoices(engineDir("mithi_edge"))
 
   suspend fun runMithiSuite(
     voiceKey: String,
@@ -196,76 +175,6 @@ class VoiceLabHarness(
     out
   }
 
-  suspend fun runIndicTinySuite(
-    voiceKey: String,
-    temperature: Float,
-    mode: BenchmarkMode = BenchmarkMode.QUICK,
-    determinismCheck: Boolean = false,
-    onProgress: (String) -> Unit = {},
-  ): SuiteRunOutput = withContext(Dispatchers.IO) {
-    val hiSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_hi")
-    val indicEngine = IndicTinyHindiEngine(temperatureOverride = temperature)
-    val perSentenceDiags = mutableListOf<String>()
-    val out = runSuiteForEngine(
-      engineFactory = { indicEngine },
-      engineId = "indic_tiny_hi",
-      sentences = hiSentences,
-      voice = voiceKey,
-      determinismCheck = determinismCheck,
-      onProgress = onProgress,
-      onAfterSentence = { sentence, result ->
-        if (result.error == null && indicEngine.lastDiagnostics.isNotBlank()) {
-          perSentenceDiags += "S${sentence.id}: ${indicEngine.lastDiagnostics}"
-        } else if (result.error != null) {
-          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
-        }
-      },
-    )
-    lastIndicDiagnostics = if (perSentenceDiags.isNotEmpty()) {
-      perSentenceDiags.joinToString("\n")
-    } else {
-      indicEngine.lastDiagnostics
-    }
-    out
-  }
-
-  suspend fun runIndicTinyEnSuite(
-    voiceKey: String,
-    temperature: Float,
-    mode: BenchmarkMode = BenchmarkMode.QUICK,
-    determinismCheck: Boolean = false,
-    onProgress: (String) -> Unit = {},
-  ): SuiteRunOutput = withContext(Dispatchers.IO) {
-    val enSentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, "indic_tiny_en")
-    val indicEnEngine = IndicTinyHindiEngine(
-      temperatureOverride = temperature,
-      id = "indic_tiny_en",
-      isEnglishModel = true,
-    )
-    val perSentenceDiags = mutableListOf<String>()
-    val out = runSuiteForEngine(
-      engineFactory = { indicEnEngine },
-      engineId = "indic_tiny_en",
-      sentences = enSentences,
-      voice = voiceKey,
-      determinismCheck = determinismCheck,
-      onProgress = onProgress,
-      onAfterSentence = { sentence, result ->
-        if (result.error == null && indicEnEngine.lastDiagnostics.isNotBlank()) {
-          perSentenceDiags += "S${sentence.id}: ${indicEnEngine.lastDiagnostics}"
-        } else if (result.error != null) {
-          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
-        }
-      },
-    )
-    lastIndicEnDiagnostics = if (perSentenceDiags.isNotEmpty()) {
-      perSentenceDiags.joinToString("\n")
-    } else {
-      indicEnEngine.lastDiagnostics
-    }
-    out
-  }
-
   suspend fun runMesmTtsSuite(
     voiceKey: String,
     speed: Float = MesmTtsEngine.DEFAULT_SPEED,
@@ -296,6 +205,115 @@ class VoiceLabHarness(
     } else {
       mesmEngine.lastDiagnostics
     }
+    out
+  }
+
+  suspend fun runNinadaSuite(
+    voiceKey: String,
+    speed: Float = NinadaEngine.DEFAULT_SPEED,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val all = BakeoffBenchmarkSuite.sentencesForEngine(mode, "ninada")
+    val sentences = if (voiceKey.startsWith("en")) {
+      all.filter { it.lang.startsWith("en") }
+    } else {
+      all.filter { it.lang == "hi" || it.lang == "hinglish" }
+    }
+    val ninadaEngine = NinadaEngine(context = appContext, speed = speed)
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { ninadaEngine },
+      engineId = "ninada",
+      sentences = sentences,
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && ninadaEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${ninadaEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    lastNinadaDiagnostics = if (perSentenceDiags.isNotEmpty()) {
+      perSentenceDiags.joinToString("\n")
+    } else {
+      ninadaEngine.lastDiagnostics
+    }
+    out
+  }
+
+  suspend fun runVachikHiSuite(
+    voiceKey: String,
+    speed: Float = VachikSpandaEngine.DEFAULT_SPEED,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = runVachikSuite(
+    engineId = "vachik_spanda_hi",
+    isEnglishModel = false,
+    voiceKey = voiceKey,
+    speed = speed,
+    mode = mode,
+    determinismCheck = determinismCheck,
+    onProgress = onProgress,
+  ) { diags -> lastVachikHiDiagnostics = diags }
+
+  suspend fun runVachikEnSuite(
+    voiceKey: String,
+    speed: Float = VachikSpandaEngine.DEFAULT_SPEED,
+    mode: BenchmarkMode = BenchmarkMode.QUICK,
+    determinismCheck: Boolean = false,
+    onProgress: (String) -> Unit = {},
+  ): SuiteRunOutput = runVachikSuite(
+    engineId = "vachik_spanda_en",
+    isEnglishModel = true,
+    voiceKey = voiceKey,
+    speed = speed,
+    mode = mode,
+    determinismCheck = determinismCheck,
+    onProgress = onProgress,
+  ) { diags -> lastVachikEnDiagnostics = diags }
+
+  private suspend fun runVachikSuite(
+    engineId: String,
+    isEnglishModel: Boolean,
+    voiceKey: String,
+    speed: Float,
+    mode: BenchmarkMode,
+    determinismCheck: Boolean,
+    onProgress: (String) -> Unit,
+    onDiagnostics: (String) -> Unit,
+  ): SuiteRunOutput = withContext(Dispatchers.IO) {
+    val sentences = BakeoffBenchmarkSuite.sentencesForEngine(mode, engineId)
+    val vachikEngine = VachikSpandaEngine(
+      context = appContext,
+      id = engineId,
+      isEnglishModel = isEnglishModel,
+      speed = speed,
+    )
+    val perSentenceDiags = mutableListOf<String>()
+    val out = runSuiteForEngine(
+      engineFactory = { vachikEngine },
+      engineId = engineId,
+      sentences = sentences,
+      voice = voiceKey,
+      determinismCheck = determinismCheck,
+      onProgress = onProgress,
+      onAfterSentence = { sentence, result ->
+        if (result.error == null && vachikEngine.lastDiagnostics.isNotBlank()) {
+          perSentenceDiags += "S${sentence.id}: ${vachikEngine.lastDiagnostics}"
+        } else if (result.error != null) {
+          perSentenceDiags += "S${sentence.id}: ERROR ${result.error}"
+        }
+      },
+    )
+    onDiagnostics(
+      if (perSentenceDiags.isNotEmpty()) perSentenceDiags.joinToString("\n") else vachikEngine.lastDiagnostics,
+    )
     out
   }
 

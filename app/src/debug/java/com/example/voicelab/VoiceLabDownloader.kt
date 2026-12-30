@@ -39,14 +39,12 @@ data class DownloadProgress(
 
 object VoiceLabDownloader {
   const val PREFS_NAME = "voice_lab_urls"
-  const val KOKORO_ZIP_URL =
-    "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/kok.1.zip"
-  const val INDIC_TINY_ZIP_URL =
-    "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.1/in.ti.1.zip"
   const val MITHI_EDGE_ZIP_URL =
     "https://github.com/Ravi-Vashisth/appengine/releases/download/1.0.3/Mit1.zip"
   const val MESM_TTS_MANIFEST_URL = "hf://mesmertech/mesm-tts"
-  const val INDIC_TINY_EN_MANIFEST_URL = "hf://sulabhkatiyar/indic-tiny-tts-english"
+  const val NINADA_MANIFEST_URL = "hf://gnumanth/ninada"
+  const val VACHIK_SPANDA_HI_MANIFEST_URL = "hf://viswamaicoe/vachik-spanda-hindi-5M"
+  const val VACHIK_SPANDA_EN_MANIFEST_URL = "hf://viswamaicoe/vachik-spanda-english-5M"
 
   internal val HF_MANIFESTS: Map<String, List<Pair<String, String>>> = mapOf(
     MESM_TTS_MANIFEST_URL to listOf(
@@ -61,18 +59,29 @@ object VoiceLabDownloader {
       "edwin.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/edwin.onnx",
       "hugh.onnx" to "https://huggingface.co/mesmertech/mesm-tts/resolve/main/onnx/voices/hugh.onnx",
     ),
-    INDIC_TINY_EN_MANIFEST_URL to listOf(
-      "config.json" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/config.json",
-      "onnx_manifest.json" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/onnx_manifest.json",
-      "text_encoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/text_encoder.onnx",
-      "flow_decoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/flow_decoder.onnx",
-      "vocoder.onnx" to "https://huggingface.co/sulabhkatiyar/indic-tiny-tts-english/resolve/main/onnx/vocoder.onnx",
+    NINADA_MANIFEST_URL to listOf(
+      "vocabs.json" to "https://huggingface.co/gnumanth/ninada/resolve/main/vocabs.json",
+      "models_manifest.json" to "https://huggingface.co/gnumanth/ninada/resolve/main/onnx_mobile/models_manifest.json",
+      "hi_female.onnx" to "https://huggingface.co/gnumanth/ninada/resolve/main/onnx_mobile/hi_female.onnx",
+      "hi.onnx" to "https://huggingface.co/gnumanth/ninada/resolve/main/onnx_mobile/hi.onnx",
+      "en_female.onnx" to "https://huggingface.co/gnumanth/ninada/resolve/main/onnx_mobile/en_female.onnx",
+      "en.onnx" to "https://huggingface.co/gnumanth/ninada/resolve/main/onnx_mobile/en.onnx",
     ),
-  )
-
-  private val LEGACY_DEFAULT_URLS = mapOf(
-    "kokoro" to setOf(
-      "https://github.com/Ravi-Vashisth/appengine/releases/download/v1.0.0/appengine.zip",
+    VACHIK_SPANDA_HI_MANIFEST_URL to listOf(
+      "config.json" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/config.json",
+      "tokenizer.json" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/tokenizer.json",
+      "encoder.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/encoder.onnx",
+      "decoder.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/decoder.onnx",
+      "conditioning.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/conditioning.onnx",
+      "vocoder_step.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-hindi-5M/resolve/main/vocoder_step.onnx",
+    ),
+    VACHIK_SPANDA_EN_MANIFEST_URL to listOf(
+      "config.json" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/config.json",
+      "tokenizer.json" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/tokenizer.json",
+      "encoder.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/encoder.onnx",
+      "decoder.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/decoder.onnx",
+      "conditioning.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/conditioning.onnx",
+      "vocoder_step.onnx" to "https://huggingface.co/viswamaicoe/vachik-spanda-english-5M/resolve/main/vocoder_step.onnx",
     ),
   )
 
@@ -83,10 +92,10 @@ object VoiceLabDownloader {
 
   fun defaultUrlFor(engineId: String): String? =
     when (engineId) {
-      "kokoro" -> KOKORO_ZIP_URL
       "mesm_tts" -> MESM_TTS_MANIFEST_URL
-      "indic_tiny_en" -> INDIC_TINY_EN_MANIFEST_URL
-      "indic_tiny_hi" -> INDIC_TINY_ZIP_URL
+      "ninada" -> NINADA_MANIFEST_URL
+      "vachik_spanda_hi" -> VACHIK_SPANDA_HI_MANIFEST_URL
+      "vachik_spanda_en" -> VACHIK_SPANDA_EN_MANIFEST_URL
       "mithi_edge" -> MITHI_EDGE_ZIP_URL
       else -> null
     }
@@ -95,11 +104,8 @@ object VoiceLabDownloader {
     val defaultUrl = defaultUrlFor(engineId) ?: return ""
     val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     val saved = prefs.getString("url_$engineId", null)?.trim().orEmpty()
-    val legacyDefaults = LEGACY_DEFAULT_URLS[engineId].orEmpty()
-    if (saved.isEmpty() || saved in legacyDefaults) {
-      if (saved != defaultUrl) {
-        prefs.edit().putString("url_$engineId", defaultUrl).apply()
-      }
+    if (saved.isEmpty()) {
+      prefs.edit().putString("url_$engineId", defaultUrl).apply()
       return defaultUrl
     }
     return saved

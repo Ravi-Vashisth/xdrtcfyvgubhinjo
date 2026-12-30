@@ -15,6 +15,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,40 +50,17 @@ class AutoBakeoffRunnerTest {
       assertTrue(BakeoffBenchmarkSuite.isEnduranceSentence(22))
       assertFalse(BakeoffBenchmarkSuite.isEnduranceSentence(1))
 
-      val kokoroSelected = preset.filter { it.engineId == "kokoro" && it.selected }
+      assertTrue(preset.none { it.engineId in setOf("kokoro", "indic_tiny_hi", "indic_tiny_en", "phonon_en") })
+
+      val mithiPreset = preset.filter { it.engineId == "mithi_edge" }
+      assertEquals(8, mithiPreset.size)
       assertEquals(
-        listOf(
-          "af_heart",
-          "af_bella",
-          "am_fenrir",
-          "bf_emma",
-          "bm_george",
-          "hf_beta",
-          "hf_alpha",
-          "blend_hinglish_smooth",
-        ),
-        kokoroSelected.map { it.voiceKey },
+        com.example.voicelab.engines.MithiEdgeEngine.ALLOWED_VOICES,
+        mithiPreset.map { it.voiceKey },
       )
-      val kokoroQuick = AutoBakeoffRunner.planTasksForEngine("kokoro", BenchmarkMode.QUICK, kokoroSelected)
-      assertEquals(16, kokoroQuick.size) // (3 US + 2 UK + 2 HI + 1 Hinglish) * 2
-      assertTrue(kokoroQuick.all { (v, s) -> v.categoryFilter?.contains(s.bucket) == true })
-      val kokoroDeep = AutoBakeoffRunner.planTasksForEngine("kokoro", BenchmarkMode.DEEP, kokoroSelected)
-      assertEquals(60, kokoroDeep.size) // 3*8 + 2*6 + 2*8 + 1*8
+      assertFalse(mithiPreset.any { it.voiceKey == "siddhant" || it.voiceKey == "jahnavi" })
 
-      assertTrue(preset.none { it.engineId == "phonon_en" })
-
-      val indicSelected = preset.filter { it.engineId == "indic_tiny_hi" && it.selected }
-      assertEquals(listOf("hi_F", "hi_M"), indicSelected.map { it.voiceKey })
-      val indicQuick = AutoBakeoffRunner.planTasksForEngine("indic_tiny_hi", BenchmarkMode.QUICK, indicSelected)
-      assertEquals(8, indicQuick.size) // 2 voices * (2 PURE_HI + 2 HINGLISH)
-      assertEquals(32, AutoBakeoffRunner.planTasksForEngine("indic_tiny_hi", BenchmarkMode.DEEP, indicSelected).size)
-      assertTrue(
-        indicQuick.all { (_, s) ->
-          s.bucket == BakeoffBenchmarkSuite.BUCKET_PURE_HI || s.bucket == BakeoffBenchmarkSuite.BUCKET_HINGLISH
-        },
-      )
-
-      val mithiSelected = preset.filter { it.engineId == "mithi_edge" && it.selected }
+      val mithiSelected = mithiPreset.filter { it.selected }
       assertEquals(listOf("charvi", "satvik"), mithiSelected.map { it.voiceKey })
       val mithiQuick = AutoBakeoffRunner.planTasksForEngine("mithi_edge", BenchmarkMode.QUICK, mithiSelected)
       assertEquals(16, mithiQuick.size) // 2 voices * 8 sentences across all 4 categories
@@ -98,8 +76,8 @@ class AutoBakeoffRunnerTest {
     val wavB = writeSineWav("auto_test_wav_b.wav", freqHz = 140.0)
 
     val rowOk = makeSampleResult(
-      engine = "kokoro",
-      voice = "af_heart",
+      engine = "mesm_tts",
+      voice = "wren",
       sentenceId = 1,
       bucket = BakeoffBenchmarkSuite.BUCKET_US_EN,
       wavFile = wavA,
@@ -126,8 +104,8 @@ class AutoBakeoffRunnerTest {
       rtf = 0.65f,
     )
     val rowErr = rowOk.copy(
-      engine = "indic_tiny_hi",
-      voice = "hi_F",
+      engine = "mithi_edge",
+      voice = "satvik",
       sentenceId = 13,
       bucket = BakeoffBenchmarkSuite.BUCKET_PURE_HI,
       audioMs = 0L,
@@ -137,10 +115,10 @@ class AutoBakeoffRunnerTest {
 
     val engineRecords = listOf(
       EngineRunRecord(
-        engineId = "kokoro",
-        displayName = "Kokoro-82M",
+        engineId = "mesm_tts",
+        displayName = "Mesm TTS",
         status = "COMPLETED",
-        voicesRun = listOf("af_heart"),
+        voicesRun = listOf("wren"),
         okCount = 1,
         coldLoadMs = 310L,
         warmupMs = 420L,
@@ -152,8 +130,8 @@ class AutoBakeoffRunnerTest {
         detRmsDiffDb = 0.0f,
       ),
       EngineRunRecord(
-        engineId = "indic_tiny_en",
-        displayName = "Indic Tiny EN",
+        engineId = "uninstalled_pack",
+        displayName = "Uninstalled Pack",
         status = "SKIPPED_NOT_INSTALLED",
       ),
       EngineRunRecord(
@@ -187,8 +165,8 @@ class AutoBakeoffRunnerTest {
     )
 
     val rowEndurance = makeSampleResult(
-      engine = "kokoro",
-      voice = "af_heart",
+      engine = "mesm_tts",
+      voice = "wren",
       sentenceId = 8,
       bucket = BakeoffBenchmarkSuite.BUCKET_US_EN,
       wavFile = wavA,
@@ -208,23 +186,23 @@ class AutoBakeoffRunnerTest {
       totalElapsedMs = 95_000L,
       startSnapshot = snap,
       endSnapshot = snap.copy(batteryPct = 85),
-      clipPathByKey = mapOf(Triple("kokoro", "af_heart", 8) to "clips/Voice_A_us_en_8_endurance.wav"),
+      clipPathByKey = mapOf(Triple("mesm_tts", "wren", 8) to "clips/Voice_A_us_en_8_endurance.wav"),
     )
 
     assertTrue(md.contains("Automated acoustic metrics — pair with blind clips / Whisper WER"))
-    assertTrue(md.contains("| US EN | kokoro (af_heart) |"))
-    assertTrue(md.contains("| Fastest | kokoro (af_heart) | RTF"))
+    assertTrue(md.contains("| US EN | mesm_tts (wren) |"))
+    assertTrue(md.contains("| Fastest | mesm_tts (wren) | RTF"))
     assertTrue(md.contains("| Lightest RAM | mithi_edge | 290.0 MB RSS after load |"))
-    assertTrue(md.contains("| Cleanest Signal | kokoro (af_heart) |"))
+    assertTrue(md.contains("| Cleanest Signal | mesm_tts (wren) |"))
     assertTrue(md.contains("## Endurance Paragraphs (Listen First — Long-Form Comfort)"))
-    assertTrue(md.contains("| [US_EN] | S8 | kokoro (af_heart) | `clips/Voice_A_us_en_8_endurance.wav` |"))
+    assertTrue(md.contains("| [US_EN] | S8 | mesm_tts (wren) | `clips/Voice_A_us_en_8_endurance.wav` |"))
     assertTrue(md.contains("CLIPPING: [UK_EN] mithi_edge (charvi) S7 clippedRaw=4"))
     assertTrue(md.contains("LONG_PAUSE: [UK_EN] mithi_edge (charvi) S7"))
     assertTrue(md.contains("DROPPED_TOKENS: [UK_EN] mithi_edge (charvi) S7 count=1 [₹]"))
     assertTrue(md.contains("DURATION_OUTLIER: [UK_EN] mithi_edge (charvi) S7"))
-    assertTrue(md.contains("ERROR: [PURE_HI] indic_tiny_hi (hi_F) S13"))
+    assertTrue(md.contains("ERROR: [PURE_HI] mithi_edge (satvik) S13"))
     assertTrue(md.contains("MEMORY_LEAK_RISK: mithi_edge retained 35.0 MB after close()"))
-    assertTrue(md.contains("MISSING_ENGINE: indic_tiny_en not installed on device"))
+    assertTrue(md.contains("MISSING_ENGINE: uninstalled_pack not installed on device"))
   }
 
   @Test
@@ -232,18 +210,17 @@ class AutoBakeoffRunnerTest {
     val wavA = writeSineWav("auto_test_wav_zip_a.wav", freqHz = 185.0)
     val wavB = writeSineWav("auto_test_wav_zip_b.wav", freqHz = 215.0)
     val wavC = writeSineWav("auto_test_wav_zip_c.wav", freqHz = 165.0)
-    val r1 = makeSampleResult("kokoro", "af_heart", 1, BakeoffBenchmarkSuite.BUCKET_US_EN, wavA)
+    val r1 = makeSampleResult("mesm_tts", "wren", 1, BakeoffBenchmarkSuite.BUCKET_US_EN, wavA)
     val r2 = makeSampleResult("mithi_edge", "charvi", 22, BakeoffBenchmarkSuite.BUCKET_PURE_HI, wavB)
-    val r3 = makeSampleResult("indic_tiny_en", "en_lim_F", 10, BakeoffBenchmarkSuite.BUCKET_UK_EN, wavC)
+    val r3 = makeSampleResult("mesm_tts", "bryony", 10, BakeoffBenchmarkSuite.BUCKET_UK_EN, wavC)
     val snap = DeviceSnapshot("Pixel Test", Build.VERSION.SDK_INT, "14", 8, 4096, 2048, false, 90, false, "NONE", "2026-12-28 UTC", "1.32.0")
 
     val (zipFile, _, clipCount) = AutoBakeoffRunner.exportAutoReportZip(
       context = context,
       results = listOf(r1, r2, r3),
       engineRecords = listOf(
-        EngineRunRecord("kokoro", "Kokoro-82M", "COMPLETED", okCount = 1, rssAfterLoadMb = 310f),
+        EngineRunRecord("mesm_tts", "Mesm TTS", "COMPLETED", okCount = 2, rssAfterLoadMb = 310f),
         EngineRunRecord("mithi_edge", "Mithi Edge", "COMPLETED", okCount = 1, rssAfterLoadMb = 260f),
-        EngineRunRecord("indic_tiny_en", "Indic Tiny EN", "COMPLETED", okCount = 1, rssAfterLoadMb = 330f),
       ),
       eventsLog = listOf("[2026-12-28 UTC] START mode=DEEP", "[2026-12-28 UTC] FINISH"),
       mode = BenchmarkMode.DEEP,
@@ -280,12 +257,11 @@ class AutoBakeoffRunnerTest {
     assertEquals(3, clipNames.size)
     assertTrue(clipNames.any { it.endsWith("_pure_hi_22_endurance.wav") })
     clipNames.forEach { clipName ->
-      assertFalse(clipName.contains("kokoro"))
+      assertFalse(clipName.contains("mesm"))
       assertFalse(clipName.contains("mithi"))
-      assertFalse(clipName.contains("indic_tiny_en"))
-      assertFalse(clipName.contains("af_heart"))
+      assertFalse(clipName.contains("wren"))
       assertFalse(clipName.contains("charvi"))
-      assertFalse(clipName.contains("en_lim_F"))
+      assertFalse(clipName.contains("bryony"))
       val wavBytes = entries.getValue(clipName)
       assertEquals("RIFF", String(wavBytes, 0, 4, Charsets.US_ASCII))
     }
@@ -293,8 +269,8 @@ class AutoBakeoffRunnerTest {
     val labeledClipNames = entries.keys.filter { it.startsWith("labeled_clips/") && it.endsWith(".wav") }.sorted()
     assertEquals(
       listOf(
-        "labeled_clips/indic_tiny_en__en_lim_F__UK_EN__S10.wav",
-        "labeled_clips/kokoro__af_heart__US_EN__S1.wav",
+        "labeled_clips/mesm_tts__bryony__UK_EN__S10.wav",
+        "labeled_clips/mesm_tts__wren__US_EN__S1.wav",
         "labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav",
       ),
       labeledClipNames,
@@ -304,9 +280,9 @@ class AutoBakeoffRunnerTest {
     }
 
     val clipIndexTxt = String(entries.getValue("CLIP_INDEX.txt"), Charsets.UTF_8)
-    assertTrue(clipIndexTxt.contains("kokoro | af_heart | US_EN | S1 | labeled_clips/kokoro__af_heart__US_EN__S1.wav"))
+    assertTrue(clipIndexTxt.contains("mesm_tts | wren | US_EN | S1 | labeled_clips/mesm_tts__wren__US_EN__S1.wav"))
     assertTrue(clipIndexTxt.contains("mithi_edge | charvi | PURE_HI | S22 [ENDURANCE] | labeled_clips/mithi_edge__charvi__PURE_HI__S22.wav"))
-    assertTrue(clipIndexTxt.contains("indic_tiny_en | en_lim_F | UK_EN | S10 | labeled_clips/indic_tiny_en__en_lim_F__UK_EN__S10.wav"))
+    assertTrue(clipIndexTxt.contains("mesm_tts | bryony | UK_EN | S10 | labeled_clips/mesm_tts__bryony__UK_EN__S10.wav"))
 
     val autoMd = String(entries.getValue("AUTO_REPORT.md"), Charsets.UTF_8)
     assertTrue(autoMd.contains("## Endurance Paragraphs (Listen First — Long-Form Comfort)"))
@@ -314,10 +290,10 @@ class AutoBakeoffRunnerTest {
 
     val raterSheet = String(entries.getValue("native_rater_sheet.txt"), Charsets.UTF_8)
     assertTrue(raterSheet.contains("S22 [PURE_HI] [ENDURANCE PARAGRAPH - Listen First]"))
-    assertFalse(raterSheet.contains("kokoro"))
+    assertFalse(raterSheet.contains("mesm_tts"))
     assertFalse(raterSheet.contains("mithi_edge"))
-    assertFalse(raterSheet.contains("indic_tiny_en"))
-    assertFalse(raterSheet.contains("af_heart"))
+    assertFalse(raterSheet.contains("wren"))
+    assertFalse(raterSheet.contains("bryony"))
 
     val gtJson = JSONObject(String(entries.getValue("ground_truth.json"), Charsets.UTF_8))
     val clipsArr = gtJson.getJSONArray("clips")
@@ -326,15 +302,14 @@ class AutoBakeoffRunnerTest {
     assertTrue(enduranceClip.getBoolean("endurance"))
 
     val keyTxt = String(entries.getValue("ANSWER_KEY_DO_NOT_SHARE.txt"), Charsets.UTF_8)
-    assertTrue(keyTxt.contains("engine=kokoro"))
+    assertTrue(keyTxt.contains("engine=mesm_tts"))
     assertTrue(keyTxt.contains("engine=mithi_edge"))
-    assertTrue(keyTxt.contains("engine=indic_tiny_en"))
   }
 
   @Test
   fun runFullAutoBakeoffHandlesAllEnginesMissingAndBalancesKeepScreenOn() = runTest {
     val harness = VoiceLabHarness(context)
-    // Ensure clean folders (none of the 5 engines installed in Robolectric test env)
+    // Ensure clean folders (none of the 2 engines installed in Robolectric test env)
     AutoBakeoffRunner.ENGINE_ORDER.forEach { harness.deleteEnginePack(it) }
 
     var acquireCount = 0
@@ -367,17 +342,23 @@ class AutoBakeoffRunnerTest {
   @Test
   fun phase1bEnginesRegisteredAndPlannedProperly() {
     val specIds = VoiceLabCatalog.ENGINE_SPECS.map { it.id }
-    assertTrue("mesm_tts must be in VoiceLabCatalog", "mesm_tts" in specIds)
-    assertTrue("indic_tiny_en must be in VoiceLabCatalog", "indic_tiny_en" in specIds)
-    assertTrue("mesm_tts must be in ENGINE_ORDER", "mesm_tts" in AutoBakeoffRunner.ENGINE_ORDER)
-    assertTrue("indic_tiny_en must be in ENGINE_ORDER", "indic_tiny_en" in AutoBakeoffRunner.ENGINE_ORDER)
+    val expectedOrder = listOf("mesm_tts", "ninada", "vachik_spanda_hi", "vachik_spanda_en", "mithi_edge")
+    assertEquals(expectedOrder, specIds)
+    assertEquals(expectedOrder, AutoBakeoffRunner.ENGINE_ORDER)
     assertFalse("phonon_en must not be in VoiceLabCatalog", "phonon_en" in specIds)
     assertFalse("phonon_en must not be in ENGINE_ORDER", "phonon_en" in AutoBakeoffRunner.ENGINE_ORDER)
     assertEquals(VoiceLabDownloader.MESM_TTS_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("mesm_tts"))
-    assertEquals(VoiceLabDownloader.INDIC_TINY_EN_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("indic_tiny_en"))
+    assertEquals(VoiceLabDownloader.NINADA_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("ninada"))
+    assertEquals(VoiceLabDownloader.VACHIK_SPANDA_HI_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("vachik_spanda_hi"))
+    assertEquals(VoiceLabDownloader.VACHIK_SPANDA_EN_MANIFEST_URL, VoiceLabDownloader.defaultUrlFor("vachik_spanda_en"))
+    assertEquals(VoiceLabDownloader.MITHI_EDGE_ZIP_URL, VoiceLabDownloader.defaultUrlFor("mithi_edge"))
+    assertNull(VoiceLabDownloader.defaultUrlFor("kokoro"))
+    assertNull(VoiceLabDownloader.defaultUrlFor("indic_tiny_hi"))
+    assertNull(VoiceLabDownloader.defaultUrlFor("indic_tiny_en"))
 
     val harness = VoiceLabHarness(context)
     val preset = AutoBakeoffRunner.defaultVoicePreset(context, harness)
+
     val mesmPreset = preset.filter { it.engineId == "mesm_tts" }
     assertEquals(9, mesmPreset.size)
     assertEquals(
@@ -388,10 +369,24 @@ class AutoBakeoffRunnerTest {
     assertTrue("US voices must only get US_EN", mesmPairs.filter { it.first.voiceKey == "wren" }.all { it.second.bucket == BakeoffBenchmarkSuite.BUCKET_US_EN })
     assertTrue("UK voices must only get UK_EN", mesmPairs.filter { it.first.voiceKey == "bryony" }.all { it.second.bucket == BakeoffBenchmarkSuite.BUCKET_UK_EN })
 
-    val indicEnPreset = preset.filter { it.engineId == "indic_tiny_en" }
-    assertEquals(setOf("en_lim_F", "en_lim_M"), indicEnPreset.map { it.voiceKey }.toSet())
-    val indicEnPairs = AutoBakeoffRunner.planTasksForEngine("indic_tiny_en", BenchmarkMode.DEEP, indicEnPreset)
-    assertTrue("indic_tiny_en must only receive English sentences", indicEnPairs.all { it.second.lang.startsWith("en") })
+    val ninadaPreset = preset.filter { it.engineId == "ninada" }
+    assertEquals(listOf("hi_female", "hi", "en_female", "en"), ninadaPreset.map { it.voiceKey })
+    val ninadaPairs = AutoBakeoffRunner.planTasksForEngine("ninada", BenchmarkMode.DEEP, ninadaPreset)
+    assertTrue(ninadaPairs.filter { it.first.voiceKey == "hi_female" }.all { it.second.bucket in setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI, BakeoffBenchmarkSuite.BUCKET_HINGLISH) })
+    assertTrue(ninadaPairs.filter { it.first.voiceKey == "en_female" }.all { it.second.bucket in setOf(BakeoffBenchmarkSuite.BUCKET_US_EN, BakeoffBenchmarkSuite.BUCKET_UK_EN) })
+
+    val vachikHiPreset = preset.filter { it.engineId == "vachik_spanda_hi" }
+    assertEquals(listOf("synth_hi_kk"), vachikHiPreset.map { it.voiceKey })
+    val vachikHiPairs = AutoBakeoffRunner.planTasksForEngine("vachik_spanda_hi", BenchmarkMode.QUICK, vachikHiPreset)
+    assertEquals(4, vachikHiPairs.size) // 2 PURE_HI + 2 HINGLISH
+    assertTrue(vachikHiPairs.all { it.second.bucket in setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI, BakeoffBenchmarkSuite.BUCKET_HINGLISH) })
+
+    val vachikEnPreset = preset.filter { it.engineId == "vachik_spanda_en" }
+    assertEquals(listOf("synth_en_in", "synth_en_kk"), vachikEnPreset.map { it.voiceKey })
+    val vachikEnPairs = AutoBakeoffRunner.planTasksForEngine("vachik_spanda_en", BenchmarkMode.QUICK, vachikEnPreset)
+    assertEquals(8, vachikEnPairs.size) // 2 voices * (2 US_EN + 2 UK_EN)
+    assertTrue(vachikEnPairs.all { it.second.bucket in setOf(BakeoffBenchmarkSuite.BUCKET_US_EN, BakeoffBenchmarkSuite.BUCKET_UK_EN) })
+
     harness.close()
   }
 

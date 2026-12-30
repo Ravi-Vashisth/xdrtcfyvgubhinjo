@@ -13,15 +13,14 @@ import android.system.Os
 import android.system.OsConstants
 import ai.onnxruntime.OrtEnvironment
 import com.example.BuildConfig
-import com.example.data.ModelDownloadWorker
 import com.example.engine.audio.AudioDspProcessor
 import com.example.engine.audio.KokoroOrtEngine
 import com.example.engine.speech.FolioBooksLoader
 import com.example.engine.text.SpokenTextNormalizer
-import com.example.voicelab.engines.IndicTinyHindiEngine
-import com.example.voicelab.engines.KokoroBakeoffEngine
 import com.example.voicelab.engines.MesmTtsEngine
 import com.example.voicelab.engines.MithiEdgeEngine
+import com.example.voicelab.engines.NinadaEngine
+import com.example.voicelab.engines.VachikSpandaEngine
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -113,10 +112,10 @@ data class AutoBakeoffSummary(
 object AutoBakeoffRunner {
 
   val ENGINE_ORDER: List<String> = listOf(
-    "kokoro",
     "mesm_tts",
-    "indic_tiny_en",
-    "indic_tiny_hi",
+    "ninada",
+    "vachik_spanda_hi",
+    "vachik_spanda_en",
     "mithi_edge",
   )
   const val DEFAULT_BETWEEN_ENGINE_COOLDOWN_MS = 20_000L
@@ -128,77 +127,8 @@ object AutoBakeoffRunner {
   fun defaultVoicePreset(context: Context, harness: VoiceLabHarness): List<AutoVoiceOption> {
     val options = mutableListOf<AutoVoiceOption>()
 
-    // 1. Kokoro curated VOICES.md category-matched voices (all 8 selected)
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "af_heart",
-      label = "af_heart (US EN F • Hero)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "af_bella",
-      label = "af_bella (US EN F • Clear)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "am_fenrir",
-      label = "am_fenrir (US EN M • Calm)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "bf_emma",
-      label = "bf_emma (UK EN F • Hero)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_UK_EN),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "bm_george",
-      label = "bm_george (UK EN M • Rich)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_UK_EN),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "hf_beta",
-      label = "hf_beta (HI F • Sweet)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "hf_alpha",
-      label = "hf_alpha (HI F • Crisp)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI),
-      selected = true,
-    )
-    options += AutoVoiceOption(
-      engineId = "kokoro",
-      voiceKey = "blend_hinglish_smooth",
-      label = "blend_hinglish_smooth (Hinglish)",
-      categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_HINGLISH),
-      selected = true,
-    )
-
-    // 2. Indic Tiny Hindi (HI + Hinglish only)
-    val indicVoices = harness.listIndicVoices().ifEmpty { listOf("hi_F", "hi_M") }
-    indicVoices.forEach { vk ->
-      val lbl = when (vk) {
-        "hi_F" -> "hi_F (Female)"
-        "hi_M" -> "hi_M (Male)"
-        else -> vk
-      }
-      options += AutoVoiceOption("indic_tiny_hi", vk, lbl, selected = true)
-    }
-
-    // 4. Mithi Edge (All 4 categories)
-    val mithiVoices = harness.listMithiVoices().ifEmpty { listOf("charvi", "satvik", "vaidehi", "anirban") }
+    // 1. Mithi Edge (All 4 categories; hard-capped to ALLOWED_VOICES, TOP_PICKS first)
+    val mithiVoices = harness.listMithiVoices().ifEmpty { MithiEdgeEngine.ALLOWED_VOICES }
     val defaultMithi = setOf("charvi", "satvik")
     val optionalMithi = listOf("vaidehi", "anirban")
     val orderedMithi = (defaultMithi.filter { it in mithiVoices } +
@@ -213,7 +143,7 @@ object AutoBakeoffRunner {
       )
     }
 
-    // 5. Mesm-TTS (US/UK EN category-matched)
+    // 2. Mesm-TTS (US/UK EN category-matched)
     val mesmDefaultChecked = setOf("wren", "hadley", "miles", "bryony", "edwin")
     val mesmVoices = harness.listMesmVoices().ifEmpty { MesmTtsEngine.ALL_KNOWN_VOICES }
     mesmVoices.forEach { vk ->
@@ -231,13 +161,46 @@ object AutoBakeoffRunner {
       )
     }
 
-    // 6. Indic Tiny English (Indian English, US/UK EN sentences)
-    val indicEnVoices = harness.listIndicEnVoices().ifEmpty { listOf("en_lim_F", "en_lim_M") }
-    indicEnVoices.forEach { vk ->
+    // 3. Ninada Mobile (HI/Hinglish vs EN category-matched)
+    val ninadaVoices = harness.listNinadaVoices().ifEmpty { NinadaEngine.ALLOWED_VOICES }
+    ninadaVoices.forEach { vk ->
+      val isEn = vk.startsWith("en")
+      val catFilter = if (isEn) {
+        setOf(BakeoffBenchmarkSuite.BUCKET_US_EN, BakeoffBenchmarkSuite.BUCKET_UK_EN)
+      } else {
+        setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI, BakeoffBenchmarkSuite.BUCKET_HINGLISH)
+      }
+      val langLabel = if (isEn) "EN" else "HI"
       options += AutoVoiceOption(
-        engineId = "indic_tiny_en",
+        engineId = "ninada",
         voiceKey = vk,
-        label = "$vk (IN EN)",
+        label = "$vk ($langLabel)",
+        categoryFilter = catFilter,
+        selected = true,
+      )
+    }
+
+    // 4. Vachik Spanda Hindi 5M (HI/Hinglish only)
+    val vachikHiVoices = harness.listVachikHiVoices().ifEmpty { VachikSpandaEngine.ALLOWED_VOICES_HI }
+    vachikHiVoices.forEach { vk ->
+      options += AutoVoiceOption(
+        engineId = "vachik_spanda_hi",
+        voiceKey = vk,
+        label = "$vk (HI)",
+        categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_PURE_HI, BakeoffBenchmarkSuite.BUCKET_HINGLISH),
+        selected = true,
+      )
+    }
+
+    // 5. Vachik Spanda English 5M (US/UK EN only; synth_en_in applies Indian-English rewrite)
+    val vachikEnVoices = harness.listVachikEnVoices().ifEmpty { VachikSpandaEngine.ALLOWED_VOICES_EN }
+    vachikEnVoices.forEach { vk ->
+      val accent = if (vk == "synth_en_in") "IN-EN" else "EN"
+      options += AutoVoiceOption(
+        engineId = "vachik_spanda_en",
+        voiceKey = vk,
+        label = "$vk ($accent)",
+        categoryFilter = setOf(BakeoffBenchmarkSuite.BUCKET_US_EN, BakeoffBenchmarkSuite.BUCKET_UK_EN),
         selected = true,
       )
     }
@@ -245,37 +208,25 @@ object AutoBakeoffRunner {
     return options
   }
 
-  fun detectInstalledEngines(context: Context, harness: VoiceLabHarness): Map<String, Boolean> {
-    val statuses = harness.scanEngineStatuses().associateBy { it.spec.id }
-    return ENGINE_ORDER.associateWith { id ->
-      isEngineInstalled(context, harness.engineDir(id), statuses[id])
+  fun detectInstalledEngines(context: Context, harness: VoiceLabHarness): Map<String, Boolean> =
+    ENGINE_ORDER.associateWith { id ->
+      isEngineInstalled(context, harness.engineDir(id))
     }
-  }
 
   internal fun isEngineInstalled(
     context: Context,
     dir: File,
-    status: EngineFolderStatus? = null,
   ): Boolean {
     return when (dir.name) {
-      "kokoro" -> {
-        val localReady = File(dir, "model.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "tokens.txt").let { it.isFile && it.length() > 0L } &&
-          File(dir, "voices.bin").let { it.isFile && it.length() > 0L }
-        localReady || status?.usingAppKokoroFallback == true || ModelDownloadWorker.isKokoroInstalled(context)
-      }
-      "indic_tiny_hi", "indic_tiny_en" -> {
-        File(dir, "text_encoder.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "flow_decoder.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "vocoder.onnx").let { it.isFile && it.length() > 0L } &&
-          File(dir, "config.json").let { it.isFile && it.length() > 0L }
-      }
       "mesm_tts" -> {
         val hasVoiceOnnx = dir.listFiles()?.any {
           it.isFile && it.name.endsWith(".onnx", ignoreCase = true) && it.length() > 0L
         } == true
         File(dir, "tokenizer.json").let { it.isFile && it.length() > 0L } && hasVoiceOnnx
       }
+      "ninada" -> NinadaEngine.isInstalled(dir)
+      "vachik_spanda_hi" -> VachikSpandaEngine.isInstalled(dir)
+      "vachik_spanda_en" -> VachikSpandaEngine.isInstalled(dir)
       "mithi_edge" -> {
         File(dir, "config.json").let { it.isFile && it.length() > 0L } &&
           File(dir, "mithi.json").let { it.isFile && it.length() > 0L } &&
@@ -288,7 +239,7 @@ object AutoBakeoffRunner {
 
   /**
    * Filters sentences strictly to the engine's supported languages and, if specified, the voice's
-   * matched category (e.g., Kokoro US/UK/HI/Hinglish pairing so irrelevant combos are skipped).
+   * matched category so irrelevant combos are skipped.
    */
   internal fun planTasksForEngine(
     engineId: String,
@@ -721,10 +672,10 @@ object AutoBakeoffRunner {
     engineId: String,
   ): BakeoffEngine =
     when (engineId) {
-      "kokoro" -> KokoroBakeoffEngine(context)
       "mesm_tts" -> MesmTtsEngine(context = context)
-      "indic_tiny_en" -> IndicTinyHindiEngine(id = "indic_tiny_en", isEnglishModel = true)
-      "indic_tiny_hi" -> IndicTinyHindiEngine()
+      "ninada" -> NinadaEngine(context = context)
+      "vachik_spanda_hi" -> VachikSpandaEngine(context = context, id = "vachik_spanda_hi", isEnglishModel = false)
+      "vachik_spanda_en" -> VachikSpandaEngine(context = context, id = "vachik_spanda_en", isEnglishModel = true)
       "mithi_edge" -> MithiEdgeEngine(context = context, unpackedDir = harness.unpackedDir("mithi_edge"))
       else -> error("Unknown engineId: $engineId")
     }
@@ -1224,10 +1175,10 @@ object AutoBakeoffRunner {
 
   private fun shortEngineName(id: String): String =
     when (id) {
-      "kokoro" -> "Kokoro"
       "mesm_tts" -> "Mesm"
-      "indic_tiny_en" -> "Indic EN"
-      "indic_tiny_hi" -> "Indic Tiny"
+      "ninada" -> "Ninada"
+      "vachik_spanda_hi" -> "VachikHI"
+      "vachik_spanda_en" -> "VachikEN"
       "mithi_edge" -> "Mithi"
       else -> id
     }

@@ -169,11 +169,24 @@ class MithiEdgeEngine(
     voice: String,
     lang: String,
   ): BakeoffAudio = withContext(Dispatchers.IO) {
+    val requested = voice.trim().lowercase(Locale.ROOT)
+    require(requested !in EXCLUDED_VOICES) {
+      "Voice '$requested' is excluded from MithiEdgeEngine"
+    }
+    require(requested.isEmpty() || requested in ALLOWED_VOICES) {
+      "Voice '$requested' is not in ALLOWED_VOICES ($ALLOWED_VOICES)"
+    }
+
     val env = checkNotNull(envRef) { "MithiEdgeEngine not loaded" }
     val fe = checkNotNull(frontend) { "MithiFrontend not initialized" }
     val depth = checkNotNull(depthMlp) { "MithiDepthMlp not initialized" }
 
-    val voiceKey = voice.takeIf { it in voices } ?: voices.keys.first()
+    val voiceKey = if (requested.isEmpty()) {
+      voices.keys.firstOrNull { it in ALLOWED_VOICES } ?: error("No allowed voices loaded")
+    } else {
+      requested.takeIf { it in voices }
+        ?: throw IllegalArgumentException("Allowed voice '$requested' missing from loaded voices.json")
+    }
     val fullStyle = checkNotNull(voices[voiceKey]) { "Missing style vector for $voiceKey" }
     val style128 = if (fullStyle.size >= STYLE_DIM) fullStyle.copyOf(STYLE_DIM) else FloatArray(STYLE_DIM).also {
       System.arraycopy(fullStyle, 0, it, 0, fullStyle.size)
@@ -1067,10 +1080,12 @@ class MithiEdgeEngine(
     }
 
     val TOP_PICKS = listOf("charvi", "satvik", "vaidehi", "anirban")
-    private val DEFAULT_VOICE_ORDER = listOf(
-      "satvik", "charvi", "ahana", "vaidehi", "malini",
-      "jahnavi", "anirban", "nakul", "vasant", "siddhant",
+    val EXCLUDED_VOICES = setOf("siddhant")
+    val ALLOWED_VOICES = listOf(
+      "charvi", "satvik", "vaidehi", "anirban",
+      "ahana", "malini", "nakul", "vasant",
     )
+    private val DEFAULT_VOICE_ORDER = ALLOWED_VOICES
     private val DEFAULT_LANG_ORDER = listOf("hi", "en")
     private val DEFAULT_WRITER_LANGS = mapOf("hi" to 0L, "en" to 1L)
 
@@ -1079,24 +1094,26 @@ class MithiEdgeEngine(
       val rawKeys = if (vf.isFile && vf.length() > 0L) {
         runCatching {
           val obj = JSONObject(vf.readText(Charsets.UTF_8))
-          obj.keys().asSequence().toList()
-        }.getOrDefault(DEFAULT_VOICE_ORDER)
+          obj.keys().asSequence().map { it.trim().lowercase(Locale.ROOT) }.toSet()
+        }.getOrDefault(DEFAULT_VOICE_ORDER.toSet())
       } else {
-        DEFAULT_VOICE_ORDER
+        DEFAULT_VOICE_ORDER.toSet()
       }
-      // Put top picks first while keeping all 10 voices selectable.
-      val top = TOP_PICKS.filter { it in rawKeys }
-      val rest = rawKeys.filter { it !in TOP_PICKS }
+      val filtered = rawKeys.filter { it !in EXCLUDED_VOICES && it in ALLOWED_VOICES }.toSet()
+      val top = TOP_PICKS.filter { it in filtered }
+      val rest = ALLOWED_VOICES.filter { it !in TOP_PICKS && it in filtered }
       return top + rest
     }
 
-    private fun parseVoicesJson(file: File): Map<String, FloatArray> {
+    internal fun parseVoicesJson(file: File): Map<String, FloatArray> {
       val root = JSONObject(file.readText(Charsets.UTF_8))
-      val out = LinkedHashMap<String, FloatArray>()
+      val raw = LinkedHashMap<String, FloatArray>()
       val keys = root.keys()
       while (keys.hasNext()) {
-        val k = keys.next()
-        val arr = root.optJSONArray(k) ?: continue
+        val rawKey = keys.next()
+        val k = rawKey.trim().lowercase(Locale.ROOT)
+        if (k in EXCLUDED_VOICES || k !in ALLOWED_VOICES) continue
+        val arr = root.optJSONArray(rawKey) ?: continue
         val flat = mutableListOf<Float>()
         fun flatten(a: JSONArray) {
           for (i in 0 until a.length()) {
@@ -1107,9 +1124,13 @@ class MithiEdgeEngine(
           }
         }
         flatten(arr)
-        if (flat.isNotEmpty()) out[k] = flat.toFloatArray()
+        if (flat.isNotEmpty()) raw[k] = flat.toFloatArray()
       }
-      return out
+      val ordered = LinkedHashMap<String, FloatArray>(raw.size)
+      for (k in ALLOWED_VOICES) {
+        raw[k]?.let { ordered[k] = it }
+      }
+      return ordered
     }
 
     private fun parseIndexMap(node: Any?, fallbackOrder: List<String>): Map<String, Long> {
