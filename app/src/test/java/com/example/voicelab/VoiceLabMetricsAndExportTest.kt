@@ -507,4 +507,75 @@ class VoiceLabMetricsAndExportTest {
     assertEquals(0.0f, polished.first(), 1e-3f)
     assertEquals(0.0f, polished.last(), 1e-3f)
   }
+
+  @Test
+  fun debugHinglishHelperTransliteratesMixedHinglishWithZeroDroppedNinadaTokens() {
+    val samples = listOf(
+      "S23: आज client के साथ Zoom call है और GST तथा RBI की PDF report तैयार करनी है।",
+      "S24: इस quarter का revenue और profit budget के हिसाब से सही है।",
+      "S27: RBI's नई policy और GST दरों पर client की राय पढ़ें।",
+      "S29: कृपया marketing deck और PDF upload कर दो।",
+    )
+    val asciiLetterRe = Regex("""[A-Za-z]""")
+
+    val rbiPossessive = com.example.voicelab.engines.DebugHinglishDevanagariHelper
+      .transliterateResidualLatinToDevanagari("RBI's", books = null)
+    assertEquals("आर बी आईज़", rbiPossessive)
+
+    val rbiCurlyPossessive = com.example.voicelab.engines.DebugHinglishDevanagariHelper
+      .transliterateResidualLatinToDevanagari("RBI’s", books = null)
+    assertEquals("आर बी आईज़", rbiCurlyPossessive)
+
+    for (sample in samples) {
+      val converted = com.example.voicelab.engines.DebugHinglishDevanagariHelper
+        .transliterateResidualLatinToDevanagari(sample.substringAfter(": "), books = null)
+      assertFalse("Expected zero ASCII letters in: $converted", asciiLetterRe.containsMatchIn(converted))
+
+      val cleaned = com.example.voicelab.engines.NinadaEngine.cleanStudioText(converted, lang = "hi")
+      val (_, dropped) = com.example.voicelab.engines.NinadaEngine.encodeCleanedText(
+        cleaned = cleaned,
+        charToId = com.example.voicelab.engines.NinadaEngine.HI_CHAR_TO_ID,
+        padId = com.example.voicelab.engines.NinadaEngine.HI_PAD_ID,
+      )
+      assertEquals("Expected 0 dropped Ninada HI tokens for '$sample' -> '$cleaned'", emptyList<String>(), dropped)
+    }
+  }
+
+  @Test
+  fun ninadaSplitClausesPreservesInitialsAndCommonAbbreviations() {
+    val doctorLine = "In the nineteen nineties, Doctor R. K. Sharma lived near Saint Joseph's Hospital."
+    val doctorClauses = com.example.voicelab.engines.NinadaEngine.splitClauses(doctorLine)
+    assertEquals(listOf(doctorLine), doctorClauses)
+
+    val multiSentence = "A. P. J. Abdul Kalam visited St. Joseph's School. The lecture began."
+    val split = com.example.voicelab.engines.NinadaEngine.splitClauses(multiSentence)
+    assertEquals(
+      listOf("A. P. J. Abdul Kalam visited St. Joseph's School.", "The lecture began."),
+      split,
+    )
+
+    val collapsed = com.example.voicelab.engines.NinadaEngine.normalizeEnglishText("Dr. R. K. Sharma")
+    assertFalse("Expected initial periods collapsed in: $collapsed", collapsed.contains("."))
+  }
+
+  @Test
+  fun vachikEnglishIpaToTokensHandlesOEAWithoutDroppingTokens() {
+    val (stdTokens, stdDropped) = com.example.voicelab.engines.VachikSpandaEngine.englishIpaToTokens(
+      ipa = "o O e a",
+      indian = false,
+    )
+    assertEquals(emptyList<String>(), stdDropped)
+    assertTrue(stdTokens.contains("en_O"))
+    assertTrue(stdTokens.contains("en_ɛ"))
+    assertTrue(stdTokens.contains("en_ɑ"))
+
+    val (inTokens, inDropped) = com.example.voicelab.engines.VachikSpandaEngine.englishIpaToTokens(
+      ipa = "o O e a",
+      indian = true,
+    )
+    assertEquals(emptyList<String>(), inDropped)
+    assertTrue(inTokens.contains("oo"))
+    assertTrue(inTokens.contains("en_ɛ"))
+    assertTrue(inTokens.contains("aa"))
+  }
 }

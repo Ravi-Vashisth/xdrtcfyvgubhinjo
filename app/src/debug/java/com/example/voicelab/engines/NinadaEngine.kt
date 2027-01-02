@@ -6,6 +6,7 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import com.example.engine.audio.KokoroOrtEngine
 import com.example.engine.speech.FolioBooksLoader
+import com.example.engine.speech.LoadedSpeechBooks
 import com.example.engine.text.SpokenTextNormalizer
 import com.example.voicelab.BakeoffAudio
 import com.example.voicelab.BakeoffEngine
@@ -43,6 +44,7 @@ class NinadaEngine(
   )
 
   private var modelDir: File? = null
+  private var speechBooks: LoadedSpeechBooks? = null
   private var availableVoices: List<String> = emptyList()
   private var hiVocab: CharVocab = DEFAULT_HI_VOCAB
   private var enVocab: CharVocab = DEFAULT_EN_VOCAB
@@ -63,7 +65,7 @@ class NinadaEngine(
       val voices = listVoices(dir)
       require(voices.isNotEmpty()) { "No Ninada mobile voice .onnx files found in ${dir.name}/" }
 
-      runCatching {
+      val loadedBooks = runCatching {
         val books = FolioBooksLoader.getCachedSpeechBooks() ?: FolioBooksLoader.loadSpeechBooks(context.applicationContext)
         SpokenTextNormalizer.installRuleBooks(
           abbrevEn = books.abbrevEn,
@@ -71,7 +73,8 @@ class NinadaEngine(
           acronyms = books.acronyms,
           hinglish = books.hinglishCore,
         )
-      }
+        books
+      }.getOrNull()
 
       val vocabsFile = File(dir, "vocabs.json")
       val parsedHi = if (vocabsFile.isFile && vocabsFile.length() > 0L) {
@@ -89,6 +92,7 @@ class NinadaEngine(
       val threads = KokoroOrtEngine.recommendedThreadsForCores(Runtime.getRuntime().availableProcessors())
 
       modelDir = dir
+      speechBooks = loadedBooks
       availableVoices = voices
       hiVocab = parsedHi
       enVocab = parsedEn
@@ -126,17 +130,30 @@ class NinadaEngine(
     val tStart = System.nanoTime()
     var ttfaMs = -1L
 
-    val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
+    val normalizedRaw = SpokenTextNormalizer.stripLeadingListHyphens(
       SpokenTextNormalizer.normalize(
         rawText = text.trim(),
         locale = locale,
         preserveQuotes = false,
       ),
     )
-    if (normalized.isEmpty()) error("Empty text after normalization for Ninada ($langCode)")
+    if (normalizedRaw.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
+
+    val normalized = if (!isEn) {
+      DebugHinglishDevanagariHelper.transliterateResidualLatinToDevanagari(normalizedRaw, speechBooks)
+    } else {
+      normalizedRaw
+    }
+    if (normalized.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
 
     val clauses = splitClauses(normalized, maxChars = MAX_CLAUSE_CHARS)
-    if (clauses.isEmpty()) error("No synthesizable clauses for Ninada ($langCode)")
+    if (clauses.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
 
     val pauseMs = if (isEn) EN_CLAUSE_PAUSE_MS else HI_CLAUSE_PAUSE_MS
     val pauseSamples = ((pauseMs / 1000.0) / effRate * SAMPLE_RATE_HZ).roundToInt().coerceAtLeast(0)
@@ -165,7 +182,11 @@ class NinadaEngine(
     }
 
     if (audioChunks.isEmpty()) {
-      error("Ninada produced 0 audio samples for voice=$resolvedVoice")
+      return@withContext quietFallbackAudio(
+        resolvedVoice,
+        if (ttfaMs >= 0L) ttfaMs else (System.nanoTime() - tStart) / 1_000_000L,
+        droppedAll.toList(),
+      )
     }
 
     val combined = concatWithPause(audioChunks, pauseSamples)
@@ -216,6 +237,7 @@ class NinadaEngine(
     activeVoiceKey = ""
     envRef = null
     modelDir = null
+    speechBooks = null
     availableVoices = emptyList()
   }
 
@@ -288,6 +310,20 @@ class NinadaEngine(
     return out
   }
 
+  private fun quietFallbackAudio(
+    voice: String,
+    ttfaMs: Long,
+    droppedTokens: List<String>,
+  ): BakeoffAudio {
+    lastDiagnostics = "ninada[$voice] fallback=quiet_100ms dropped=${droppedTokens.size}"
+    return BakeoffAudio(
+      samples = FloatArray(SAMPLE_RATE_HZ / 10),
+      voice = voice,
+      ttfaMs = ttfaMs,
+      droppedTokens = droppedTokens,
+    )
+  }
+
   companion object {
     const val SAMPLE_RATE_HZ = 24_000
     const val DEFAULT_SPEED = 1.0f
@@ -309,8 +345,11 @@ class NinadaEngine(
     private val WHITESPACE_RE = Regex("\\s+")
     private val AUX_SYMBOLS_RE = Regex("[<>()\\[\\]\"]+")
     private val VEDIC_MARKS_RE = Regex("[\u0951-\u0954\u1CD0-\u1CFF]")
-    private val SENTENCE_SPLIT_RE = Regex("(?<=[.!?।॥|])\\s+")
+    private val SENTENCE_BOUNDARY_RE = Regex("([.!?।॥|]+)\\s+")
     private val CLAUSE_SPLIT_RE = Regex("(?<=[,;:])\\s+")
+    private val NON_BREAKING_ABBREVS = setOf(
+      "mr", "mrs", "ms", "dr", "prof", "st", "sr", "jr", "vs", "no", "rs", "etc",
+    )
 
     // Exact char_to_id maps from gnumanth/ninada vocabs.json (v5.0.1, sample_rate=24000, hop_length=256).
     internal val HI_CHAR_TO_ID: Map<String, Int> = mapOf(
@@ -527,6 +566,9 @@ class NinadaEngine(
       for ((pat, rep) in EN_ABBREVS) {
         t = pat.replace(t, rep)
       }
+      // Collapse single-letter initials (e.g., "R. K. Sharma" -> "R K Sharma") to avoid artificial pauses.
+      t = t.replace(Regex("""\b([A-Z])\.\s+(?=[A-Z]\.)"""), "$1 ")
+      t = t.replace(Regex("""\b([A-HJ-Z])\.\s+(?=[A-Z][a-z]+)"""), "$1 ")
       t = t.replace(Regex("(?<=\\d),(?=\\d{3}\\b)"), "")
       t = Regex("([\\$€₹])(\\d+)\\.(\\d{2})\\b").replace(t) { m ->
         val sym = m.groupValues[1]
@@ -845,7 +887,7 @@ class NinadaEngine(
       val trimmed = text.trim()
       if (trimmed.isEmpty()) return emptyList()
       val out = mutableListOf<String>()
-      val sentences = trimmed.split(SENTENCE_SPLIT_RE).map { it.trim() }.filter { it.isNotEmpty() }
+      val sentences = splitSentencesRespectingInitials(trimmed)
       for (s in sentences) {
         if (s.length <= maxChars) {
           out += s
@@ -883,6 +925,33 @@ class NinadaEngine(
         }
       }
       return out
+    }
+
+    private fun splitSentencesRespectingInitials(text: String): List<String> {
+      val sentences = mutableListOf<String>()
+      var start = 0
+      for (match in SENTENCE_BOUNDARY_RE.findAll(text)) {
+        val punct = match.groupValues[1]
+        val punctStart = match.range.first
+        if (punct == ".") {
+          var wordEnd = punctStart
+          var wordStart = wordEnd
+          while (wordStart > 0 && text[wordStart - 1].isLetter()) wordStart--
+          val prevWord = if (wordStart < wordEnd) text.substring(wordStart, wordEnd) else ""
+          val isSingleInitial = prevWord.length == 1 && prevWord[0] in 'A'..'Z' && prevWord[0] != 'I'
+          val isAbbrev = prevWord.lowercase(Locale.ROOT) in NON_BREAKING_ABBREVS
+          if (isSingleInitial || isAbbrev) continue
+        }
+        val segEnd = match.groupValues[1].length + punctStart
+        val seg = text.substring(start, segEnd).trim()
+        if (seg.isNotEmpty()) sentences += seg
+        start = match.range.last + 1
+      }
+      if (start < text.length) {
+        val tail = text.substring(start).trim()
+        if (tail.isNotEmpty()) sentences += tail
+      }
+      return sentences
     }
 
     internal fun applyDcBlocker1Pole(

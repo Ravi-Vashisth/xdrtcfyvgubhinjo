@@ -177,17 +177,30 @@ class VachikSpandaEngine(
     var ttfaMs = -1L
 
     val locale = if (isEnglishModel) Locale.US else HINDI_LOCALE
-    val normalized = SpokenTextNormalizer.stripLeadingListHyphens(
+    val normalizedRaw = SpokenTextNormalizer.stripLeadingListHyphens(
       SpokenTextNormalizer.normalize(
         rawText = text.trim(),
         locale = locale,
         preserveQuotes = false,
       ),
     )
-    if (normalized.isEmpty()) error("Empty text after normalization for $id")
+    if (normalizedRaw.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
+
+    val normalized = if (!isEnglishModel) {
+      DebugHinglishDevanagariHelper.transliterateResidualLatinToDevanagari(normalizedRaw, speechBooks)
+    } else {
+      normalizedRaw
+    }
+    if (normalized.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
 
     val sentences = normalized.split(SENTENCE_SPLIT_RE).map { it.trim() }.filter { it.isNotEmpty() }
-    if (sentences.isEmpty()) error("No sentences for $id")
+    if (sentences.isEmpty()) {
+      return@withContext quietFallbackAudio(resolvedVoice, (System.nanoTime() - tStart) / 1_000_000L, emptyList())
+    }
 
     val droppedAll = LinkedHashSet<String>()
     val sentenceAudio = ArrayList<FloatArray>(sentences.size)
@@ -221,7 +234,11 @@ class VachikSpandaEngine(
     }
 
     if (sentenceAudio.isEmpty()) {
-      error("$id produced 0 audio samples")
+      return@withContext quietFallbackAudio(
+        resolvedVoice,
+        if (ttfaMs >= 0L) ttfaMs else (System.nanoTime() - tStart) / 1_000_000L,
+        droppedAll.toList(),
+      )
     }
 
     val pauseSamples = ((JOIN_PAUSE_S / effSpeed) * SAMPLE_RATE_HZ).roundToInt().coerceAtLeast(0)
@@ -306,7 +323,7 @@ class VachikSpandaEngine(
     tokenCounter: IntArray,
   ) {
     val trimmed = text.trim()
-    if (trimmed.isEmpty()) return
+    if (trimmed.isEmpty() || trimmed.none { it.isLetter() }) return
 
     val (tokens, dropped) = if (isEnglishModel) {
       val books = speechBooks
@@ -614,6 +631,20 @@ class VachikSpandaEngine(
     return out
   }
 
+  private fun quietFallbackAudio(
+    voice: String,
+    ttfaMs: Long,
+    droppedTokens: List<String>,
+  ): BakeoffAudio {
+    lastDiagnostics = "vachik[$id $voice] fallback=quiet_100ms dropped=${droppedTokens.size}"
+    return BakeoffAudio(
+      samples = FloatArray(SAMPLE_RATE_HZ / 10),
+      voice = voice,
+      ttfaMs = ttfaMs,
+      droppedTokens = droppedTokens,
+    )
+  }
+
   companion object {
     const val SAMPLE_RATE_HZ = 16_000
     const val DEFAULT_SPEED = 1.0f
@@ -720,6 +751,7 @@ class VachikSpandaEngine(
       'n' to "n", 't' to "t", 's' to "s", 'd' to "d", 'l' to "l", 'k' to "k", 'm' to "m",
       'p' to "p", 'f' to "f", 'b' to "b", 'w' to "w", 'h' to "h", 'z' to "z",
       'i' to "ii", 'u' to "uu", 'j' to "y", 'ɡ' to "g", 'g' to "g", 'ŋ' to "ng",
+      'o' to "en_O", 'e' to "en_ɛ", 'a' to "en_ɑ",
       'ʃ' to "sh", 'ʤ' to "j", 'ʧ' to "c",
       ' ' to "_", '.' to ".", ',' to ",", '?' to "?", '!' to "!",
       ':' to ",", ';' to ",", '—' to ",", '–' to ",",
@@ -738,7 +770,7 @@ class VachikSpandaEngine(
       listOf(
         'ə', 'ɪ', 'ɛ', 'æ', 'ʌ', 'ɔ', 'ɑ', 'ʊ', 'ɜ', 'ɐ', 'ᵊ', 'ᵻ',
         'A', 'I', 'O', 'W', 'Y', 'Q', 'ɹ', 'ð', 'θ', 'v', 'ʒ', 'T', 'ˈ', 'ˌ',
-        'e', 'a', 'o', 'ʃ', 'ʧ', 'ʤ', 'ɾ',
+        'ʃ', 'ʧ', 'ʤ', 'ɾ',
       ).forEach { add(it.code) }
     }
 
